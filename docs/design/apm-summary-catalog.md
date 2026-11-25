@@ -117,7 +117,7 @@ the pages revealed:
 | `messaging.process.duration` | ✅ Inbound | processing of delivered messages |
 | `messaging.client.operation.duration` | ✅ Outbound | send/receive calls to the broker, by destination |
 | `messaging.client.sent.messages` | ❌ | I4: traffic comes from the operation duration count |
-| `messaging.client.consumed.messages` | ❌ | I4 (open question 1) |
+| `messaging.client.consumed.messages` | ❌ | I4; batch receives undercount messages, accepted |
 
 ### Database
 
@@ -176,7 +176,7 @@ the pages revealed:
 | `go.memory.used` | ✅ Saturation: heap | |
 | `go.memory.limit` | ↳ on memory used | I5 |
 | `go.memory.gc.goal` | ↳ on memory used | I5: the heap target the next GC aims for |
-| `go.memory.allocated` | ❌ | I2: allocation volume (open question 2) |
+| `go.memory.allocated` | ❌ | I2: allocation volume (open question 1) |
 | `go.memory.allocations` | ❌ | I2, I4 |
 | `go.memory.gc.cycles` | ❌ | I2: activity count |
 | `go.memory.gc.pause.duration` | ✅ Saturation: GC | stop-the-world time (opt-in) |
@@ -244,7 +244,7 @@ the pages revealed:
 | `dotnet.gc.last_collection.heap.fragmentation.size` | ❌ | I2 |
 | `dotnet.gc.pause.time` | ✅ Saturation: GC | |
 | `dotnet.gc.collections` | ❌ | I2: activity count |
-| `dotnet.gc.heap.total_allocated` | ❌ | I2: allocation volume (open question 2) |
+| `dotnet.gc.heap.total_allocated` | ❌ | I2: allocation volume (open question 1) |
 | `dotnet.jit.compiled_il.size`, `.compiled_methods`, `.compilation.time` | ❌ | I2 |
 | `dotnet.thread_pool.thread.count` | ✅ Saturation: threads | second thread source |
 | `dotnet.thread_pool.queue.length` | ✅ Saturation: thread pool queue | work waiting |
@@ -275,10 +275,7 @@ Python services get CPU and memory from `process.*` only.
 
 ## Open questions
 
-1. **Message counts.** A batch receive is one operation carrying many
-   messages, so the operation count understates message traffic.
-   `messaging.client.consumed.messages` would show the real volume.
-2. **Allocation rate** (`go.memory.allocated`,
+1. **Allocation rate** (`go.memory.allocated`,
    `dotnet.gc.heap.total_allocated`). It drives GC cost but is not a cost
    itself. The GC panels show the cost only when the opt-in pause metrics are
    sent, so Go services often have no GC panel by default.
