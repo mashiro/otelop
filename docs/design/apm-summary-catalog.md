@@ -5,13 +5,8 @@ semantic-convention (semconv) metrics. This note fixes the criteria for what it
 shows and records the decision for every metric the conventions define.
 `frontend/src/lib/apm-catalog.ts` implements the decisions.
 
-Sources, read 2026-11-26:
-
-- semconv 1.45.0 on opentelemetry.io (HTTP, RPC, messaging, database, FaaS,
-  process, runtime, .NET pages)
-- GenAI conventions, which moved to
-  [open-telemetry/semantic-conventions-genai](https://github.com/open-telemetry/semantic-conventions-genai)
-  (`main`, no release tag)
+Source: semconv 1.45.0 on opentelemetry.io (HTTP, RPC, messaging, database,
+FaaS, process, runtime and .NET pages), read 2026-11-26.
 
 ## Purpose
 
@@ -23,12 +18,15 @@ depends on, and saturation of what it runs on.
 
 A metric is shown when all of these hold.
 
-**I1 Scope.** It is defined on a cross-language semconv page for the
-service's own work (HTTP, RPC, messaging, database, GenAI, FaaS) or on a
+**I1 Scope.** It is defined in a released semconv version, on a cross-language
+page for the service's own work (HTTP, RPC, messaging, database, FaaS) or on a
 language runtime or process page. Out of scope:
 
 - infrastructure: system, container, Kubernetes, OpenShift, hardware
 - OTel SDK self-metrics
+- GenAI: its conventions left semconv for
+  [open-telemetry/semantic-conventions-genai](https://github.com/open-telemetry/semantic-conventions-genai),
+  which has no release yet, only its `main` branch
 - framework-specific pages (ASP.NET Core, Kestrel, SignalR, and the .NET-only
   DNS and HTTP additions): one framework's internals, while the same requests
   are covered by the cross-language HTTP metrics those frameworks also emit
@@ -47,9 +45,8 @@ language runtime or process page. Out of scope:
   executor queues, lock contention), connection pools, file descriptors and
   handles, and memory paging.
 
-Throughput that bounds nothing (I/O bytes, completed tasks), activity counts
-(GC cycles, allocations, JIT, class loading) and usage volume (tokens) fill no
-role.
+Throughput that bounds nothing (I/O bytes, completed tasks) and activity counts
+(GC cycles, allocations, JIT, class loading) fill no role.
 
 **I3 Aggregatable.** It stays meaningful summed or merged across series and
 instances: counters, up-down counters, histograms. Per-instance gauges of
@@ -66,10 +63,11 @@ duration histogram's count is already the operation count.
   panels of their own. They are drawn as reference lines on the usage they
   bound.
 
-Not gates: stability and requirement level. A panel appears only when the
-service sends the metric, so opt-in metrics cost nothing when absent. Every Go,
-Node.js, V8, CPython, messaging, FaaS and GenAI metric is still Development;
-the catalog follows the source above and is updated when names change.
+Not gates: stability and requirement level within a released semconv version.
+A panel appears only when the service sends the metric, so opt-in metrics cost
+nothing when absent. Every Go, Node.js, V8, CPython, messaging and FaaS metric
+is still Development; the catalog follows the source above and is updated when
+names change.
 
 ### What changed after the survey
 
@@ -119,7 +117,7 @@ the pages revealed:
 | `messaging.process.duration` | ✅ Inbound | processing of delivered messages |
 | `messaging.client.operation.duration` | ✅ Outbound | send/receive calls to the broker, by destination |
 | `messaging.client.sent.messages` | ❌ | I4: traffic comes from the operation duration count |
-| `messaging.client.consumed.messages` | ❌ | I4 (open question 2) |
+| `messaging.client.consumed.messages` | ❌ | I4 (open question 1) |
 
 ### Database
 
@@ -136,32 +134,6 @@ the pages revealed:
 | `db.client.connection.timeouts` | ✅ Saturation | refusals: pool exhausted |
 | `db.client.connection.create_time` | ❌ | I2: connection setup latency |
 | `db.client.connection.use_time` | ❌ | I2: hold time, not waiting |
-
-### GenAI
-
-| Metric | Decision | Why |
-|---|---|---|
-| `gen_ai.server.request.duration` | ✅ Inbound | model servers |
-| `gen_ai.invoke_agent.duration` | ✅ Inbound | agent invocations, by `gen_ai.agent.name` |
-| `gen_ai.client.inference.duration` | ✅ Outbound | by `gen_ai.provider.name`, `gen_ai.request.model` |
-| `gen_ai.client.embeddings.duration` | ✅ Outbound | same breakdown |
-| `gen_ai.client.operation.duration` | ✅ Outbound | other GenAI operations |
-| `gen_ai.retrieval.duration` | ✅ Outbound | retrieval pipelines |
-| `gen_ai.execute_tool.duration` | ✅ Outbound | by `gen_ai.tool.name` |
-| `gen_ai.server.time_to_first_token` | ❌ | I2: the request duration already gives latency |
-| `gen_ai.server.time_per_output_token` | ❌ | I2 |
-| `gen_ai.client.inference.time_to_first_chunk` | ❌ | I2 |
-| `gen_ai.client.inference.time_per_output_chunk` | ❌ | I2 |
-| `gen_ai.invoke_agent.inference_calls` | ❌ | I2 |
-| `gen_ai.invoke_agent.tool_calls` | ❌ | I2 |
-| `gen_ai.client.inference.usage.input_tokens` | ❌ | I2: usage volume (open question 1) |
-| `gen_ai.client.inference.usage.output_tokens` | ❌ | I2 |
-| `gen_ai.client.inference.usage.cache_read.input_tokens` | ❌ | I2 |
-| `gen_ai.client.inference.usage.cache_write.input_tokens` | ❌ | I2 |
-| `gen_ai.client.inference.usage.reasoning.output_tokens` | ❌ | I2 |
-| `gen_ai.client.inference.operation.input_tokens` | ❌ | I2 |
-| `gen_ai.client.inference.operation.output_tokens` | ❌ | I2 |
-| `gen_ai.client.embeddings.operation.input_tokens` | ❌ | I2 |
 
 ### FaaS
 
@@ -204,7 +176,7 @@ the pages revealed:
 | `go.memory.used` | ✅ Saturation: heap | |
 | `go.memory.limit` | ↳ on memory used | I5 |
 | `go.memory.gc.goal` | ↳ on memory used | I5: the heap target the next GC aims for |
-| `go.memory.allocated` | ❌ | I2: allocation volume (open question 3) |
+| `go.memory.allocated` | ❌ | I2: allocation volume (open question 2) |
 | `go.memory.allocations` | ❌ | I2, I4 |
 | `go.memory.gc.cycles` | ❌ | I2: activity count |
 | `go.memory.gc.pause.duration` | ✅ Saturation: GC | stop-the-world time (opt-in) |
@@ -272,7 +244,7 @@ the pages revealed:
 | `dotnet.gc.last_collection.heap.fragmentation.size` | ❌ | I2 |
 | `dotnet.gc.pause.time` | ✅ Saturation: GC | |
 | `dotnet.gc.collections` | ❌ | I2: activity count |
-| `dotnet.gc.heap.total_allocated` | ❌ | I2: allocation volume (open question 3) |
+| `dotnet.gc.heap.total_allocated` | ❌ | I2: allocation volume (open question 2) |
 | `dotnet.jit.compiled_il.size`, `.compiled_methods`, `.compilation.time` | ❌ | I2 |
 | `dotnet.thread_pool.thread.count` | ✅ Saturation: threads | second thread source |
 | `dotnet.thread_pool.queue.length` | ✅ Saturation: thread pool queue | work waiting |
@@ -303,12 +275,10 @@ Python services get CPU and memory from `process.*` only.
 
 ## Open questions
 
-1. **GenAI token usage.** Tokens are cost and volume, not health, so I2
-   excludes them. Showing them needs a "Usage" role.
-2. **Message counts.** A batch receive is one operation carrying many
+1. **Message counts.** A batch receive is one operation carrying many
    messages, so the operation count understates message traffic.
    `messaging.client.consumed.messages` would show the real volume.
-3. **Allocation rate** (`go.memory.allocated`,
+2. **Allocation rate** (`go.memory.allocated`,
    `dotnet.gc.heap.total_allocated`). It drives GC cost but is not a cost
    itself. The GC panels show the cost only when the opt-in pause metrics are
    sent, so Go services often have no GC panel by default.
