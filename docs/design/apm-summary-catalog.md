@@ -75,3 +75,13 @@ The same reading of a duration histogram, per called system.
 | Database connection pool | `db.client.connection.count` with `db.client.connection.limit` | `db.client.connection.state` `used` against the limit |
 
 Each row is shown only when the service sends the metric.
+
+## Layout decisions
+
+Owner decisions, 2026-11-26.
+
+- A limit is drawn as a dashed line on the chart of the usage it limits.
+- The database connection pool sits in the Database dependency section, next
+  to the database operations it slows down.
+- `go.schedule.duration` is drawn as its p95, the default percentile of the
+  breakdown tables.
