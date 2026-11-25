@@ -1,4 +1,4 @@
-import { Card } from "@/components/ui/card";
+import { Item, ItemContent } from "@/components/ui/item";
 import { Progress } from "@/components/ui/progress";
 import {
   Table,
@@ -15,6 +15,7 @@ import { formatErrorRate, formatRequests, rateWindowSeconds } from "@/lib/apm-st
 import type { EventTimeWindow } from "@/lib/event-time-window";
 import { formatSeconds } from "./summary-format";
 import { OpenInMetrics } from "./open-in-metrics";
+import { SummarySection } from "./summary-section";
 import { useOpenTraces } from "@/hooks/use-open-traces";
 
 // One row per breakdown key: endpoints for inbound requests, peers for
@@ -54,82 +55,83 @@ export function BreakdownTable({
     : [];
   const percentiles = showAllPercentiles ? (["p50", "p95", "p99"] as const) : (["p95"] as const);
   return (
-    <Card size="flush" className="min-w-0">
-      <div className="flex flex-col gap-0.5 border-b border-border px-4 py-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="font-medium">{title}</h3>
-          <span className="flex items-center gap-1">
-            {source && <code className="font-mono text-xs text-muted-foreground">{source}</code>}
-            {linkMetric && <OpenInMetrics service={service} metric={section.metric} />}
-          </span>
-        </div>
-        {description && <p className="text-xs text-muted-foreground">{description}</p>}
-      </div>
-      <div className="overflow-x-auto">
-        <Table spacing="comfortable">
-          <TableHeader>
-            <TableRow>
-              {columns.map((column) => (
-                <TableHead key={column}>{column}</TableHead>
-              ))}
-              <TableHead>{countLabel}</TableHead>
-              <TableHead align="right">Error</TableHead>
-              {percentiles.map((label) => (
-                <TableHead key={label} align="right">
-                  {label}
-                </TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((row) => (
-              <TableRow
-                key={JSON.stringify(row.key)}
-                interactive
-                onClick={() =>
-                  void openTraces(section.groupBy.map((key, index) => [key, row.key[index] ?? ""]))
-                }
-              >
-                {(columns.length === 1 ? [row.key.filter(Boolean).join(" · ")] : row.key).map(
-                  (value, index) => (
-                    <TableCell
-                      key={index}
-                      variant="mono"
-                      emphasis={index === 0 && columns.length > 1 ? "muted" : "default"}
-                    >
-                      {value || "—"}
+    <SummarySection
+      title={title}
+      source={source}
+      description={description}
+      action={linkMetric ? <OpenInMetrics service={service} metric={section.metric} /> : undefined}
+    >
+      <Item variant="muted">
+        <ItemContent className="min-w-0">
+          <div className="overflow-x-auto">
+            <Table spacing="comfortable">
+              <TableHeader surface="muted">
+                <TableRow>
+                  {columns.map((column) => (
+                    <TableHead key={column}>{column}</TableHead>
+                  ))}
+                  <TableHead>{countLabel}</TableHead>
+                  <TableHead align="right">Error</TableHead>
+                  {percentiles.map((label) => (
+                    <TableHead key={label} align="right">
+                      {label}
+                    </TableHead>
+                  ))}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((row) => (
+                  <TableRow
+                    key={JSON.stringify(row.key)}
+                    interactive
+                    onClick={() =>
+                      void openTraces(
+                        section.groupBy.map((key, index) => [key, row.key[index] ?? ""]),
+                      )
+                    }
+                  >
+                    {(columns.length === 1 ? [row.key.filter(Boolean).join(" · ")] : row.key).map(
+                      (value, index) => (
+                        <TableCell
+                          key={index}
+                          variant="mono"
+                          emphasis={index === 0 && columns.length > 1 ? "muted" : "default"}
+                        >
+                          {value || "—"}
+                        </TableCell>
+                      ),
+                    )}
+                    <TableCell>
+                      <span className="flex min-w-40 items-center gap-2.5">
+                        <Progress
+                          value={row.share * 100}
+                          aria-label={`${title} share`}
+                          className="flex-1"
+                        />
+                        <span className="min-w-14 text-right font-mono text-xs">
+                          {formatRequests({ rate: row.rate, total: row.count })}
+                        </span>
+                      </span>
                     </TableCell>
-                  ),
-                )}
-                <TableCell>
-                  <span className="flex min-w-40 items-center gap-2.5">
-                    <Progress
-                      value={row.share * 100}
-                      aria-label={`${title} share`}
-                      className="flex-1"
-                    />
-                    <span className="min-w-14 text-right font-mono text-xs">
-                      {formatRequests({ rate: row.rate, total: row.count })}
-                    </span>
-                  </span>
-                </TableCell>
-                <TableCell
-                  variant="mono"
-                  align="right"
-                  tone={row.errorRate ? "destructive" : "none"}
-                >
-                  {formatErrorRate(row.errorRate)}
-                </TableCell>
-                {percentiles.map((label) => (
-                  <TableCell key={label} variant="mono" align="right">
-                    {row[label] != null ? formatSeconds(row[label]) : "—"}
-                  </TableCell>
+                    <TableCell
+                      variant="mono"
+                      align="right"
+                      tone={row.errorRate ? "destructive" : "none"}
+                    >
+                      {formatErrorRate(row.errorRate)}
+                    </TableCell>
+                    {percentiles.map((label) => (
+                      <TableCell key={label} variant="mono" align="right">
+                        {row[label] != null ? formatSeconds(row[label]) : "—"}
+                      </TableCell>
+                    ))}
+                  </TableRow>
                 ))}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-    </Card>
+              </TableBody>
+            </Table>
+          </div>
+        </ItemContent>
+      </Item>
+    </SummarySection>
   );
 }

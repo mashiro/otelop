@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ChartLine } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Empty,
   EmptyContent,
@@ -26,66 +27,74 @@ export function ServiceSummary() {
   const service = scope.service;
   if (error) {
     return (
-      <div role="alert" className="flex items-center gap-3 p-4 text-sm text-destructive">
-        Could not load the summary.
-        <Button variant="outline" size="sm" onClick={retry}>
-          Retry
-        </Button>
-      </div>
+      <Card size="flush" className="h-full">
+        <div role="alert" className="flex items-center gap-3 p-4 text-sm text-destructive">
+          Could not load the summary.
+          <Button variant="outline" size="sm" onClick={retry}>
+            Retry
+          </Button>
+        </div>
+      </Card>
     );
   }
   if (!service || !reported) {
-    return <p className="p-4 text-sm text-muted-foreground">Loading summary…</p>;
+    return (
+      <Card size="flush" className="h-full">
+        <p className="p-4 text-sm text-muted-foreground">Loading summary…</p>
+      </Card>
+    );
   }
   const plan = summaryPlan(reported);
   if (plan.isEmpty) return <NoStandardMetrics service={service} />;
 
   return (
-    // The scroll container is a block so sections keep their height instead of
-    // shrinking to fit it as flex items would.
+    // Like the other tabs, the summary scrolls inside one panel rather than
+    // under the tab bar.
     <ChartHoverProvider>
-      <div className="min-h-0 flex-1 overflow-y-auto pb-6">
-        <div className="flex flex-col gap-6">
-          {plan.inbound && (
-            <InboundSection
-              service={service}
-              section={plan.inbound}
-              window={window}
-              scope={query}
-            />
-          )}
-          {plan.dependencies.length > 0 && (
-            <SummarySection title="Dependencies" description="outbound calls this service made">
-              <div className="grid gap-3 lg:grid-cols-2">
-                {plan.dependencies.map((dependency) => (
-                  <DependencySection
-                    key={dependency.id}
-                    service={service}
-                    section={dependency}
-                    window={window}
-                    scope={query}
-                  />
-                ))}
-              </div>
-            </SummarySection>
-          )}
-          {plan.runtime.length > 0 && (
-            <RuntimeSection
-              service={service}
-              panels={plan.runtime}
-              label={runtimeLabel(reported)}
-              window={window}
-              scope={query}
-            />
-          )}
-          {plan.missing.length > 0 && (
-            <p className="border-t border-border pt-3 text-xs text-muted-foreground">
-              Not reported by this service: {plan.missing.join(", ")}. Each section appears once the
-              service sends its OpenTelemetry semantic-convention metrics.
-            </p>
-          )}
-        </div>
-      </div>
+      <Card size="flush" className="h-full">
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="flex flex-col gap-6 p-4">
+            {plan.inbound && (
+              <InboundSection
+                service={service}
+                section={plan.inbound}
+                window={window}
+                scope={query}
+              />
+            )}
+            {plan.dependencies.length > 0 && (
+              <SummarySection title="Dependencies" description="outbound calls this service made">
+                <div className="grid gap-3 lg:grid-cols-2">
+                  {plan.dependencies.map((dependency) => (
+                    <DependencySection
+                      key={dependency.id}
+                      service={service}
+                      section={dependency}
+                      window={window}
+                      scope={query}
+                    />
+                  ))}
+                </div>
+              </SummarySection>
+            )}
+            {plan.runtime.length > 0 && (
+              <RuntimeSection
+                service={service}
+                panels={plan.runtime}
+                label={runtimeLabel(reported)}
+                window={window}
+                scope={query}
+              />
+            )}
+            {plan.missing.length > 0 && (
+              <p className="border-t border-border pt-3 text-xs text-muted-foreground">
+                Not reported by this service: {plan.missing.join(", ")}. Each section appears once
+                the service sends its OpenTelemetry semantic-convention metrics.
+              </p>
+            )}
+          </div>
+        </ScrollArea>
+      </Card>
     </ChartHoverProvider>
   );
 }
