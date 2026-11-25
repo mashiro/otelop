@@ -24,7 +24,7 @@ import { useTimeWindow } from "@/hooks/use-signal-route";
 import { useServices } from "@/hooks/use-services";
 import { useInboundStats } from "@/hooks/use-inbound-stats";
 import { eventWindowSearch } from "@/lib/route-search";
-import { formatErrorRate, formatRate } from "@/lib/apm-stats";
+import { formatErrorRate, formatRequests } from "@/lib/apm-stats";
 import { formatDuration, formatRelativeTime } from "@/lib/format";
 import { sdkLanguageLabel } from "@/lib/sdk-language";
 import type { EventTimeWindow } from "@/lib/event-time-window";
@@ -128,7 +128,7 @@ function ServiceRow({ service, window }: { service: ServiceSummary; window: Even
       </TableCell>
       <TableCell emphasis="muted">{sdkLanguageLabel(service.sdkLanguage)}</TableCell>
       <TableCell variant="mono" align="right">
-        {stats ? formatRate(stats.rate) : "—"}
+        {stats ? formatRequests(stats) : "—"}
       </TableCell>
       <TableCell variant="mono" align="right" tone={stats?.errorRate ? "destructive" : "none"}>
         {stats ? formatErrorRate(stats.errorRate) : "—"}

@@ -28,6 +28,8 @@ export function useServices(window: EventTimeWindow = ALL_RETAINED) {
         (await gqlClient.request(ServicesQuery, eventWindowBounds(window))).services,
       staleTime: 0,
       refetchOnMount: "always",
+      // Polled like the summary: these queries are recorded by self-telemetry.
+      refetchInterval: window.mode === "live" ? 30_000 : false,
     },
     queryClient,
   );

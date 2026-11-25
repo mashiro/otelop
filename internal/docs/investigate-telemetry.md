@@ -88,12 +88,13 @@ exact `hasError` filter. A service-name search may also match another searched
 field. Use a narrow time window and `search` to reduce the result, then apply
 exact filtering client-side when necessary.
 
-The browser UI scopes the Traces, Logs, and Metrics lists to one service. A
-list URL without `service=` asks the user to choose one first; detail URLs such
-as `/traces/<traceId>` open without it. Repeated `scope=resource.<key>:<value>`
-parameters add resource conditions shared by every tab, for example
-`/logs?service=api&scope=resource.deployment.environment.name:prod`. When
-sharing a list link, include `service=`.
+The browser UI opens on the Services page (`/`). Each service has a Summary
+(`/summary`) built from the OpenTelemetry semantic-convention metrics it reports,
+plus Traces, Logs, and Metrics lists scoped to it. These URLs need `service=`;
+without it they redirect to `/`. Detail URLs such as `/traces/<traceId>` open
+without it. Repeated `scope=resource.<key>:<value>` parameters add resource
+conditions shared by every tab, for example
+`/summary?service=api&scope=resource.deployment.environment.name:prod`.
 
 ## Investigate traces
 

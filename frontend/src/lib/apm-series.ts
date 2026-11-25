@@ -31,8 +31,12 @@ export function densify(
 ): ChartPoint[] {
   const step = bucketSeconds * 1000;
   const byTime = new Map(points.map((point) => [point.t, point.v]));
+  // Follow the server's bucket boundaries: they sit on epoch multiples only
+  // when the width divides a day.
+  const phase = points.length ? ((points[0].t % step) + step) % step : 0;
   const out: ChartPoint[] = [];
-  for (let t = Math.floor(range.fromMs / step) * step; t <= range.toMs; t += step) {
+  const start = Math.floor((range.fromMs - phase) / step) * step + phase;
+  for (let t = start; t <= range.toMs; t += step) {
     out.push({ t, v: byTime.has(t) ? byTime.get(t)! : fill });
   }
   return out;
@@ -100,7 +104,8 @@ export function runtimeSeries(
 export interface BreakdownRow {
   key: string[];
   count: number;
-  rate: number;
+  // null for an unbounded window.
+  rate: number | null;
   errorRate: number | null;
   // Relative to the busiest row, for the inline bar.
   share: number;
@@ -123,7 +128,7 @@ export function breakdownRows(
   latency: readonly LatencyGroup[],
   errors: readonly { groupValues: readonly string[]; count: number }[],
   rule: ErrorRule,
-  windowSeconds: number,
+  windowSeconds: number | null,
 ): BreakdownRow[] {
   const errorGroups = new Map<string, { groupValues: string[]; count: number }[]>();
   for (const group of errors) {
@@ -144,7 +149,7 @@ export function breakdownRows(
       return {
         key: [...group.groupValues],
         count: group.count,
-        rate: windowSeconds > 0 ? group.count / windowSeconds : 0,
+        rate: windowSeconds ? group.count / windowSeconds : null,
         errorRate: summary.errorRate,
         share: busiest > 0 ? group.count / busiest : 0,
         p50: group.p50 ?? null,

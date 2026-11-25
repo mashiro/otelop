@@ -53,10 +53,21 @@ describe("isErrorGroup", () => {
   });
 });
 
+describe("runtime panels", () => {
+  // Summing a ratio or a per-instance delay across instances is meaningless;
+  // only additive levels and CPU time belong in the service total.
+  it("leave out per-instance ratios and delays", () => {
+    const metrics = APM_CATALOG.runtime.map((panel) => panel.metric);
+    expect(metrics).not.toContain("jvm.cpu.recent_utilization");
+    expect(metrics).not.toContain("nodejs.eventloop.utilization");
+    expect(metrics).not.toContain("nodejs.eventloop.delay.p99");
+  });
+});
+
 describe("runtimeLabel", () => {
   it("names the runtimes whose metrics are present", () => {
     expect(runtimeLabel(new Set(["go.goroutine.count", "process.cpu.time"]))).toBe("Go · process");
     expect(runtimeLabel(new Set(["jvm.thread.count"]))).toBe("JVM");
-    expect(runtimeLabel(new Set(["nodejs.eventloop.utilization"]))).toBe("Node.js");
+    expect(runtimeLabel(new Set(["jvm.memory.used", "process.cpu.time"]))).toBe("JVM · process");
   });
 });

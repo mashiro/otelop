@@ -11,8 +11,8 @@ import {
 import { useSummaryBreakdown } from "@/hooks/use-service-summary";
 import type { DistributionSection } from "@/lib/apm-catalog";
 import { breakdownRows } from "@/lib/apm-series";
-import { formatErrorRate, formatRate } from "@/lib/apm-stats";
-import { eventWindowWidthMs, type EventTimeWindow } from "@/lib/event-time-window";
+import { formatErrorRate, formatRequests, rateWindowSeconds } from "@/lib/apm-stats";
+import type { EventTimeWindow } from "@/lib/event-time-window";
 import { formatSeconds } from "./summary-format";
 
 // One row per breakdown key: endpoints for inbound requests, peers for
@@ -44,7 +44,7 @@ export function BreakdownTable({
 }) {
   const data = useSummaryBreakdown(service, section, window, scope);
   const rows = data
-    ? breakdownRows(data.latency, data.errors, section.errors, eventWindowWidthMs(window) / 1000)
+    ? breakdownRows(data.latency, data.errors, section.errors, rateWindowSeconds(window))
     : [];
   const percentiles = showAllPercentiles ? (["p50", "p95", "p99"] as const) : (["p95"] as const);
   return (
@@ -94,7 +94,7 @@ export function BreakdownTable({
                       className="flex-1"
                     />
                     <span className="min-w-14 text-right font-mono text-xs">
-                      {formatRate(row.rate)}
+                      {formatRequests({ rate: row.rate, total: row.count })}
                     </span>
                   </span>
                 </TableCell>

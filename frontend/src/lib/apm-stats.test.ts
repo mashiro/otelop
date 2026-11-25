@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { APM_CATALOG } from "./apm-catalog";
-import { formatErrorRate, formatRate, summarizeRequests } from "./apm-stats";
+import { formatErrorRate, formatRate, formatRequests, summarizeRequests } from "./apm-stats";
 
 const rule = APM_CATALOG.inbound.errors;
 
@@ -16,6 +16,10 @@ describe("summarizeRequests", () => {
       100,
     );
     expect(summary).toEqual({ total: 100, errors: 10, rate: 1, errorRate: 0.1 });
+  });
+
+  it("has no rate for an unbounded window", () => {
+    expect(summarizeRequests([{ groupValues: ["200", ""], count: 5 }], rule, null).rate).toBeNull();
   });
 
   it("has no error rate when nothing was received", () => {
@@ -37,5 +41,7 @@ describe("formatting", () => {
     expect(formatRate(0)).toBe("0/s");
     expect(formatErrorRate(0.008)).toBe("0.8%");
     expect(formatErrorRate(null)).toBe("—");
+    expect(formatRequests({ rate: 1.5, total: 90 })).toBe("1.5/s");
+    expect(formatRequests({ rate: null, total: 1234 })).toBe("1.2K req");
   });
 });

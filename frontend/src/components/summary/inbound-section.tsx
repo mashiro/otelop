@@ -3,7 +3,7 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader } from "@/co
 import { useInboundStats } from "@/hooks/use-inbound-stats";
 import { useSummaryAggregate } from "@/hooks/use-service-summary";
 import type { DistributionSection } from "@/lib/apm-catalog";
-import { formatErrorRate, formatRate } from "@/lib/apm-stats";
+import { formatErrorRate, formatRate, formatRequests } from "@/lib/apm-stats";
 import { densify, latencySeries, requestSeries } from "@/lib/apm-series";
 import { formatDuration } from "@/lib/format";
 import type { EventTimeWindow } from "@/lib/event-time-window";
@@ -67,8 +67,8 @@ export function InboundSection({
         <div className="grid gap-3 md:grid-cols-3">
           <KpiCard
             title="Requests"
-            hint="per second"
-            value={stats ? formatRate(stats.rate) : "—"}
+            hint={stats?.rate === null ? "in window" : "per second"}
+            value={stats ? formatRequests(stats) : "—"}
             sub={stats ? `${stats.total.toLocaleString()} in window` : ""}
           >
             <TimeSeriesChart

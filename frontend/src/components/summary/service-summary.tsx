@@ -21,8 +21,18 @@ import { SummarySection } from "./summary-section";
 export function ServiceSummary() {
   const { scope, query } = useScope();
   const [window] = useTimeWindow();
-  const reported = useReportedMetrics(query, window);
+  const { reported, error, retry } = useReportedMetrics(query, window);
   const service = scope.service;
+  if (error) {
+    return (
+      <div role="alert" className="flex items-center gap-3 p-4 text-sm text-destructive">
+        Could not load the summary.
+        <Button variant="outline" size="sm" onClick={retry}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
   if (!service || !reported) {
     return <p className="p-4 text-sm text-muted-foreground">Loading summary…</p>;
   }
@@ -78,7 +88,10 @@ const EXPECTED = [
     name: "Dependencies",
     metrics: APM_CATALOG.dependencies.map((dependency) => dependency.metric).join(", "),
   },
-  { name: "Runtime", metrics: "process.cpu.time, go.*, jvm.*, nodejs.*" },
+  {
+    name: "Runtime",
+    metrics: APM_CATALOG.runtime.map((panel) => panel.metric).join(", "),
+  },
 ];
 
 function NoStandardMetrics({ service }: { service: string }) {

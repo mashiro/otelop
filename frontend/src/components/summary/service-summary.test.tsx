@@ -16,6 +16,26 @@ beforeEach(() => {
   requestMock.mockImplementation(async (_doc: unknown, vars: Record<string, unknown>) => {
     if (!("serviceName" in vars)) return { metrics: { items: reported.map((name) => ({ name })) } };
     if ("bucketSeconds" in vars) return { metricAggregate: [] };
+    if ("groupBy" in vars && vars.name === "http.client.request.duration")
+      return {
+        latency: [
+          { groupValues: ["payments.example.com"], count: 100, p50: 0.1, p95: 0.42, p99: 0.9 },
+        ],
+        errors: [
+          { groupValues: ["payments.example.com", "200", ""], count: 96 },
+          { groupValues: ["payments.example.com", "404", ""], count: 4 },
+        ],
+      };
+    if ("groupBy" in vars && vars.name === "db.client.operation.duration")
+      return {
+        latency: [
+          { groupValues: ["postgresql", "orders"], count: 50, p50: 0.002, p95: 0.009, p99: 0.02 },
+        ],
+        errors: [
+          { groupValues: ["postgresql", "orders", "23505", ""], count: 49 },
+          { groupValues: ["postgresql", "orders", "", "timeout"], count: 1 },
+        ],
+      };
     if ("groupBy" in vars)
       return {
         latency: [
@@ -73,6 +93,22 @@ describe("ServiceSummary", () => {
     ).toBeTruthy();
   });
 
+  it("lists dependencies by peer with their own error rules", async () => {
+    reported = ["http.client.request.duration", "db.client.operation.duration"];
+    await renderSummary("/summary?service=checkout");
+    await screen.findByRole("region", { name: "Dependencies" });
+
+    // Client calls count 4xx as failures.
+    const http = (await screen.findByText("payments.example.com")).closest("tr")!;
+    expect(within(http).getByText("4%")).toBeTruthy();
+    expect(within(http).getByText("420.0ms")).toBeTruthy();
+
+    // Database calls fail only with error.type; a status code alone is not one.
+    const db = (await screen.findByText("postgresql · orders")).closest("tr")!;
+    expect(within(db).getByText("2%")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Inbound" })).toBeNull();
+  });
+
   it("asks the server with the service scope", async () => {
     reported = ["http.server.request.duration"];
     await renderSummary("/summary?service=checkout&scope=resource.env%3Aprod");
@@ -83,6 +119,12 @@ describe("ServiceSummary", () => {
     for (const [, vars] of requestMock.mock.calls.slice(1)) {
       expect(vars).toMatchObject({ search: 'service_name:"checkout" resource.env:prod' });
     }
+  });
+
+  it("offers a retry when the reported metrics cannot be loaded", async () => {
+    requestMock.mockRejectedValue(new Error("offline"));
+    await renderSummary("/summary?service=checkout");
+    expect((await screen.findByRole("alert")).textContent).toContain("Could not load the summary.");
   });
 
   it("explains the summary when the service reports no standard metrics", async () => {

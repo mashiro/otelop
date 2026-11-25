@@ -48,6 +48,14 @@ describe("densify", () => {
     ]);
     expect(densify(points, range, 60, null).map((point) => point.v)).toEqual([null, 5, null]);
   });
+
+  it("follows the server's bucket phase when the width does not divide a day", () => {
+    // 37s buckets starting 7s past an epoch multiple.
+    const points = [{ t: 37_000 * 1000 + 7_000, v: 1 }];
+    const grid = densify(points, { fromMs: 37_000 * 1000, toMs: 37_000 * 1000 + 80_000 }, 37, 0);
+    expect(grid.map((point) => point.t - 37_000 * 1000)).toEqual([-30_000, 7_000, 44_000]);
+    expect(grid.map((point) => point.v)).toEqual([0, 1, 0]);
+  });
 });
 
 describe("latencySeries", () => {

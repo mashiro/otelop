@@ -3,13 +3,8 @@ import { graphql } from "@/gql";
 import { gqlClient } from "@/lib/graphql";
 import { queryClient } from "@/lib/query-client";
 import { APM_CATALOG, type DistributionSection } from "@/lib/apm-catalog";
-import { summarizeRequests, type RequestSummary } from "@/lib/apm-stats";
-import {
-  eventWindowBounds,
-  eventWindowKey,
-  eventWindowWidthMs,
-  type EventTimeWindow,
-} from "@/lib/event-time-window";
+import { rateWindowSeconds, summarizeRequests, type RequestSummary } from "@/lib/apm-stats";
+import { eventWindowBounds, eventWindowKey, type EventTimeWindow } from "@/lib/event-time-window";
 
 const InboundStatsQuery = graphql(`
   query InboundStats(
@@ -76,7 +71,7 @@ export function useInboundStats(
         if (result.byStatus.length === 0) return null;
         const overall = result.overall[0];
         return {
-          ...summarizeRequests(result.byStatus, section.errors, eventWindowWidthMs(window) / 1000),
+          ...summarizeRequests(result.byStatus, section.errors, rateWindowSeconds(window)),
           p50: overall?.p50 ?? null,
           p95: overall?.p95 ?? null,
           p99: overall?.p99 ?? null,

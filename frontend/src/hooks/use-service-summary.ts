@@ -107,7 +107,7 @@ export function summaryBucketSeconds(window: EventTimeWindow): number {
 
 // Metric names the scope reports in the window; null while loading.
 export function useReportedMetrics(scope: string, window: EventTimeWindow) {
-  const { data } = useQuery(
+  const { data, isError, refetch } = useQuery(
     {
       queryKey: ["summary-reported", scope, eventWindowKey(window)],
       queryFn: async () => {
@@ -122,7 +122,7 @@ export function useReportedMetrics(scope: string, window: EventTimeWindow) {
     },
     queryClient,
   );
-  return data ?? null;
+  return { reported: data ?? null, error: isError, retry: () => void refetch() };
 }
 
 export function useSummaryAggregate(

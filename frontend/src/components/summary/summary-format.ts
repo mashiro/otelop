@@ -17,10 +17,6 @@ export function formatRuntimeValue(value: number, unit: RuntimePanel["unit"]): s
       return formatBytes(value);
     case "cores":
       return `${value.toFixed(2)} cores`;
-    case "ratio":
-      return `${(value * 100).toFixed(1)}%`;
-    case "s":
-      return formatSeconds(value);
     case "count":
       return compact.format(value);
   }

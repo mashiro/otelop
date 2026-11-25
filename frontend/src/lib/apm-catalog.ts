@@ -28,15 +28,17 @@ export interface DependencySection extends DistributionSection {
 export type RuntimeKind =
   // A cumulative counter of seconds; the per-bucket delta over the bucket is cores.
   | "cpu"
-  // An up-down counter or gauge summed across its attribute series.
+  // An up-down counter summed across its attribute series and instances.
+  // Per-instance ratios and delays (utilization, event loop delay) would be
+  // meaningless summed, so the catalog leaves them to the Metrics tab.
   | "level";
 
 export interface RuntimePanel {
   metric: string;
   title: string;
-  runtime: "process" | "Go" | "JVM" | "Node.js";
+  runtime: "process" | "Go" | "JVM";
   kind: RuntimeKind;
-  unit: "cores" | "By" | "count" | "s" | "ratio";
+  unit: "cores" | "By" | "count";
 }
 
 const SERVER_ERRORS: ErrorRule = {
@@ -90,29 +92,8 @@ export const APM_CATALOG = {
       unit: "count",
     },
     { metric: "go.memory.gc.goal", title: "GC goal", runtime: "Go", kind: "level", unit: "By" },
-    {
-      metric: "jvm.cpu.recent_utilization",
-      title: "CPU utilization",
-      runtime: "JVM",
-      kind: "level",
-      unit: "ratio",
-    },
     { metric: "jvm.memory.used", title: "Memory used", runtime: "JVM", kind: "level", unit: "By" },
     { metric: "jvm.thread.count", title: "Threads", runtime: "JVM", kind: "level", unit: "count" },
-    {
-      metric: "nodejs.eventloop.utilization",
-      title: "Event loop utilization",
-      runtime: "Node.js",
-      kind: "level",
-      unit: "ratio",
-    },
-    {
-      metric: "nodejs.eventloop.delay.p99",
-      title: "Event loop delay p99",
-      runtime: "Node.js",
-      kind: "level",
-      unit: "s",
-    },
   ] satisfies RuntimePanel[],
 } as const;
 
@@ -158,6 +139,6 @@ export function runtimeLabel(reported: ReadonlySet<string>): string {
   const runtimes = new Set(
     APM_CATALOG.runtime.filter((panel) => reported.has(panel.metric)).map((panel) => panel.runtime),
   );
-  const order = ["Go", "JVM", "Node.js", "process"] as const;
+  const order = ["Go", "JVM", "process"] as const;
   return order.filter((runtime) => runtimes.has(runtime)).join(" · ");
 }
