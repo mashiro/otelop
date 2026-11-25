@@ -55,8 +55,9 @@ describe("axisTickCount", () => {
 describe("axisMarginLeft", () => {
   it("fits the longest tick label", () => {
     expect(axisMarginLeft(["0", "50", "100"])).toBeLessThan(axisMarginLeft(["200 MB"]));
-    // 10px monospace at about 6.1px per character, plus the tick gap.
-    expect(axisMarginLeft(["200 MB"])).toBeGreaterThanOrEqual(6 * 6.1 + 8);
+    // 10px monospace at about 6.1px per character, plus AxisLeft's offset:
+    // its 8px tick length and the label's -0.25em (2.5px) dx.
+    expect(axisMarginLeft(["200 MB"])).toBeGreaterThanOrEqual(6 * 6.1 + 8 + 2.5);
   });
 
   it("keeps a minimum gutter for short labels", () => {

@@ -81,7 +81,9 @@ export function axisTickCount(innerHeight: number): number {
 // Tick labels render in 10px monospace (about 6.1px per character); the
 // gutter grows with the longest label instead of clipping it.
 const CHAR_WIDTH_PX = 6.1;
-const TICK_GAP_PX = 8;
+// AxisLeft ends each label short of the plot by its 8px tick length and the
+// label's -0.25em dx (2.5px at 10px), plus a pixel to spare.
+const TICK_GAP_PX = 12;
 const MIN_GUTTER_PX = 32;
 
 export function axisMarginLeft(labels: readonly string[]): number {
