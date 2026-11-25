@@ -72,6 +72,7 @@ export function InboundSection({
               onSelectWindow={selectWindow}
               domain={domain}
               formatValue={formatRate}
+              axisUnit="/s"
               lines={[{ label: "req/s", color: "var(--chart-6)", points: rate }]}
             />
           </KpiCard>
@@ -88,6 +89,7 @@ export function InboundSection({
               onSelectWindow={selectWindow}
               domain={domain}
               formatValue={(value) => formatErrorRate(value)}
+              axisUnit="ratio"
               lines={[
                 {
                   label: "error %",
@@ -109,6 +111,7 @@ export function InboundSection({
               onSelectWindow={selectWindow}
               domain={domain}
               formatValue={formatSeconds}
+              axisUnit="s"
               lines={latency}
             />
             <ul

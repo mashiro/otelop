@@ -16,9 +16,9 @@ afterEach(cleanup);
 const t0 = Date.parse("2026-11-26T00:00:00Z");
 const minute = 60_000;
 const domain: [Date, Date] = [new Date(t0), new Date(t0 + 10 * minute)];
-// The left gutter fits the widest tick label ("100ms"); the plot fills the
+// The left gutter fits the widest tick label ("100 ms"); the plot fills the
 // rest of the 664px width minus the 8px right margin.
-const MARGIN_LEFT = axisMarginLeft(["0ms", "50ms", "100ms"]);
+const MARGIN_LEFT = axisMarginLeft(["0 ms", "50 ms", "100 ms"]);
 const MINUTE_PX = (664 - MARGIN_LEFT - 8) / 10;
 const lines: ChartLine[] = [
   {
@@ -53,7 +53,15 @@ function hover(label: string, minutes: number) {
 
 describe("TimeSeriesChart", () => {
   it("shows every series at the hovered bucket", () => {
-    render(<TimeSeriesChart label="Latency" lines={lines} domain={domain} formatValue={format} />);
+    render(
+      <TimeSeriesChart
+        label="Latency"
+        lines={lines}
+        domain={domain}
+        formatValue={format}
+        axisUnit="s"
+      />,
+    );
     hover("Latency", 5.15);
     const tooltip = document.querySelector(".visx-tooltip") as HTMLElement;
     expect(within(tooltip).getByText("20ms")).toBeTruthy();
@@ -61,7 +69,15 @@ describe("TimeSeriesChart", () => {
   });
 
   it("marks a bucket without data instead of inventing a value", () => {
-    render(<TimeSeriesChart label="Latency" lines={lines} domain={domain} formatValue={format} />);
+    render(
+      <TimeSeriesChart
+        label="Latency"
+        lines={lines}
+        domain={domain}
+        formatValue={format}
+        axisUnit="s"
+      />,
+    );
     hover("Latency", 2);
     const tooltip = document.querySelector(".visx-tooltip") as HTMLElement;
     expect(within(tooltip).getAllByText("—")).toHaveLength(2);
@@ -70,8 +86,20 @@ describe("TimeSeriesChart", () => {
   it("draws the hovered time on every chart that shares the hover", () => {
     const { container } = render(
       <ChartHoverProvider>
-        <TimeSeriesChart label="Requests" lines={lines} domain={domain} formatValue={format} />
-        <TimeSeriesChart label="Errors" lines={lines} domain={domain} formatValue={format} />
+        <TimeSeriesChart
+          label="Requests"
+          lines={lines}
+          domain={domain}
+          formatValue={format}
+          axisUnit="s"
+        />
+        <TimeSeriesChart
+          label="Errors"
+          lines={lines}
+          domain={domain}
+          formatValue={format}
+          axisUnit="s"
+        />
       </ChartHoverProvider>,
     );
     hover("Requests", 5);
@@ -90,6 +118,7 @@ describe("TimeSeriesChart", () => {
         lines={lines}
         domain={domain}
         formatValue={format}
+        axisUnit="s"
         onSelectWindow={onSelectWindow}
       />,
     );
@@ -112,13 +141,28 @@ describe("TimeSeriesChart", () => {
       ...line,
       points: line.points.map((point) => ({ ...point, v: null })),
     }));
-    render(<TimeSeriesChart label="Latency" lines={empty} domain={domain} formatValue={format} />);
+    render(
+      <TimeSeriesChart
+        label="Latency"
+        lines={empty}
+        domain={domain}
+        formatValue={format}
+        axisUnit="s"
+      />,
+    );
     expect(screen.getByText("No data in this window")).toBeTruthy();
   });
 
   it("holds its height with a placeholder while loading", () => {
     render(
-      <TimeSeriesChart label="Latency" loading lines={[]} domain={domain} formatValue={format} />,
+      <TimeSeriesChart
+        label="Latency"
+        loading
+        lines={[]}
+        domain={domain}
+        formatValue={format}
+        axisUnit="s"
+      />,
     );
     expect(screen.getByLabelText("Latency loading")).toBeTruthy();
   });

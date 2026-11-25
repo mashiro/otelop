@@ -9,7 +9,7 @@ import { useTooltipInPortal } from "@visx/tooltip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { timeWindowFromDrag } from "@/components/metrics/metric-chart";
 import type { ChartPoint } from "@/lib/apm-series";
-import { axisMarginLeft } from "@/lib/chart-axis";
+import { axisMarginLeft, axisTickCount, formatAxisTicks } from "@/lib/chart-axis";
 import type { EventTimeWindow } from "@/lib/event-time-window";
 
 export interface ChartLine {
@@ -21,7 +21,6 @@ export interface ChartLine {
 
 // The left margin is sized from the y tick labels (see axisMarginLeft).
 const MARGIN = { top: 6, right: 8, bottom: 22 };
-const Y_TICKS = 3;
 const TICK_LABEL = {
   fontSize: 10,
   fontFamily: "var(--font-mono)",
@@ -65,6 +64,7 @@ export function TimeSeriesChart({
   lines,
   domain,
   formatValue,
+  axisUnit,
   height = 140,
   area = false,
   loading = false,
@@ -74,6 +74,8 @@ export function TimeSeriesChart({
   lines: ChartLine[];
   domain: [Date, Date];
   formatValue: (value: number) => string;
+  // Unit of the y ticks, as formatAxisTicks reads it ("By", "s", "/s", "ratio").
+  axisUnit: string;
   height?: number;
   area?: boolean;
   loading?: boolean;
@@ -104,6 +106,7 @@ export function TimeSeriesChart({
               lines={lines}
               domain={domain}
               formatValue={formatValue}
+              axisUnit={axisUnit}
               area={area}
               label={label}
               onSelectWindow={onSelectWindow}
@@ -129,6 +132,7 @@ function Plot({
   lines,
   domain,
   formatValue,
+  axisUnit,
   area,
   label,
   onSelectWindow,
@@ -138,6 +142,7 @@ function Plot({
   lines: ChartLine[];
   domain: [Date, Date];
   formatValue: (value: number) => string;
+  axisUnit: string;
   area: boolean;
   label: string;
   onSelectWindow?: (window: EventTimeWindow) => void;
@@ -159,7 +164,9 @@ function Plot({
   const innerHeight = Math.max(0, height - MARGIN.top - MARGIN.bottom);
   const max = Math.max(0, ...lines.flatMap((line) => line.points.map((point) => point.v ?? 0)));
   const yScale = scaleLinear({ domain: [0, max || 1], range: [innerHeight, 0], nice: true });
-  const marginLeft = axisMarginLeft(yScale.ticks(Y_TICKS).map(formatValue));
+  const yTicks = yScale.ticks(axisTickCount(innerHeight));
+  const yLabels = formatAxisTicks(yTicks, axisUnit);
+  const marginLeft = axisMarginLeft(yLabels);
   const innerWidth = Math.max(0, width - marginLeft - MARGIN.right);
   const xScale = scaleTime({ domain, range: [0, innerWidth] });
   const defined = (point: ChartPoint) => point.v !== null;
@@ -187,7 +194,7 @@ function Plot({
     <div ref={containerRef} className="relative">
       <svg ref={svgRef} width={width} height={height}>
         <Group left={marginLeft} top={MARGIN.top}>
-          {yScale.ticks(Y_TICKS).map((tick) => (
+          {yTicks.map((tick) => (
             <line
               key={tick}
               x1={0}
@@ -200,8 +207,8 @@ function Plot({
           ))}
           <AxisLeft
             scale={yScale}
-            numTicks={Y_TICKS}
-            tickFormat={(value) => formatValue(value as number)}
+            tickValues={yTicks}
+            tickFormat={(_, index) => yLabels[index] ?? ""}
             tickLabelProps={TICK_LABEL}
             hideAxisLine
             hideTicks

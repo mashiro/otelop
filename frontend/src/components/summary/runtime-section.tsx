@@ -9,6 +9,8 @@ import { OpenInMetrics } from "./open-in-metrics";
 import { TimeSeriesChart } from "./time-series-chart";
 import { chartDomain, formatRuntimeValue } from "./summary-format";
 
+const RUNTIME_AXIS_UNITS = { By: "By", cores: "{cores}", count: "{count}" } as const;
+
 const PANEL_COLORS = ["var(--chart-1)", "var(--chart-4)", "var(--chart-7)", "var(--chart-5)"];
 
 export function RuntimeSection({
@@ -92,6 +94,7 @@ function RuntimeCard({
             onSelectWindow={(next) => void setWindow(next)}
             domain={domain}
             formatValue={format}
+            axisUnit={RUNTIME_AXIS_UNITS[panel.unit]}
             lines={[{ label: panel.title, color, points }]}
           />
         </div>

@@ -11,7 +11,7 @@ import { curveMonotoneX } from "@visx/curve";
 import { useTooltip, TooltipWithBounds } from "@visx/tooltip";
 import type { MetricData } from "@/types/telemetry";
 import { formatMetricValue } from "@/lib/format-metric";
-import { axisMarginLeft, formatAxisValue } from "@/lib/chart-axis";
+import { axisMarginLeft, axisTickCount, formatAxisTicks } from "@/lib/chart-axis";
 import { resolveMetricUnit, type MetricFacet } from "@/lib/metric-catalog";
 import { filterPointsInDomain } from "@/lib/chart-time-range";
 import { eventWindowDomain, type EventTimeWindow } from "@/lib/event-time-window";
@@ -61,7 +61,6 @@ interface Props {
 }
 
 const MIN_DRAG_DISTANCE_PX = 4;
-const Y_TICKS = 5;
 
 export function timeWindowFromDrag(
   domain: [Date, Date],
@@ -194,8 +193,9 @@ function ChartInner({
     domain: [yMin - yPadding, yMax + yPadding],
     range: [innerHeight, 0],
   });
-  const formatYTick = (value: number) => formatAxisValue(value, unit);
-  const marginLeft = axisMarginLeft(yScale.ticks(Y_TICKS).map(formatYTick));
+  const yTicks = yScale.ticks(axisTickCount(innerHeight));
+  const yLabels = formatAxisTicks(yTicks, unit);
+  const marginLeft = axisMarginLeft(yLabels);
   const innerWidth = width - marginLeft - MARGIN.right;
 
   const xScale = domain
@@ -304,7 +304,7 @@ function ChartInner({
       <svg ref={svgRef} width={width} height={svgHeight}>
         <Group left={marginLeft} top={MARGIN.top}>
           {/* Grid lines */}
-          {yScale.ticks(Y_TICKS).map((tick) => (
+          {yTicks.map((tick) => (
             <line
               key={tick}
               x1={0}
@@ -319,8 +319,8 @@ function ChartInner({
 
           <AxisLeft
             scale={yScale}
-            numTicks={Y_TICKS}
-            tickFormat={(v) => formatYTick(v as number)}
+            tickValues={yTicks}
+            tickFormat={(_, index) => yLabels[index] ?? ""}
             tickLabelProps={{
               fontSize: 10,
               fontFamily: "var(--font-mono)",
