@@ -494,3 +494,15 @@ it("clears the failure state when the search is removed", async () => {
   expect(screen.queryByRole("status")).toBeNull();
   expect(screen.getByText("http.requests")).toBeTruthy();
 });
+
+// Opening the list under a service scope always runs a server search; rows
+// already buffered for the service must not be pushed down by a status line
+// that disappears once the search settles.
+it("keeps buffered rows in place while the scoped search is in flight", async () => {
+  getDefaultStore().set(metricsAtom, [makeMetric({ serviceName: "api", name: "http.requests" })]);
+  await routing.router.navigate({ to: ".", search: { service: "api" } });
+  requestMock.mockImplementationOnce(() => new Promise(() => {}));
+  render(<MetricList />);
+  expect(screen.getByText("http.requests")).toBeTruthy();
+  expect(screen.queryByRole("status")).toBeNull();
+});

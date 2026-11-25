@@ -87,7 +87,10 @@ export function MetricList() {
         </div>
       }
     >
-      {searchRequest.isSearching ? (
+      {/* Only an empty list reports the search: a status line above buffered
+          rows would push them down and back once the search settles, which a
+          service scope triggers on every open. */}
+      {searchRequest.isSearching && metrics.length === 0 ? (
         <p role="status" className="p-4 text-sm text-muted-foreground">
           Searching metrics…
         </p>
