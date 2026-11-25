@@ -40,13 +40,14 @@ language runtime or process page. Out of scope:
   counters belong to the set.
 - *Outbound*: the same, for calls the service makes, broken down by peer.
 - *Saturation*: usage, waiting, or refusals of a resource that can run out:
-  CPU, memory (physical, runtime heap, off-heap buffers), time spent in GC,
+  CPU, memory (physical, runtime heap, off-heap buffers), garbage collection
+  (the allocation volume that drives it and the time it takes),
   concurrency (threads, goroutines, event-loop busy time, in-flight requests,
   executor queues, lock contention), connection pools, file descriptors and
   handles, and memory paging.
 
 Throughput that bounds nothing (I/O bytes, completed tasks) and activity counts
-(GC cycles, allocations, JIT, class loading) fill no role.
+(GC cycles, JIT, class loading) fill no role.
 
 **I3 Aggregatable.** It stays meaningful summed or merged across series and
 instances: counters, up-down counters, histograms. Per-instance gauges of
@@ -71,8 +72,8 @@ names change.
 
 ### What changed after the survey
 
-The criteria were written before reading the pages and amended for three cases
-the pages revealed:
+The criteria were written before reading the pages and amended for the cases
+below.
 
 - FaaS duration has no error attributes, so I2 now counts a convention's error
   counters as part of the inbound set.
@@ -83,6 +84,10 @@ the pages revealed:
 - Limits and targets (`go.memory.gc.goal`, `jvm.memory.limit`,
   `db.client.connection.limit`) bound a usage rather than measure one. I5 now
   draws them on that usage's panel.
+- The first draft filed allocation volume with activity counts, without
+  checking that against what shows GC pressure. Allocation rate is what drives
+  GC, and Go sends it by default while GC pause time is opt-in, so I2 now
+  counts it under garbage collection.
 
 ## Decisions
 
@@ -176,8 +181,8 @@ the pages revealed:
 | `go.memory.used` | ✅ Saturation: heap | |
 | `go.memory.limit` | ↳ on memory used | I5 |
 | `go.memory.gc.goal` | ↳ on memory used | I5: the heap target the next GC aims for |
-| `go.memory.allocated` | ❌ | I2: allocation volume (open question 1) |
-| `go.memory.allocations` | ❌ | I2, I4 |
+| `go.memory.allocated` | ✅ Saturation: GC | allocation rate drives GC; recommended, while pause time is opt-in |
+| `go.memory.allocations` | ❌ | I4: allocated bytes already show the load |
 | `go.memory.gc.cycles` | ❌ | I2: activity count |
 | `go.memory.gc.pause.duration` | ✅ Saturation: GC | stop-the-world time (opt-in) |
 | `go.cpu.time` | ❌ | I5: CPU comes from `process.cpu.time`; the spec says to compare it only with itself |
@@ -244,7 +249,7 @@ the pages revealed:
 | `dotnet.gc.last_collection.heap.fragmentation.size` | ❌ | I2 |
 | `dotnet.gc.pause.time` | ✅ Saturation: GC | |
 | `dotnet.gc.collections` | ❌ | I2: activity count |
-| `dotnet.gc.heap.total_allocated` | ❌ | I2: allocation volume (open question 1) |
+| `dotnet.gc.heap.total_allocated` | ✅ Saturation: GC | allocation rate drives GC |
 | `dotnet.jit.compiled_il.size`, `.compiled_methods`, `.compilation.time` | ❌ | I2 |
 | `dotnet.thread_pool.thread.count` | ✅ Saturation: threads | second thread source |
 | `dotnet.thread_pool.queue.length` | ✅ Saturation: thread pool queue | work waiting |
@@ -272,10 +277,3 @@ Python services get CPU and memory from `process.*` only.
 | Physical memory | `process.memory.usage`, `dotnet.process.memory.working_set` |
 | Threads | `jvm.thread.count`, `dotnet.thread_pool.thread.count`, `process.thread.count` |
 | File descriptors | `process.unix.file_descriptor.count`, `jvm.file_descriptor.count` |
-
-## Open questions
-
-1. **Allocation rate** (`go.memory.allocated`,
-   `dotnet.gc.heap.total_allocated`). It drives GC cost but is not a cost
-   itself. The GC panels show the cost only when the opt-in pause metrics are
-   sent, so Go services often have no GC panel by default.
