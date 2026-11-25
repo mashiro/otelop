@@ -19,12 +19,11 @@ All rules below are owner decisions.
   1. Is the service receiving many requests, are they failing, are they slow?
   2. Are the systems it calls failing or slow?
   3. Is a resource it runs on close to running out?
-- Each question gets the metric that answers it most directly: one per
-  protocol for questions 1 and 2, one per resource and runtime for question 3.
-  A metric that answers no question directly is left to the Metrics tab.
-- For question 3, usage is shown with its limit where semconv defines one.
-  GC time is left out: it is time lost to collection, not a resource running
-  out.
+- Each question gets the metric that answers it most directly. A metric that
+  answers no question directly is left to the Metrics tab.
+- CPU, runtime memory and the database connection pool include their limit
+  metrics. GC time is left out: it is time lost to collection, not a resource
+  running out.
 - Niche additions are left out: GenAI, FaaS, DNS, single-framework pages
   (ASP.NET Core, Kestrel, SignalR), system-specific pages (Cosmos DB, gRPC,
   Dubbo), container and Kubernetes limits, and deprecated metric names.
