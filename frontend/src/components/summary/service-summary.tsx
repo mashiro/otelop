@@ -30,40 +30,44 @@ export function ServiceSummary() {
   if (plan.isEmpty) return <NoStandardMetrics service={service} />;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto pb-6">
-      {plan.inbound && (
-        <InboundSection service={service} section={plan.inbound} window={window} scope={query} />
-      )}
-      {plan.dependencies.length > 0 && (
-        <SummarySection title="Dependencies" description="outbound calls this service made">
-          <div className="grid gap-3 lg:grid-cols-2">
-            {plan.dependencies.map((dependency) => (
-              <DependencySection
-                key={dependency.id}
-                service={service}
-                section={dependency}
-                window={window}
-                scope={query}
-              />
-            ))}
-          </div>
-        </SummarySection>
-      )}
-      {plan.runtime.length > 0 && (
-        <RuntimeSection
-          service={service}
-          panels={plan.runtime}
-          label={runtimeLabel(reported)}
-          window={window}
-          scope={query}
-        />
-      )}
-      {plan.missing.length > 0 && (
-        <p className="border-t border-border pt-3 text-xs text-muted-foreground">
-          Not reported by this service: {plan.missing.join(", ")}. Each section appears once the
-          service sends its OpenTelemetry semantic-convention metrics.
-        </p>
-      )}
+    // The scroll container is a block so sections keep their height instead of
+    // shrinking to fit it as flex items would.
+    <div className="min-h-0 flex-1 overflow-y-auto pb-6">
+      <div className="flex flex-col gap-6">
+        {plan.inbound && (
+          <InboundSection service={service} section={plan.inbound} window={window} scope={query} />
+        )}
+        {plan.dependencies.length > 0 && (
+          <SummarySection title="Dependencies" description="outbound calls this service made">
+            <div className="grid gap-3 lg:grid-cols-2">
+              {plan.dependencies.map((dependency) => (
+                <DependencySection
+                  key={dependency.id}
+                  service={service}
+                  section={dependency}
+                  window={window}
+                  scope={query}
+                />
+              ))}
+            </div>
+          </SummarySection>
+        )}
+        {plan.runtime.length > 0 && (
+          <RuntimeSection
+            service={service}
+            panels={plan.runtime}
+            label={runtimeLabel(reported)}
+            window={window}
+            scope={query}
+          />
+        )}
+        {plan.missing.length > 0 && (
+          <p className="border-t border-border pt-3 text-xs text-muted-foreground">
+            Not reported by this service: {plan.missing.join(", ")}. Each section appears once the
+            service sends its OpenTelemetry semantic-convention metrics.
+          </p>
+        )}
+      </div>
     </div>
   );
 }

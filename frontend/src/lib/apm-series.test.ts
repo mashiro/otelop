@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { APM_CATALOG } from "./apm-catalog";
-import { breakdownRows, latencySeries, requestSeries, runtimeSeries } from "./apm-series";
+import { breakdownRows, densify, latencySeries, requestSeries, runtimeSeries } from "./apm-series";
 
 const rule = APM_CATALOG.inbound.errors;
 const t0 = "2026-11-26T00:00:00Z";
@@ -32,6 +32,21 @@ describe("requestSeries", () => {
       { t: ms(t0), v: 0.1 },
       { t: ms(t1), v: null },
     ]);
+  });
+});
+
+describe("densify", () => {
+  it("places every bucket of the range, filling the empty ones", () => {
+    const t2 = "2026-11-26T00:02:00Z";
+    const points = [{ t: ms(t1), v: 5 }];
+    // The range starts mid-bucket; buckets align to multiples of their width.
+    const range = { fromMs: ms(t0) + 30_000, toMs: ms(t2) + 30_000 };
+    expect(densify(points, range, 60, 0)).toEqual([
+      { t: ms(t0), v: 0 },
+      { t: ms(t1), v: 5 },
+      { t: ms(t2), v: 0 },
+    ]);
+    expect(densify(points, range, 60, null).map((point) => point.v)).toEqual([null, 5, null]);
   });
 });
 

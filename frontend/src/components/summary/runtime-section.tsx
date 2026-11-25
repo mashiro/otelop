@@ -1,7 +1,7 @@
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { useSummaryAggregate } from "@/hooks/use-service-summary";
 import type { RuntimePanel } from "@/lib/apm-catalog";
-import { runtimeSeries } from "@/lib/apm-series";
+import { densify, runtimeSeries } from "@/lib/apm-series";
 import type { EventTimeWindow } from "@/lib/event-time-window";
 import { SummarySection } from "./summary-section";
 import { TimeSeriesChart } from "./time-series-chart";
@@ -54,8 +54,15 @@ function RuntimeCard({
   scope: string;
 }) {
   const { series, bucketSeconds } = useSummaryAggregate(service, panel.metric, [], window, scope);
-  const points = runtimeSeries(series?.[0]?.points ?? [], panel, bucketSeconds);
-  const latest = points.findLast((point) => point.v !== null)?.v;
+  const raw = runtimeSeries(series?.[0]?.points ?? [], panel, bucketSeconds);
+  const domain = chartDomain(window, raw);
+  const points = densify(
+    raw,
+    { fromMs: domain[0].getTime(), toMs: domain[1].getTime() },
+    bucketSeconds,
+    null,
+  );
+  const latest = raw.findLast((point) => point.v !== null)?.v;
   const format = (value: number) => formatRuntimeValue(value, panel.unit);
   return (
     <Card size="sm">
@@ -76,7 +83,7 @@ function RuntimeCard({
             label={`${panel.title} over the window`}
             area
             height={72}
-            domain={chartDomain(window, points)}
+            domain={domain}
             formatValue={format}
             lines={[{ label: panel.title, color, points }]}
           />

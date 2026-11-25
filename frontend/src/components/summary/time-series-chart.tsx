@@ -133,6 +133,20 @@ function Plot({
               stroke={line.color}
               strokeWidth={1.75}
             />
+            {line.points.map((point, index) =>
+              point.v !== null &&
+              line.points[index - 1]?.v == null &&
+              line.points[index + 1]?.v == null ? (
+                // A bucket between gaps has no line segment to show it.
+                <circle
+                  key={point.t}
+                  cx={xScale(point.t)}
+                  cy={yScale(point.v)}
+                  r={2}
+                  fill={line.color}
+                />
+              ) : null,
+            )}
           </g>
         ))}
       </Group>

@@ -38,7 +38,8 @@ export function summarizeRequests(
 export function formatRate(perSecond: number): string {
   if (perSecond === 0) return "0/s";
   if (perSecond < 0.01) return "<0.01/s";
-  return `${perSecond >= 100 ? Math.round(perSecond) : Number(perSecond.toPrecision(3))}/s`;
+  const digits = perSecond >= 100 ? 0 : perSecond >= 10 ? 1 : 2;
+  return `${Number(perSecond.toFixed(digits))}/s`;
 }
 
 export function formatErrorRate(ratio: number | null): string {

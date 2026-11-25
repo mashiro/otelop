@@ -31,6 +31,8 @@ describe("summarizeRequests", () => {
 describe("formatting", () => {
   it("formats rates and error ratios compactly", () => {
     expect(formatRate(12.44)).toBe("12.4/s");
+    expect(formatRate(0.0186)).toBe("0.02/s");
+    expect(formatRate(1.5)).toBe("1.5/s");
     expect(formatRate(0.004)).toBe("<0.01/s");
     expect(formatRate(0)).toBe("0/s");
     expect(formatErrorRate(0.008)).toBe("0.8%");

@@ -15,6 +15,29 @@ export interface ChartSeries {
 
 const epochMs = (iso: string) => Temporal.Instant.from(iso).epochMilliseconds;
 
+export interface TimeRange {
+  fromMs: number;
+  toMs: number;
+}
+
+// The server only returns buckets with data. Charts need every bucket of the
+// window so an idle minute reads as 0 requests (fill 0) or as a gap in a
+// latency line (fill null), not as a line drawn across it.
+export function densify(
+  points: readonly ChartPoint[],
+  range: TimeRange,
+  bucketSeconds: number,
+  fill: number | null,
+): ChartPoint[] {
+  const step = bucketSeconds * 1000;
+  const byTime = new Map(points.map((point) => [point.t, point.v]));
+  const out: ChartPoint[] = [];
+  for (let t = Math.floor(range.fromMs / step) * step; t <= range.toMs; t += step) {
+    out.push({ t, v: byTime.has(t) ? byTime.get(t)! : fill });
+  }
+  return out;
+}
+
 interface CountSeries {
   groupValues: readonly string[];
   points: readonly { timestamp: string; count?: number | null }[];

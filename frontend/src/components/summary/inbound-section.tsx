@@ -4,7 +4,7 @@ import { useInboundStats } from "@/hooks/use-inbound-stats";
 import { useSummaryAggregate } from "@/hooks/use-service-summary";
 import type { DistributionSection } from "@/lib/apm-catalog";
 import { formatErrorRate, formatRate } from "@/lib/apm-stats";
-import { latencySeries, requestSeries } from "@/lib/apm-series";
+import { densify, latencySeries, requestSeries } from "@/lib/apm-series";
 import { formatDuration } from "@/lib/format";
 import type { EventTimeWindow } from "@/lib/event-time-window";
 import { BreakdownTable } from "./breakdown-table";
@@ -34,13 +34,19 @@ export function InboundSection({
     scope,
   );
   const percentiles = useSummaryAggregate(service, section.metric, [], window, scope);
-  const requests = statusSeries.series
-    ? requestSeries(statusSeries.series, section.errors, statusSeries.bucketSeconds)
-    : null;
+  const bucketSeconds = statusSeries.bucketSeconds;
+  const requests = requestSeries(statusSeries.series ?? [], section.errors, bucketSeconds);
+  const domain = chartDomain(window, requests.rate);
+  const range = { fromMs: domain[0].getTime(), toMs: domain[1].getTime() };
+  const rate = densify(requests.rate, range, bucketSeconds, 0);
+  const errorRate = densify(requests.errorRate, range, bucketSeconds, null);
   const latency: ChartLine[] = latencySeries(percentiles.series?.[0]?.points ?? []).map(
-    (series) => ({ ...series, color: LATENCY_COLORS[series.label as keyof typeof LATENCY_COLORS] }),
+    (series) => ({
+      label: series.label,
+      color: LATENCY_COLORS[series.label as keyof typeof LATENCY_COLORS],
+      points: densify(series.points, range, bucketSeconds, null),
+    }),
   );
-  const domain = chartDomain(window, requests?.rate ?? []);
 
   return (
     <>
@@ -70,7 +76,7 @@ export function InboundSection({
               area
               domain={domain}
               formatValue={formatRate}
-              lines={[{ label: "req/s", color: "var(--chart-6)", points: requests?.rate ?? [] }]}
+              lines={[{ label: "req/s", color: "var(--chart-6)", points: rate }]}
             />
           </KpiCard>
           <KpiCard
@@ -88,7 +94,7 @@ export function InboundSection({
                 {
                   label: "error %",
                   color: "var(--destructive)",
-                  points: requests?.errorRate ?? [],
+                  points: errorRate,
                 },
               ]}
             />
