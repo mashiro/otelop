@@ -20,8 +20,11 @@ All rules below are owner decisions.
   2. Are the systems it calls failing or slow?
   3. Is a resource it runs on close to running out?
 - Each question gets the metric that answers it most directly: one per
-  protocol for questions 1 and 2, one per resource and runtime for question 3. A metric that answers no question directly is left to
-  the Metrics tab.
+  protocol for questions 1 and 2, one per resource and runtime for question 3.
+  A metric that answers no question directly is left to the Metrics tab.
+- For question 3, usage is shown with its limit where semconv defines one.
+  GC time is left out: it is time lost to collection, not a resource running
+  out.
 - Niche additions are left out: GenAI, FaaS, DNS, single-framework pages
   (ASP.NET Core, Kestrel, SignalR), system-specific pages (Cosmos DB, gRPC,
   Dubbo), container and Kubernetes limits, and deprecated metric names.
@@ -59,15 +62,17 @@ The same reading of a duration histogram, per called system.
 | Resource | Metric | Measured as |
 |---|---|---|
 | CPU | `process.cpu.time` | `cpu.mode` `user` and `system`. Without it, `jvm.cpu.time` or `dotnet.process.cpu.time` |
+| | with `go.processor.limit`, `jvm.cpu.count` or `dotnet.process.cpu.count` | the runtime's CPU limit, compared with CPU seconds per second |
 | Process memory | `process.memory.usage` | Without it, `dotnet.process.memory.working_set` |
 | Runtime memory | `go.memory.used` with `go.memory.limit` | the limit is absent when no limit is set |
 | | `jvm.memory.used` with `jvm.memory.limit` | `jvm.memory.type` `heap` |
 | | `v8js.memory.heap.used` | |
 | | `dotnet.gc.last_collection.heap.size` | as of the last collection |
-| GC time | `go.memory.gc.pause.duration`, `jvm.gc.duration`, `v8js.gc.duration`, `dotnet.gc.pause.time` | what each measures differs: pauses for Go and .NET, collection actions for JVM, collection duration for V8. `dotnet.gc.pause.time` is a cumulative counter; the others are histograms |
 | GC pressure | `go.memory.allocated`, `dotnet.gc.heap.total_allocated` | allocated bytes |
-| Concurrency | `go.goroutine.count`, `jvm.thread.count`, `nodejs.eventloop.time`, `dotnet.thread_pool.queue.length` | `nodejs.eventloop.state` `active` for the event loop |
+| Concurrency | `go.schedule.duration` | time runnable goroutines wait to run |
+| | `jvm.thread.count` | platform threads; semconv defines no limit for them |
+| | `nodejs.eventloop.time` | `nodejs.eventloop.state` `active` |
+| | `dotnet.thread_pool.queue.length` | work items waiting for a thread-pool thread |
 | Database connection pool | `db.client.connection.count` with `db.client.connection.limit` | `db.client.connection.state` `used` against the limit |
-| | `db.client.connection.wait_time` | time waiting for a connection |
 
 Each row is shown only when the service sends the metric.
