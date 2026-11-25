@@ -182,7 +182,7 @@ below.
 | `go.memory.limit` | ↳ on memory used | I5 |
 | `go.memory.gc.goal` | ↳ on memory used | I5: the heap target the next GC aims for |
 | `go.memory.allocated` | ✅ Saturation: GC | allocation rate drives GC; recommended, while pause time is opt-in |
-| `go.memory.allocations` | ❌ | I4: allocated bytes already show the load |
+| `go.memory.allocations` | ❌ | I2: GC is paced by allocated bytes, not by object count; the count's cost is allocator CPU, shown under CPU |
 | `go.memory.gc.cycles` | ❌ | I2: activity count |
 | `go.memory.gc.pause.duration` | ✅ Saturation: GC | stop-the-world time (opt-in) |
 | `go.cpu.time` | ❌ | I5: CPU comes from `process.cpu.time`; the spec says to compare it only with itself |
