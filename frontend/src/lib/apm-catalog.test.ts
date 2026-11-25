@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { APM_CATALOG, isErrorGroup, runtimeLabel, summaryPlan } from "./apm-catalog";
+import {
+  APM_CATALOG,
+  isErrorGroup,
+  routeToPathPattern,
+  runtimeLabel,
+  summaryPlan,
+} from "./apm-catalog";
 
 describe("summaryPlan", () => {
   it("includes only sections whose semantic-convention metric the service reports", () => {
@@ -14,6 +20,31 @@ describe("summaryPlan", () => {
     expect(plan.runtime.map((panel) => panel.metric)).toEqual([
       "process.cpu.time",
       "go.memory.used",
+    ]);
+  });
+
+  // CPU, then memory, then concurrency, so related panels sit together.
+  it("orders Go panels by concern", () => {
+    const plan = summaryPlan(
+      new Set(["go.goroutine.count", "go.memory.gc.goal", "go.memory.used", "process.cpu.time"]),
+    );
+    expect(plan.runtime.map((panel) => panel.metric)).toEqual([
+      "process.cpu.time",
+      "go.memory.used",
+      "go.memory.gc.goal",
+      "go.goroutine.count",
+    ]);
+  });
+
+  it("orders JVM panels the same way", () => {
+    const plan = summaryPlan(
+      new Set(["jvm.thread.count", "jvm.memory.used", "process.memory.usage", "process.cpu.time"]),
+    );
+    expect(plan.runtime.map((panel) => panel.metric)).toEqual([
+      "process.cpu.time",
+      "process.memory.usage",
+      "jvm.memory.used",
+      "jvm.thread.count",
     ]);
   });
 
@@ -69,5 +100,56 @@ describe("runtimeLabel", () => {
     expect(runtimeLabel(new Set(["go.goroutine.count", "process.cpu.time"]))).toBe("Go · process");
     expect(runtimeLabel(new Set(["jvm.thread.count"]))).toBe("JVM");
     expect(runtimeLabel(new Set(["jvm.memory.used", "process.cpu.time"]))).toBe("JVM · process");
+  });
+});
+
+// Spans only guarantee what semconv requires of them: server spans carry
+// url.path and http.request.method, while http.route is conditional.
+describe("trace drill-down", () => {
+  it("finds an endpoint's server spans by method and path", () => {
+    expect(APM_CATALOG.inbound.traceFilters(["GET", "/api/cart/{id}"])).toEqual([
+      { key: "kind", operator: "is", value: "Server" },
+      { key: "attributes.http.request.method", operator: "is", value: "GET" },
+      { key: "attributes.url.path", operator: "matches", value: "/api/cart/*" },
+    ]);
+  });
+
+  it("matches a literal route exactly", () => {
+    expect(APM_CATALOG.inbound.traceFilters(["POST", "/graphql"]).at(-1)).toEqual({
+      key: "attributes.url.path",
+      operator: "is",
+      value: "/graphql",
+    });
+  });
+
+  it("skips attributes the breakdown did not have", () => {
+    expect(APM_CATALOG.inbound.traceFilters(["GET", ""])).toEqual([
+      { key: "kind", operator: "is", value: "Server" },
+      { key: "attributes.http.request.method", operator: "is", value: "GET" },
+    ]);
+  });
+
+  it("finds dependency calls by their client-span attributes", () => {
+    const [http, database] = APM_CATALOG.dependencies;
+    expect(http.traceFilters(["payments.example.com"])).toEqual([
+      { key: "kind", operator: "is", value: "Client" },
+      { key: "attributes.server.address", operator: "is", value: "payments.example.com" },
+    ]);
+    expect(database.traceFilters(["postgresql", "orders"])).toEqual([
+      { key: "kind", operator: "is", value: "Client" },
+      { key: "attributes.db.system.name", operator: "is", value: "postgresql" },
+      { key: "attributes.db.namespace", operator: "is", value: "orders" },
+    ]);
+  });
+});
+
+describe("routeToPathPattern", () => {
+  it.each([
+    ["/api/cart/{id}", "/api/cart/*"],
+    ["/users/:id/orders/:order", "/users/*/orders/*"],
+    ["/static/*", "/static/*"],
+    ["/graphql", "/graphql"],
+  ])("turns %s into %s", (route, pattern) => {
+    expect(routeToPathPattern(route)).toBe(pattern);
   });
 });

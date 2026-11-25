@@ -84,11 +84,7 @@ export function BreakdownTable({
                   <TableRow
                     key={JSON.stringify(row.key)}
                     interactive
-                    onClick={() =>
-                      void openTraces(
-                        section.groupBy.map((key, index) => [key, row.key[index] ?? ""]),
-                      )
-                    }
+                    onClick={() => void openTraces(section.traceFilters(row.key))}
                   >
                     {(columns.length === 1 ? [row.key.filter(Boolean).join(" · ")] : row.key).map(
                       (value, index) => (

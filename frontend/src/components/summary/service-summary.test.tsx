@@ -107,7 +107,12 @@ describe("ServiceSummary", () => {
     expect(router.state.location.search).toMatchObject({
       service: "checkout",
       range: "6h",
-      filter: ['attributes.http.request.method:"POST"', 'attributes.http.route:"/api/orders"'],
+      // Spans need not carry http.route; url.path is required on server spans.
+      filter: [
+        'kind:"Server"',
+        'attributes.http.request.method:"POST"',
+        'attributes.url.path:"/api/orders"',
+      ],
     });
   });
 

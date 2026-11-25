@@ -11,11 +11,21 @@ export interface ErrorRule {
   minStatus: number | null;
 }
 
+// A Traces-tab filter, in the shape the filter editor drafts.
+export interface TraceFilter {
+  key: string;
+  operator: "is" | "matches";
+  value: string;
+}
+
 export interface DistributionSection {
   metric: string;
   // Breakdown shown as table rows.
   groupBy: readonly string[];
   errors: ErrorRule;
+  // The spans behind one row, from the attributes semconv requires on spans:
+  // a metric attribute such as http.route is not guaranteed on the span.
+  traceFilters: (key: readonly string[]) => TraceFilter[];
 }
 
 export interface DependencySection extends DistributionSection {
@@ -41,6 +51,23 @@ export interface RuntimePanel {
   unit: "cores" | "By" | "count";
 }
 
+// Route templates ("/cart/{id}", "/users/:id") as url.path wildcards.
+export function routeToPathPattern(route: string): string {
+  return route.replace(/\{[^}]*\}|:[^/]+/g, "*");
+}
+
+function spanFilters(
+  kind: "Server" | "Client",
+  attributes: readonly (readonly [string, string])[],
+): TraceFilter[] {
+  return [
+    { key: "kind", operator: "is", value: kind },
+    ...attributes
+      .filter(([, value]) => value !== "")
+      .map(([key, value]): TraceFilter => ({ key: `attributes.${key}`, operator: "is", value })),
+  ];
+}
+
 const SERVER_ERRORS: ErrorRule = {
   // error.type is set for failures; a 5xx without it still failed (HTTP span status).
   groupBy: ["http.response.status_code", "error.type"],
@@ -52,6 +79,21 @@ export const APM_CATALOG = {
     metric: "http.server.request.duration",
     groupBy: ["http.request.method", "http.route"],
     errors: SERVER_ERRORS,
+    // Server spans require url.path and http.request.method; http.route is
+    // only conditionally present, so the route matches url.path as a pattern.
+    traceFilters: ([method = "", route = ""]) => {
+      const filters = spanFilters("Server", [["http.request.method", method]]);
+      if (route === "") return filters;
+      const pattern = routeToPathPattern(route);
+      return [
+        ...filters,
+        {
+          key: "attributes.url.path",
+          operator: pattern.includes("*") ? "matches" : "is",
+          value: pattern,
+        },
+      ];
+    },
   } satisfies DistributionSection,
   dependencies: [
     {
@@ -63,6 +105,7 @@ export const APM_CATALOG = {
       groupBy: ["server.address"],
       // Client spans treat 4xx as errors too.
       errors: { groupBy: ["http.response.status_code", "error.type"], minStatus: 400 },
+      traceFilters: ([address = ""]) => spanFilters("Client", [["server.address", address]]),
     },
     {
       id: "database",
@@ -72,8 +115,14 @@ export const APM_CATALOG = {
       metric: "db.client.operation.duration",
       groupBy: ["db.system.name", "db.namespace"],
       errors: { groupBy: ["db.response.status_code", "error.type"], minStatus: null },
+      traceFilters: ([system = "", namespace = ""]) =>
+        spanFilters("Client", [
+          ["db.system.name", system],
+          ["db.namespace", namespace],
+        ]),
     },
   ] satisfies DependencySection[],
+  // CPU, then memory, then concurrency, so related panels sit together.
   runtime: [
     { metric: "process.cpu.time", title: "CPU", runtime: "process", kind: "cpu", unit: "cores" },
     {
@@ -84,6 +133,8 @@ export const APM_CATALOG = {
       unit: "By",
     },
     { metric: "go.memory.used", title: "Memory used", runtime: "Go", kind: "level", unit: "By" },
+    { metric: "go.memory.gc.goal", title: "GC goal", runtime: "Go", kind: "level", unit: "By" },
+    { metric: "jvm.memory.used", title: "Memory used", runtime: "JVM", kind: "level", unit: "By" },
     {
       metric: "go.goroutine.count",
       title: "Goroutines",
@@ -91,8 +142,6 @@ export const APM_CATALOG = {
       kind: "level",
       unit: "count",
     },
-    { metric: "go.memory.gc.goal", title: "GC goal", runtime: "Go", kind: "level", unit: "By" },
-    { metric: "jvm.memory.used", title: "Memory used", runtime: "JVM", kind: "level", unit: "By" },
     { metric: "jvm.thread.count", title: "Threads", runtime: "JVM", kind: "level", unit: "count" },
   ] satisfies RuntimePanel[],
 } as const;
