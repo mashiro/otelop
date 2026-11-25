@@ -3,7 +3,7 @@ import { HelpTooltip } from "@/components/common/help-tooltip";
 import { useAtomValue, useSetAtom } from "jotai";
 import { Sun, Moon, Monitor } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { SignalCountBadge } from "@/components/common/signal-count-badge";
 import { Logo } from "@/components/common/logo";
 import { ServerInfoDialog } from "@/components/layout/server-info-dialog";
 import { wsStatusAtom, traceCountAtom, metricCountAtom, logCountAtom } from "@/stores/telemetry";
@@ -55,13 +55,7 @@ export function Header() {
         {/* Counters give way first so the header controls stay reachable on narrow screens. */}
         <div className="flex min-w-0 items-center gap-2 overflow-hidden sm:gap-3">
           {SIGNAL_LIST.map((signal) => (
-            <Badge key={signal.key} variant="soft" tone={signal.token} size="counter">
-              <span className="sr-only">{signal.label}: </span>
-              <span aria-hidden="true" className="text-3xs font-bold uppercase tracking-wider">
-                {signal.shortLabel}
-              </span>
-              <span className="font-mono text-xs font-semibold">{counts[signal.key]}</span>
-            </Badge>
+            <SignalCountBadge key={signal.key} signal={signal} count={counts[signal.key]} />
           ))}
         </div>
       </div>

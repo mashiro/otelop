@@ -3,7 +3,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { Server } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
+import { SignalCountBadge } from "@/components/common/signal-count-badge";
+import { SIGNALS } from "@/lib/signals";
 import {
   Table,
   TableBody,
@@ -20,6 +21,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { EventWindowControls } from "@/components/common/event-window-controls";
+import { EmptyMatches } from "@/components/common/empty-state";
 import { useTimeWindow } from "@/hooks/use-signal-route";
 import { useServices } from "@/hooks/use-services";
 import { useInboundStats } from "@/hooks/use-inbound-stats";
@@ -78,31 +80,32 @@ export function ServicesPage() {
         </Card>
       ) : (
         <Card size="flush" className="min-h-0 overflow-auto">
-          <Table spacing="comfortable">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Service</TableHead>
-                <TableHead>Runtime</TableHead>
-                <TableHead align="right">Requests</TableHead>
-                <TableHead align="right">Error</TableHead>
-                <TableHead align="right">p95</TableHead>
-                <TableHead>Signals</TableHead>
-                <TableHead align="right">Last seen</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {visible.map((service) => (
-                <ServiceRow key={service.name} service={service} window={window} />
-              ))}
-            </TableBody>
-          </Table>
+          {!loading && !error && visible.length === 0 ? (
+            <EmptyMatches label="services" />
+          ) : (
+            <Table spacing="comfortable">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Service</TableHead>
+                  <TableHead>Runtime</TableHead>
+                  <TableHead align="right">Requests</TableHead>
+                  <TableHead align="right">Error</TableHead>
+                  <TableHead align="right">p95</TableHead>
+                  <TableHead>Signals</TableHead>
+                  <TableHead align="right">Last seen</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {visible.map((service) => (
+                  <ServiceRow key={service.name} service={service} window={window} />
+                ))}
+              </TableBody>
+            </Table>
+          )}
           {error && (
             <p role="alert" className="p-4 text-sm text-destructive">
               Could not load services.
             </p>
-          )}
-          {!loading && !error && visible.length === 0 && (
-            <p className="p-4 text-sm text-muted-foreground">No matching services.</p>
           )}
         </Card>
       )}
@@ -138,36 +141,14 @@ function ServiceRow({ service, window }: { service: ServiceSummary; window: Even
       </TableCell>
       <TableCell>
         <span className="flex gap-1.5">
-          <SignalCount label="Traces" short="T" tone="trace" count={service.traceCount} />
-          <SignalCount label="Metrics" short="M" tone="metric" count={service.metricCount} />
-          <SignalCount label="Logs" short="L" tone="log" count={service.logCount} />
+          <SignalCountBadge signal={SIGNALS.traces} count={service.traceCount} muteWhenEmpty />
+          <SignalCountBadge signal={SIGNALS.metrics} count={service.metricCount} muteWhenEmpty />
+          <SignalCountBadge signal={SIGNALS.logs} count={service.logCount} muteWhenEmpty />
         </span>
       </TableCell>
       <TableCell align="right" emphasis="muted">
         {service.lastSeen ? formatRelativeTime(service.lastSeen) : "—"}
       </TableCell>
     </TableRow>
-  );
-}
-
-function SignalCount({
-  label,
-  short,
-  tone,
-  count,
-}: {
-  label: string;
-  short: string;
-  tone: "trace" | "metric" | "log";
-  count: number;
-}) {
-  return (
-    <Badge variant="soft" tone={count > 0 ? tone : "muted"} size="counter">
-      <span className="sr-only">{label}: </span>
-      <span aria-hidden="true" className="text-3xs font-bold uppercase tracking-wider">
-        {short}
-      </span>
-      <span className="font-mono text-xs font-semibold">{count}</span>
-    </Badge>
   );
 }

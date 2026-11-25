@@ -87,6 +87,17 @@ describe("ServicesPage", () => {
     expect(screen.getByText("claude-code")).toBeTruthy();
   });
 
+  it("shows the shared empty-matches state when the search finds no service", async () => {
+    await renderPage("/");
+    await screen.findByText("checkout");
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search services" }), {
+      target: { value: "nothing-like-this" },
+    });
+    expect(screen.getByText("No matching services")).toBeTruthy();
+    expect(screen.getByText("Try adjusting your search or filters.")).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
   it("explains how to send telemetry when nothing is retained", async () => {
     requestMock.mockResolvedValue({ services: [] });
     await renderPage("/");

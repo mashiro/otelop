@@ -8,6 +8,7 @@ import { curveMonotoneX } from "@visx/curve";
 import { useTooltipInPortal } from "@visx/tooltip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Item, ItemContent } from "@/components/ui/item";
+import { CHART_TOOLTIP_CLASSNAME, ChartTooltipBody } from "@/components/common/chart-tooltip";
 import { timeWindowFromDrag } from "@/components/metrics/metric-chart";
 import type { ChartPoint } from "@/lib/apm-series";
 import { axisMarginLeft, axisTickCount, formatAxisTicks } from "@/lib/chart-axis";
@@ -363,27 +364,16 @@ function Plot({
           top={pointerY}
           unstyled
           applyPositionStyle
-          className="pointer-events-none z-50 max-w-80 rounded-lg border border-border bg-card px-3 py-2 shadow-sm backdrop-blur-md"
+          className={CHART_TOOLTIP_CLASSNAME}
         >
-          <div className="mb-1.5 font-mono text-3xs text-muted-foreground">
-            {formatHoverTime(new Date(hovered))}
-          </div>
-          <div className="space-y-1">
-            {hoveredRows.map((row) => (
-              <div key={row.label} className="flex items-center gap-2 text-xs">
-                <span
-                  className="inline-block h-2 w-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: row.color }}
-                />
-                <span className="min-w-0 flex-1 font-mono text-3xs text-muted-foreground">
-                  {row.label}
-                </span>
-                <span className="shrink-0 font-mono font-semibold">
-                  {row.value === null ? "—" : formatValue(row.value)}
-                </span>
-              </div>
-            ))}
-          </div>
+          <ChartTooltipBody
+            time={formatHoverTime(new Date(hovered))}
+            rows={hoveredRows.map((row) => ({
+              label: row.label,
+              color: row.color,
+              value: row.value === null ? "—" : formatValue(row.value),
+            }))}
+          />
         </TooltipInPortal>
       )}
     </div>

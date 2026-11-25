@@ -11,6 +11,7 @@ import { curveMonotoneX } from "@visx/curve";
 import { useTooltip, TooltipWithBounds } from "@visx/tooltip";
 import type { MetricData } from "@/types/telemetry";
 import { formatMetricValue } from "@/lib/format-metric";
+import { CHART_TOOLTIP_CLASSNAME, ChartTooltipBody } from "@/components/common/chart-tooltip";
 import { axisMarginLeft, axisTickCount, formatAxisTicks } from "@/lib/chart-axis";
 import { resolveMetricUnit, type MetricFacet } from "@/lib/metric-catalog";
 import { filterPointsInDomain } from "@/lib/chart-time-range";
@@ -456,27 +457,16 @@ function ChartInner({
           top={tooltipTop}
           unstyled
           applyPositionStyle
-          className="pointer-events-none z-50 max-w-80 rounded-lg border border-border bg-card px-3 py-2 shadow-sm backdrop-blur-md"
+          className={CHART_TOOLTIP_CLASSNAME}
         >
-          <div className="mb-1.5 font-mono text-3xs text-muted-foreground">
-            {tooltipData.time.toLocaleTimeString()}
-          </div>
-          <div className="space-y-1">
-            {tooltipData.rows.map((row) => (
-              <div key={row.label} className="flex items-start gap-2 text-xs">
-                <span
-                  className="mt-1 inline-block h-2 w-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: row.color }}
-                />
-                <span className="min-w-0 flex-1 break-words font-mono text-3xs leading-tight text-muted-foreground">
-                  {row.label}
-                </span>
-                <span className="shrink-0 font-mono font-semibold" style={{ color: row.color }}>
-                  {formatMetricValue(row.value, unit)}
-                </span>
-              </div>
-            ))}
-          </div>
+          <ChartTooltipBody
+            time={tooltipData.time.toLocaleTimeString()}
+            rows={tooltipData.rows.map((row) => ({
+              label: row.label,
+              color: row.color,
+              value: formatMetricValue(row.value, unit),
+            }))}
+          />
         </TooltipWithBounds>
       )}
 
