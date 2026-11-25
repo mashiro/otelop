@@ -1,10 +1,15 @@
+import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 import { Group } from "@visx/group";
 import { scaleLinear, scaleTime } from "@visx/scale";
 import { AreaClosed, LinePath } from "@visx/shape";
 import { AxisBottom, AxisLeft } from "@visx/axis";
 import { ParentSize } from "@visx/responsive";
 import { curveMonotoneX } from "@visx/curve";
+import { TooltipWithBounds } from "@visx/tooltip";
+import { Skeleton } from "@/components/ui/skeleton";
+import { timeWindowFromDrag } from "@/components/metrics/metric-chart";
 import type { ChartPoint } from "@/lib/apm-series";
+import type { EventTimeWindow } from "@/lib/event-time-window";
 
 export interface ChartLine {
   label: string;
@@ -19,15 +24,38 @@ const TICK_LABEL = {
   fontFamily: "var(--font-mono)",
   fill: "var(--muted-foreground)",
 } as const;
-
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// Windows longer than a day repeat clock times, so their ticks carry the date.
-function tickFormatter([from, to]: [Date, Date]) {
+// Windows longer than a day repeat clock times, so their labels carry the date.
+function timeFormatter([from, to]: [Date, Date], withSeconds = false) {
   return to.getTime() - from.getTime() > DAY_MS
     ? (date: Date) =>
-        date.toLocaleString(undefined, { month: "numeric", day: "numeric", hour: "2-digit" })
-    : (date: Date) => date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+        date.toLocaleString(undefined, {
+          month: "numeric",
+          day: "numeric",
+          hour: "2-digit",
+          minute: withSeconds ? "2-digit" : undefined,
+        })
+    : (date: Date) =>
+        date.toLocaleTimeString(undefined, {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: withSeconds ? "2-digit" : undefined,
+        });
+}
+
+interface HoverState {
+  hoverMs: number | null;
+  setHoverMs: (ms: number | null) => void;
+}
+
+const ChartHoverContext = createContext<HoverState | null>(null);
+
+// Charts inside share one hovered time, so a spike can be read across
+// requests, errors, and latency at once.
+export function ChartHoverProvider({ children }: { children: ReactNode }) {
+  const [hoverMs, setHoverMs] = useState<number | null>(null);
+  return <ChartHoverContext value={{ hoverMs, setHoverMs }}>{children}</ChartHoverContext>;
 }
 
 export function TimeSeriesChart({
@@ -36,17 +64,34 @@ export function TimeSeriesChart({
   formatValue,
   height = 140,
   area = false,
+  loading = false,
   label,
+  onSelectWindow,
 }: {
   lines: ChartLine[];
   domain: [Date, Date];
   formatValue: (value: number) => string;
   height?: number;
   area?: boolean;
+  loading?: boolean;
   label: string;
+  onSelectWindow?: (window: EventTimeWindow) => void;
 }) {
+  if (loading) {
+    return <Skeleton aria-label={`${label} loading`} className="w-full" style={{ height }} />;
+  }
+  if (!lines.some((line) => line.points.some((point) => point.v !== null))) {
+    return (
+      <div
+        style={{ height }}
+        className="flex items-center justify-center text-xs text-muted-foreground"
+      >
+        No data in this window
+      </div>
+    );
+  }
   return (
-    <div style={{ height }} role="img" aria-label={label}>
+    <div style={{ height }} className="relative">
       <ParentSize>
         {({ width }) =>
           width > 0 && (
@@ -57,12 +102,22 @@ export function TimeSeriesChart({
               domain={domain}
               formatValue={formatValue}
               area={area}
+              label={label}
+              onSelectWindow={onSelectWindow}
             />
           )
         }
       </ParentSize>
     </div>
   );
+}
+
+function nearestTime(points: readonly ChartPoint[], targetMs: number): number | null {
+  let best: number | null = null;
+  for (const point of points) {
+    if (best === null || Math.abs(point.t - targetMs) < Math.abs(best - targetMs)) best = point.t;
+  }
+  return best;
 }
 
 function Plot({
@@ -72,6 +127,8 @@ function Plot({
   domain,
   formatValue,
   area,
+  label,
+  onSelectWindow,
 }: {
   width: number;
   height: number;
@@ -79,85 +136,235 @@ function Plot({
   domain: [Date, Date];
   formatValue: (value: number) => string;
   area: boolean;
+  label: string;
+  onSelectWindow?: (window: EventTimeWindow) => void;
 }) {
+  const shared = useContext(ChartHoverContext);
+  const [localHoverMs, setLocalHoverMs] = useState<number | null>(null);
+  const hoverMs = shared ? shared.hoverMs : localHoverMs;
+  const setHoverMs = shared ? shared.setHoverMs : setLocalHoverMs;
+  // Set only on the chart under the pointer, which alone shows a tooltip.
+  const [pointerY, setPointerY] = useState<number | null>(null);
+  const [drag, setDrag] = useState<{ startX: number; endX: number } | null>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+
   const innerWidth = Math.max(0, width - MARGIN.left - MARGIN.right);
   const innerHeight = Math.max(0, height - MARGIN.top - MARGIN.bottom);
   const max = Math.max(0, ...lines.flatMap((line) => line.points.map((point) => point.v ?? 0)));
   const xScale = scaleTime({ domain, range: [0, innerWidth] });
   const yScale = scaleLinear({ domain: [0, max || 1], range: [innerHeight, 0], nice: true });
   const defined = (point: ChartPoint) => point.v !== null;
-  const formatTick = tickFormatter(domain);
+  const formatTick = timeFormatter(domain);
+  const formatHoverTime = timeFormatter(domain, true);
+
+  const plotX = (clientX: number) =>
+    clientX - (svgRef.current?.getBoundingClientRect().left ?? 0) - MARGIN.left;
+  const clampX = (x: number) => Math.max(0, Math.min(innerWidth, x));
+
+  const hovered =
+    hoverMs !== null && hoverMs >= domain[0].getTime() && hoverMs <= domain[1].getTime()
+      ? hoverMs
+      : null;
+  const hoveredRows =
+    hovered === null
+      ? []
+      : lines.map((line) => ({
+          label: line.label,
+          color: line.color,
+          value: line.points.find((point) => point.t === hovered)?.v ?? null,
+        }));
+
   return (
-    <svg width={width} height={height} aria-hidden="true">
-      <Group left={MARGIN.left} top={MARGIN.top}>
-        {yScale.ticks(3).map((tick) => (
-          <line
-            key={tick}
-            x1={0}
-            x2={innerWidth}
-            y1={yScale(tick)}
-            y2={yScale(tick)}
-            stroke="var(--border)"
-            strokeWidth={0.5}
+    <>
+      <svg ref={svgRef} width={width} height={height}>
+        <Group left={MARGIN.left} top={MARGIN.top}>
+          {yScale.ticks(3).map((tick) => (
+            <line
+              key={tick}
+              x1={0}
+              x2={innerWidth}
+              y1={yScale(tick)}
+              y2={yScale(tick)}
+              stroke="var(--border)"
+              strokeWidth={0.5}
+            />
+          ))}
+          <AxisLeft
+            scale={yScale}
+            numTicks={3}
+            tickFormat={(value) => formatValue(value as number)}
+            tickLabelProps={TICK_LABEL}
+            hideAxisLine
+            hideTicks
           />
-        ))}
-        <AxisLeft
-          scale={yScale}
-          numTicks={3}
-          tickFormat={(value) => formatValue(value as number)}
-          tickLabelProps={TICK_LABEL}
-          hideAxisLine
-          hideTicks
-        />
-        <AxisBottom
-          scale={xScale}
-          top={innerHeight}
-          numTicks={Math.max(2, Math.floor(innerWidth / 110))}
-          tickFormat={(value) => formatTick(value as Date)}
-          tickLabelProps={TICK_LABEL}
-          stroke="var(--border)"
-          hideTicks
-        />
-        {lines.map((line) => (
-          <g key={line.label} data-series={line.label}>
-            {area && (
-              <AreaClosed
+          <AxisBottom
+            scale={xScale}
+            top={innerHeight}
+            numTicks={Math.max(2, Math.floor(innerWidth / 110))}
+            tickFormat={(value) => formatTick(value as Date)}
+            tickLabelProps={TICK_LABEL}
+            stroke="var(--border)"
+            hideTicks
+          />
+          {lines.map((line) => (
+            <g key={line.label} data-series={line.label} pointerEvents="none">
+              {area && (
+                <AreaClosed
+                  data={line.points}
+                  x={(point) => xScale(point.t)}
+                  y={(point) => yScale(point.v ?? 0)}
+                  yScale={yScale}
+                  defined={defined}
+                  curve={curveMonotoneX}
+                  fill={line.color}
+                  fillOpacity={0.15}
+                />
+              )}
+              <LinePath
                 data={line.points}
                 x={(point) => xScale(point.t)}
                 y={(point) => yScale(point.v ?? 0)}
-                yScale={yScale}
                 defined={defined}
                 curve={curveMonotoneX}
-                fill={line.color}
-                fillOpacity={0.15}
+                stroke={line.color}
+                strokeWidth={1.75}
               />
-            )}
-            <LinePath
-              data={line.points}
-              x={(point) => xScale(point.t)}
-              y={(point) => yScale(point.v ?? 0)}
-              defined={defined}
-              curve={curveMonotoneX}
-              stroke={line.color}
-              strokeWidth={1.75}
+              {line.points.map((point, index) =>
+                point.v !== null &&
+                line.points[index - 1]?.v == null &&
+                line.points[index + 1]?.v == null ? (
+                  // A bucket between gaps has no line segment to show it.
+                  <circle
+                    key={point.t}
+                    cx={xScale(point.t)}
+                    cy={yScale(point.v)}
+                    r={2}
+                    fill={line.color}
+                  />
+                ) : null,
+              )}
+            </g>
+          ))}
+          {hovered !== null && (
+            <g pointerEvents="none">
+              <line
+                data-crosshair
+                x1={xScale(hovered)}
+                x2={xScale(hovered)}
+                y1={0}
+                y2={innerHeight}
+                stroke="var(--muted-foreground)"
+                strokeWidth={1}
+                strokeDasharray="3 3"
+              />
+              {hoveredRows.map((row) =>
+                row.value === null ? null : (
+                  <circle
+                    key={row.label}
+                    cx={xScale(hovered)}
+                    cy={yScale(row.value)}
+                    r={3.5}
+                    fill="var(--background)"
+                    stroke={row.color}
+                    strokeWidth={2}
+                  />
+                ),
+              )}
+            </g>
+          )}
+          {drag && (
+            <rect
+              x={Math.min(drag.startX, drag.endX)}
+              y={0}
+              width={Math.abs(drag.endX - drag.startX)}
+              height={innerHeight}
+              fill="var(--muted-foreground)"
+              fillOpacity={0.15}
+              pointerEvents="none"
             />
-            {line.points.map((point, index) =>
-              point.v !== null &&
-              line.points[index - 1]?.v == null &&
-              line.points[index + 1]?.v == null ? (
-                // A bucket between gaps has no line segment to show it.
-                <circle
-                  key={point.t}
-                  cx={xScale(point.t)}
-                  cy={yScale(point.v)}
-                  r={2}
-                  fill={line.color}
+          )}
+          <rect
+            x={0}
+            y={0}
+            width={innerWidth}
+            height={innerHeight}
+            fill="transparent"
+            className="cursor-crosshair touch-none outline-none"
+            aria-label={`${label}. Drag horizontally to select a time range.`}
+            tabIndex={-1}
+            onMouseMove={(event) => {
+              if (drag) return;
+              const target = nearestTime(
+                lines[0]?.points ?? [],
+                xScale.invert(plotX(event.clientX)).getTime(),
+              );
+              setHoverMs(target);
+              const top = svgRef.current?.getBoundingClientRect().top ?? 0;
+              setPointerY(event.clientY - top);
+            }}
+            onMouseLeave={() => {
+              setHoverMs(null);
+              setPointerY(null);
+            }}
+            onPointerDown={(event) => {
+              if (event.button !== 0 || !onSelectWindow) return;
+              const x = clampX(plotX(event.clientX));
+              setDrag({ startX: x, endX: x });
+              event.currentTarget.setPointerCapture(event.pointerId);
+            }}
+            onPointerMove={(event) => {
+              if (drag) setDrag({ ...drag, endX: clampX(plotX(event.clientX)) });
+            }}
+            onPointerUp={(event) => {
+              if (!drag) return;
+              setDrag(null);
+              if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                event.currentTarget.releasePointerCapture(event.pointerId);
+              }
+              const next = timeWindowFromDrag(
+                domain,
+                drag.startX,
+                plotX(event.clientX),
+                innerWidth,
+              );
+              if (next) onSelectWindow?.(next);
+            }}
+            onPointerCancel={() => setDrag(null)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && drag) setDrag(null);
+            }}
+          />
+        </Group>
+      </svg>
+      {hovered !== null && pointerY !== null && (
+        <TooltipWithBounds
+          left={xScale(hovered) + MARGIN.left}
+          top={pointerY}
+          unstyled
+          applyPositionStyle
+          className="pointer-events-none z-50 max-w-80 rounded-lg border border-border bg-card px-3 py-2 shadow-sm backdrop-blur-md"
+        >
+          <div className="mb-1.5 font-mono text-3xs text-muted-foreground">
+            {formatHoverTime(new Date(hovered))}
+          </div>
+          <div className="space-y-1">
+            {hoveredRows.map((row) => (
+              <div key={row.label} className="flex items-center gap-2 text-xs">
+                <span
+                  className="inline-block h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: row.color }}
                 />
-              ) : null,
-            )}
-          </g>
-        ))}
-      </Group>
-    </svg>
+                <span className="min-w-0 flex-1 font-mono text-3xs text-muted-foreground">
+                  {row.label}
+                </span>
+                <span className="shrink-0 font-mono font-semibold">
+                  {row.value === null ? "—" : formatValue(row.value)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </TooltipWithBounds>
+      )}
+    </>
   );
 }

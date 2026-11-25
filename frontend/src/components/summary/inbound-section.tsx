@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { Card, CardAction, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { useInboundStats } from "@/hooks/use-inbound-stats";
 import { useSummaryAggregate } from "@/hooks/use-service-summary";
@@ -7,7 +6,9 @@ import { formatErrorRate, formatRate, formatRequests } from "@/lib/apm-stats";
 import { densify, latencySeries, requestSeries } from "@/lib/apm-series";
 import { formatDuration } from "@/lib/format";
 import type { EventTimeWindow } from "@/lib/event-time-window";
+import { useTimeWindow } from "@/hooks/use-signal-route";
 import { BreakdownTable } from "./breakdown-table";
+import { OpenInMetrics } from "./open-in-metrics";
 import { SummarySection } from "./summary-section";
 import { TimeSeriesChart, type ChartLine } from "./time-series-chart";
 import { chartDomain, formatSeconds } from "./summary-format";
@@ -26,6 +27,8 @@ export function InboundSection({
   scope: string;
 }) {
   const { stats } = useInboundStats(service, window, scope, section);
+  const [, setWindow] = useTimeWindow();
+  const selectWindow = (next: EventTimeWindow) => void setWindow(next);
   const statusSeries = useSummaryAggregate(
     service,
     section.metric,
@@ -53,16 +56,7 @@ export function InboundSection({
       <SummarySection
         title="Inbound"
         source={section.metric}
-        action={
-          <Link
-            to="/metrics/$serviceName/$name"
-            params={{ serviceName: service, name: section.metric }}
-            search={true}
-            className="text-xs text-muted-foreground hover:text-foreground hover:underline"
-          >
-            Open in Metrics →
-          </Link>
-        }
+        action={<OpenInMetrics service={service} metric={section.metric} />}
       >
         <div className="grid gap-3 md:grid-cols-3">
           <KpiCard
@@ -74,6 +68,8 @@ export function InboundSection({
             <TimeSeriesChart
               label="Requests per second"
               area
+              loading={statusSeries.series === null}
+              onSelectWindow={selectWindow}
               domain={domain}
               formatValue={formatRate}
               lines={[{ label: "req/s", color: "var(--chart-6)", points: rate }]}
@@ -88,6 +84,8 @@ export function InboundSection({
             <TimeSeriesChart
               label="Error rate"
               area
+              loading={statusSeries.series === null}
+              onSelectWindow={selectWindow}
               domain={domain}
               formatValue={(value) => formatErrorRate(value)}
               lines={[
@@ -103,25 +101,34 @@ export function InboundSection({
             title="Latency"
             hint="p95"
             value={stats?.p95 != null ? formatDuration(Math.round(stats.p95 * 1e9)) : "—"}
-            sub={stats?.p50 != null ? `p50 ${formatDuration(Math.round(stats.p50 * 1e9))}` : ""}
+            sub=""
           >
             <TimeSeriesChart
               label="Latency percentiles"
+              loading={percentiles.series === null}
+              onSelectWindow={selectWindow}
               domain={domain}
               formatValue={formatSeconds}
               lines={latency}
             />
-            <ul className="flex gap-3 text-xs text-muted-foreground" aria-label="Legend">
-              {latency.map((line) => (
-                <li key={line.label} className="flex items-center gap-1.5">
-                  <span
-                    aria-hidden="true"
-                    className="h-0.5 w-2.5"
-                    style={{ background: line.color }}
-                  />
-                  {line.label}
-                </li>
-              ))}
+            <ul
+              className="flex flex-wrap gap-x-4 gap-y-1 text-xs"
+              aria-label="Latency over the window"
+            >
+              {latency.map((line) => {
+                const value = stats?.[line.label as "p50" | "p95" | "p99"];
+                return (
+                  <li key={line.label} className="flex items-center gap-1.5">
+                    <span
+                      aria-hidden="true"
+                      className="size-2 rounded-full"
+                      style={{ background: line.color }}
+                    />
+                    <span className="text-muted-foreground">{line.label}</span>
+                    <span className="font-mono">{value != null ? formatSeconds(value) : "—"}</span>
+                  </li>
+                );
+              })}
             </ul>
           </KpiCard>
         </div>
@@ -136,6 +143,7 @@ export function InboundSection({
         columns={["Method", "Route"]}
         countLabel="Requests"
         showAllPercentiles
+        linkMetric={false}
       />
     </>
   );

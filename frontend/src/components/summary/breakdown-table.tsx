@@ -14,6 +14,8 @@ import { breakdownRows } from "@/lib/apm-series";
 import { formatErrorRate, formatRequests, rateWindowSeconds } from "@/lib/apm-stats";
 import type { EventTimeWindow } from "@/lib/event-time-window";
 import { formatSeconds } from "./summary-format";
+import { OpenInMetrics } from "./open-in-metrics";
+import { useOpenTraces } from "@/hooks/use-open-traces";
 
 // One row per breakdown key: endpoints for inbound requests, peers for
 // dependencies. Latency and errors come from separate breakdowns because
@@ -29,6 +31,7 @@ export function BreakdownTable({
   columns,
   countLabel,
   showAllPercentiles = false,
+  linkMetric = true,
 }: {
   title: string;
   description?: string;
@@ -41,8 +44,11 @@ export function BreakdownTable({
   columns: readonly string[];
   countLabel: string;
   showAllPercentiles?: boolean;
+  // Sections that already link their metric in their own header pass false.
+  linkMetric?: boolean;
 }) {
   const data = useSummaryBreakdown(service, section, window, scope);
+  const openTraces = useOpenTraces();
   const rows = data
     ? breakdownRows(data.latency, data.errors, section.errors, rateWindowSeconds(window))
     : [];
@@ -52,7 +58,10 @@ export function BreakdownTable({
       <div className="flex flex-col gap-0.5 border-b border-border px-4 py-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="font-medium">{title}</h3>
-          {source && <code className="font-mono text-xs text-muted-foreground">{source}</code>}
+          <span className="flex items-center gap-1">
+            {source && <code className="font-mono text-xs text-muted-foreground">{source}</code>}
+            {linkMetric && <OpenInMetrics service={service} metric={section.metric} />}
+          </span>
         </div>
         {description && <p className="text-xs text-muted-foreground">{description}</p>}
       </div>
@@ -74,7 +83,13 @@ export function BreakdownTable({
           </TableHeader>
           <TableBody>
             {rows.map((row) => (
-              <TableRow key={JSON.stringify(row.key)}>
+              <TableRow
+                key={JSON.stringify(row.key)}
+                interactive
+                onClick={() =>
+                  void openTraces(section.groupBy.map((key, index) => [key, row.key[index] ?? ""]))
+                }
+              >
                 {(columns.length === 1 ? [row.key.filter(Boolean).join(" · ")] : row.key).map(
                   (value, index) => (
                     <TableCell

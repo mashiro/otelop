@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createStore } from "jotai";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createTestRouter } from "@/test/router";
 import { queryClient } from "@/lib/query-client";
 import { ServiceSummary } from "./service-summary";
@@ -79,7 +79,10 @@ describe("ServiceSummary", () => {
     const inbound = await screen.findByRole("region", { name: "Inbound" });
     expect(await within(inbound).findByText("1/s")).toBeTruthy();
     expect(within(inbound).getByText("0.7%")).toBeTruthy();
-    expect(within(inbound).getByText("118.0ms")).toBeTruthy();
+    expect(within(inbound).getAllByText("118.0ms").length).toBeGreaterThan(0);
+    const legend = within(inbound).getByRole("list", { name: "Latency over the window" });
+    expect(within(legend).getByText("30.0ms")).toBeTruthy();
+    expect(within(legend).getByText("300.0ms")).toBeTruthy();
 
     const orders = (await screen.findByText("/api/orders")).closest("tr")!;
     expect(within(orders).getByText("2%")).toBeTruthy();
@@ -91,6 +94,40 @@ describe("ServiceSummary", () => {
     expect(
       screen.getByText(/Not reported by this service: HTTP dependencies, Database dependencies\./),
     ).toBeTruthy();
+  });
+
+  it("opens the traces of an endpoint from its row", async () => {
+    reported = ["http.server.request.duration"];
+    const { router } = await renderSummary("/summary?service=checkout&range=6h");
+    const orders = (await screen.findByText("/api/orders")).closest("tr")!;
+    await act(async () => {
+      fireEvent.click(orders);
+    });
+    expect(router.state.location.pathname).toBe("/traces");
+    expect(router.state.location.search).toMatchObject({
+      service: "checkout",
+      range: "6h",
+      filter: ['attributes.http.request.method:"POST"', 'attributes.http.route:"/api/orders"'],
+    });
+  });
+
+  it("links every section to its metric", async () => {
+    reported = [
+      "http.server.request.duration",
+      "http.client.request.duration",
+      "go.goroutine.count",
+    ];
+    await renderSummary("/summary?service=checkout");
+    await screen.findByRole("region", { name: "Runtime" });
+    for (const metric of [
+      "http.server.request.duration",
+      "http.client.request.duration",
+      "go.goroutine.count",
+    ]) {
+      expect(
+        screen.getByRole("link", { name: `Open ${metric} in Metrics` }).getAttribute("href"),
+      ).toContain(`/metrics/checkout/${metric}`);
+    }
   });
 
   it("lists dependencies by peer with their own error rules", async () => {

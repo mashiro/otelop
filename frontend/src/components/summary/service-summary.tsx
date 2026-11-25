@@ -17,6 +17,7 @@ import { InboundSection } from "./inbound-section";
 import { DependencySection } from "./dependency-section";
 import { RuntimeSection } from "./runtime-section";
 import { SummarySection } from "./summary-section";
+import { ChartHoverProvider } from "./time-series-chart";
 
 export function ServiceSummary() {
   const { scope, query } = useScope();
@@ -42,43 +43,50 @@ export function ServiceSummary() {
   return (
     // The scroll container is a block so sections keep their height instead of
     // shrinking to fit it as flex items would.
-    <div className="min-h-0 flex-1 overflow-y-auto pb-6">
-      <div className="flex flex-col gap-6">
-        {plan.inbound && (
-          <InboundSection service={service} section={plan.inbound} window={window} scope={query} />
-        )}
-        {plan.dependencies.length > 0 && (
-          <SummarySection title="Dependencies" description="outbound calls this service made">
-            <div className="grid gap-3 lg:grid-cols-2">
-              {plan.dependencies.map((dependency) => (
-                <DependencySection
-                  key={dependency.id}
-                  service={service}
-                  section={dependency}
-                  window={window}
-                  scope={query}
-                />
-              ))}
-            </div>
-          </SummarySection>
-        )}
-        {plan.runtime.length > 0 && (
-          <RuntimeSection
-            service={service}
-            panels={plan.runtime}
-            label={runtimeLabel(reported)}
-            window={window}
-            scope={query}
-          />
-        )}
-        {plan.missing.length > 0 && (
-          <p className="border-t border-border pt-3 text-xs text-muted-foreground">
-            Not reported by this service: {plan.missing.join(", ")}. Each section appears once the
-            service sends its OpenTelemetry semantic-convention metrics.
-          </p>
-        )}
+    <ChartHoverProvider>
+      <div className="min-h-0 flex-1 overflow-y-auto pb-6">
+        <div className="flex flex-col gap-6">
+          {plan.inbound && (
+            <InboundSection
+              service={service}
+              section={plan.inbound}
+              window={window}
+              scope={query}
+            />
+          )}
+          {plan.dependencies.length > 0 && (
+            <SummarySection title="Dependencies" description="outbound calls this service made">
+              <div className="grid gap-3 lg:grid-cols-2">
+                {plan.dependencies.map((dependency) => (
+                  <DependencySection
+                    key={dependency.id}
+                    service={service}
+                    section={dependency}
+                    window={window}
+                    scope={query}
+                  />
+                ))}
+              </div>
+            </SummarySection>
+          )}
+          {plan.runtime.length > 0 && (
+            <RuntimeSection
+              service={service}
+              panels={plan.runtime}
+              label={runtimeLabel(reported)}
+              window={window}
+              scope={query}
+            />
+          )}
+          {plan.missing.length > 0 && (
+            <p className="border-t border-border pt-3 text-xs text-muted-foreground">
+              Not reported by this service: {plan.missing.join(", ")}. Each section appears once the
+              service sends its OpenTelemetry semantic-convention metrics.
+            </p>
+          )}
+        </div>
       </div>
-    </div>
+    </ChartHoverProvider>
   );
 }
 
@@ -110,8 +118,14 @@ function NoStandardMetrics({ service }: { service: string }) {
         </EmptyHeader>
         <EmptyContent>
           <div className="flex gap-2">
-            <Button render={<Link to="/metrics" search={true} />}>Open Metrics</Button>
-            <Button variant="outline" render={<Link to="/logs" search={true} />}>
+            <Button nativeButton={false} role="link" render={<Link to="/metrics" search={true} />}>
+              Open Metrics
+            </Button>
+            <Button
+              variant="outline"
+              nativeButton={false}
+              render={<Link to="/logs" search={true} />}
+            >
               Open Logs
             </Button>
           </div>

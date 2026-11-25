@@ -1,9 +1,11 @@
-import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { useSummaryAggregate } from "@/hooks/use-service-summary";
 import type { RuntimePanel } from "@/lib/apm-catalog";
 import { densify, runtimeSeries } from "@/lib/apm-series";
 import type { EventTimeWindow } from "@/lib/event-time-window";
+import { useTimeWindow } from "@/hooks/use-signal-route";
 import { SummarySection } from "./summary-section";
+import { OpenInMetrics } from "./open-in-metrics";
 import { TimeSeriesChart } from "./time-series-chart";
 import { chartDomain, formatRuntimeValue } from "./summary-format";
 
@@ -54,6 +56,7 @@ function RuntimeCard({
   scope: string;
 }) {
   const { series, bucketSeconds } = useSummaryAggregate(service, panel.metric, [], window, scope);
+  const [, setWindow] = useTimeWindow();
   const raw = runtimeSeries(series?.[0]?.points ?? [], panel, bucketSeconds);
   const domain = chartDomain(window, raw);
   const points = densify(
@@ -73,6 +76,9 @@ function RuntimeCard({
             <code className="font-mono text-xs">{panel.metric}</code>
           </span>
         </CardDescription>
+        <CardAction>
+          <OpenInMetrics service={service} metric={panel.metric} />
+        </CardAction>
       </CardHeader>
       <CardContent>
         <div className="flex flex-col gap-2">
@@ -83,6 +89,8 @@ function RuntimeCard({
             label={`${panel.title} over the window`}
             area
             height={72}
+            loading={series === null}
+            onSelectWindow={(next) => void setWindow(next)}
             domain={domain}
             formatValue={format}
             lines={[{ label: panel.title, color, points }]}
