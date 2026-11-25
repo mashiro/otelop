@@ -53,6 +53,7 @@
   --color-trace: var(--trace);
   --color-metric: var(--metric);
   --color-log: var(--log);
+  --color-summary: var(--summary);
   --color-debug: var(--debug);
   --color-info: var(--info);
   --color-fatal: var(--fatal);
@@ -93,6 +94,8 @@
   --trace: oklch(0.65 0.15 195);
   --metric: oklch(0.7 0.15 80);
   --log: oklch(0.65 0.15 300);
+  /* A service's summary tab: blue, apart from the signal hues and from success green. */
+  --summary: oklch(0.6 0.16 255);
   --debug: oklch(0.446 0.043 257.281);
   --info: oklch(0.488 0.243 264.376);
   --fatal: oklch(0.514 0.222 16.935);
@@ -139,6 +142,7 @@
   --trace: oklch(0.8 0.14 195);
   --metric: oklch(0.82 0.14 80);
   --log: oklch(0.78 0.14 300);
+  --summary: oklch(0.78 0.13 255);
   --debug: oklch(0.704 0.04 256.788);
   --info: oklch(0.707 0.165 254.624);
   --fatal: oklch(0.712 0.194 13.428);

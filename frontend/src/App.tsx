@@ -53,7 +53,7 @@ function App() {
           <ServiceHeader tab={activeTab} />
           <TabsList variant="pill" className="shrink-0">
             {SERVICE_TABS.map((tab) => (
-              <TabsTrigger key={tab.key} value={tab.key} size="lg" tone={tab.tone ?? "neutral"}>
+              <TabsTrigger key={tab.key} value={tab.key} size="lg" tone={tab.tone}>
                 {tab.label}
               </TabsTrigger>
             ))}

@@ -123,3 +123,26 @@ describe("Tabs orientation", () => {
     );
   });
 });
+
+describe("TabsTrigger tones", () => {
+  it.each(["trace", "metric", "log", "summary"] as const)(
+    "%s tints the active tab and its hover instead of turning it white",
+    (tone) => {
+      render(
+        <Tabs value="a">
+          <TabsList variant="pill">
+            <TabsTrigger value="a" size="lg" tone={tone}>
+              A
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>,
+      );
+      const cls = classes(screen.getByRole("tab"));
+      expect(cls).toContain(`data-active:text-${tone}`);
+      expect(cls).toContain(`hover:text-${tone}`);
+      expect(cls).toContain(`dark:hover:text-${tone}`);
+      expect(cls).not.toContain("hover:text-foreground");
+      expect(cls).not.toContain("dark:hover:text-foreground");
+    },
+  );
+});

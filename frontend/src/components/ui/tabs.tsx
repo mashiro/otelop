@@ -59,20 +59,26 @@ const tabsTriggerVariants = cva(
       },
       // Declared after `size` so its data-active:bg/text classes win the
       // tailwind-merge conflict against size's own data-active chrome.
+      // Hover takes the tab's own color rather than the base white.
       tone: {
         trace:
-          "data-active:bg-trace/15 data-active:text-trace dark:data-active:bg-trace/15 dark:data-active:text-trace",
+          "hover:text-trace dark:hover:text-trace data-active:bg-trace/15 data-active:text-trace dark:data-active:bg-trace/15 dark:data-active:text-trace",
         metric:
-          "data-active:bg-metric/15 data-active:text-metric dark:data-active:bg-metric/15 dark:data-active:text-metric",
-        log: "data-active:bg-log/15 data-active:text-log dark:data-active:bg-log/15 dark:data-active:text-log",
-        neutral:
-          "data-active:bg-muted data-active:text-foreground dark:data-active:bg-muted dark:data-active:text-foreground",
+          "hover:text-metric dark:hover:text-metric data-active:bg-metric/15 data-active:text-metric dark:data-active:bg-metric/15 dark:data-active:text-metric",
+        log: "hover:text-log dark:hover:text-log data-active:bg-log/15 data-active:text-log dark:data-active:bg-log/15 dark:data-active:text-log",
+        summary:
+          "hover:text-summary dark:hover:text-summary data-active:bg-summary/15 data-active:text-summary dark:data-active:bg-summary/15 dark:data-active:text-summary",
       },
     },
     compoundVariants: [
       { size: "lg", tone: "trace", class: "data-active:shadow-glow data-active:shadow-trace/20" },
       { size: "lg", tone: "metric", class: "data-active:shadow-glow data-active:shadow-metric/20" },
       { size: "lg", tone: "log", class: "data-active:shadow-glow data-active:shadow-log/20" },
+      {
+        size: "lg",
+        tone: "summary",
+        class: "data-active:shadow-glow data-active:shadow-summary/20",
+      },
     ],
     defaultVariants: {
       size: "default",
