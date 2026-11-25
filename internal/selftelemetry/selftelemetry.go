@@ -208,6 +208,7 @@ func durationHistogramView() sdkmetric.View {
 
 func newResource(ctx context.Context) (*resource.Resource, error) {
 	return resource.New(ctx,
+		resource.WithTelemetrySDK(),
 		resource.WithAttributes(
 			semconv.ServiceName("otelop"),
 			attribute.Bool(InternalResourceAttribute, true),

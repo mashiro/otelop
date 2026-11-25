@@ -21,6 +21,19 @@ func TestResourceMarksTelemetryAsInternal(t *testing.T) {
 	}
 }
 
+// The Services page labels each service by telemetry.sdk.language, which
+// resource.New only sets when asked to.
+func TestResourceNamesTheTelemetrySDK(t *testing.T) {
+	res, err := newResource(context.Background())
+	if err != nil {
+		t.Fatalf("newResource: %v", err)
+	}
+	value, ok := res.Set().Value(attribute.Key("telemetry.sdk.language"))
+	if !ok || value.AsString() != "go" {
+		t.Fatalf("telemetry.sdk.language = %v, want go", value)
+	}
+}
+
 func TestTracingSuppressionPropagatesThroughContext(t *testing.T) {
 	ctx := SuppressTracing(context.Background())
 	if !TracingSuppressed(ctx) {
