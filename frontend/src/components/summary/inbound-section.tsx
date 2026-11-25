@@ -1,7 +1,7 @@
 import { Card, CardAction, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { useInboundStats } from "@/hooks/use-inbound-stats";
 import { useSummaryAggregate } from "@/hooks/use-service-summary";
-import type { DistributionSection } from "@/lib/apm-catalog";
+import { ERROR_GROUP_BY, type InboundSection as Inbound } from "@/lib/apm-catalog";
 import { formatErrorRate, formatRate, formatRequests } from "@/lib/apm-stats";
 import { densify, latencySeries, requestSeries } from "@/lib/apm-series";
 import { formatDuration } from "@/lib/format";
@@ -22,23 +22,17 @@ export function InboundSection({
   scope,
 }: {
   service: string;
-  section: DistributionSection;
+  section: Inbound;
   window: EventTimeWindow;
   scope: string;
 }) {
   const { stats } = useInboundStats(service, window, scope, section);
   const [, setWindow] = useTimeWindow();
   const selectWindow = (next: EventTimeWindow) => void setWindow(next);
-  const statusSeries = useSummaryAggregate(
-    service,
-    section.metric,
-    section.errors.groupBy,
-    window,
-    scope,
-  );
+  const statusSeries = useSummaryAggregate(service, section.metric, ERROR_GROUP_BY, window, scope);
   const percentiles = useSummaryAggregate(service, section.metric, [], window, scope);
   const bucketSeconds = statusSeries.bucketSeconds;
-  const requests = requestSeries(statusSeries.series ?? [], section.errors, bucketSeconds);
+  const requests = requestSeries(statusSeries.series ?? [], bucketSeconds);
   const domain = chartDomain(window, requests.rate);
   const range = { fromMs: domain[0].getTime(), toMs: domain[1].getTime() };
   const rate = densify(requests.rate, range, bucketSeconds, 0);
@@ -54,31 +48,37 @@ export function InboundSection({
   return (
     <>
       <SummarySection
-        title="Inbound"
+        title={`Inbound · ${section.title}`}
         source={section.metric}
         action={<OpenInMetrics service={service} metric={section.metric} />}
       >
         <div className="grid gap-3 md:grid-cols-3">
           <KpiCard
-            title="Requests"
+            title={section.countLabel}
             hint={stats?.rate === null ? "in window" : "per second"}
             value={stats ? formatRequests(stats) : "—"}
             sub={stats?.rate != null ? `${stats.total.toLocaleString()} in window` : ""}
           >
             <TimeSeriesChart
-              label="Requests per second"
+              label={`${section.countLabel} per second`}
               area
               loading={statusSeries.series === null}
               onSelectWindow={selectWindow}
               domain={domain}
               formatValue={formatRate}
               axisUnit="/s"
-              lines={[{ label: "req/s", color: "var(--chart-6)", points: rate }]}
+              lines={[
+                {
+                  label: `${section.countLabel.toLowerCase()}/s`,
+                  color: "var(--chart-6)",
+                  points: rate,
+                },
+              ]}
             />
           </KpiCard>
           <KpiCard
             title="Errors"
-            hint="5xx or error.type"
+            hint="error.type set"
             value={stats ? formatErrorRate(stats.errorRate) : "—"}
             sub={stats ? `${stats.errors.toLocaleString()} errors` : ""}
           >
@@ -137,14 +137,14 @@ export function InboundSection({
         </div>
       </SummarySection>
       <BreakdownTable
-        title="Endpoints"
-        description="by http.request.method and http.route"
+        title={section.breakdownTitle}
+        description={`by ${section.groupBy.join(" and ")}`}
         service={service}
         section={section}
         window={window}
         scope={scope}
-        columns={["Method", "Route"]}
-        countLabel="Requests"
+        columns={section.columns}
+        countLabel={section.countLabel}
         showAllPercentiles
         linkMetric={false}
       />

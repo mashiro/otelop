@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { graphql } from "@/gql";
 import { gqlClient } from "@/lib/graphql";
 import { queryClient } from "@/lib/query-client";
-import { APM_CATALOG, type DistributionSection } from "@/lib/apm-catalog";
+import { APM_CATALOG, ERROR_GROUP_BY, type DistributionSection } from "@/lib/apm-catalog";
 import { rateWindowSeconds, summarizeRequests, type RequestSummary } from "@/lib/apm-stats";
 import { eventWindowBounds, eventWindowKey, type EventTimeWindow } from "@/lib/event-time-window";
 
@@ -55,7 +55,7 @@ export function useInboundStats(
   serviceName: string,
   window: EventTimeWindow,
   search = "",
-  section: DistributionSection = APM_CATALOG.inbound,
+  section: DistributionSection = APM_CATALOG.inbound[0],
 ) {
   const { data, isPending } = useQuery(
     {
@@ -64,14 +64,14 @@ export function useInboundStats(
         const result = await gqlClient.request(InboundStatsQuery, {
           serviceName,
           name: section.metric,
-          errorGroupBy: [...section.errors.groupBy],
+          errorGroupBy: [...ERROR_GROUP_BY],
           search: search || undefined,
           ...eventWindowBounds(window),
         });
         if (result.byStatus.length === 0) return null;
         const overall = result.overall[0];
         return {
-          ...summarizeRequests(result.byStatus, section.errors, rateWindowSeconds(window)),
+          ...summarizeRequests(result.byStatus, rateWindowSeconds(window)),
           p50: overall?.p50 ?? null,
           p95: overall?.p95 ?? null,
           p99: overall?.p99 ?? null,

@@ -2,7 +2,7 @@ import { Temporal } from "temporal-polyfill";
 import { eventWindowBounds, type EventTimeWindow } from "@/lib/event-time-window";
 import { formatDuration } from "@/lib/format";
 import { formatBytes } from "@/lib/format-metric";
-import type { RuntimePanel } from "@/lib/apm-catalog";
+import type { RuntimeUnit } from "@/lib/apm-catalog";
 import type { ChartPoint } from "@/lib/apm-series";
 
 export function formatSeconds(seconds: number): string {
@@ -11,10 +11,17 @@ export function formatSeconds(seconds: number): string {
 
 const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
 
-export function formatRuntimeValue(value: number, unit: RuntimePanel["unit"]): string {
+export function formatRuntimeValue(value: number, unit: RuntimeUnit): string {
   switch (unit) {
     case "By":
       return formatBytes(value);
+    case "By/s":
+      return `${formatBytes(value)}/s`;
+    case "s":
+      return formatSeconds(value);
+    case "s/s":
+      // Busy seconds per second, summed across instances.
+      return `${value.toFixed(2)} s/s`;
     case "cores":
       return `${value.toFixed(2)} cores`;
     case "count":

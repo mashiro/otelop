@@ -13,7 +13,13 @@ import {
 } from "@/components/ui/empty";
 import { useScope, useTimeWindow } from "@/hooks/use-signal-route";
 import { useReportedMetrics } from "@/hooks/use-service-summary";
-import { APM_CATALOG, runtimeLabel, summaryPlan } from "@/lib/apm-catalog";
+import {
+  APM_CATALOG,
+  panelLimit,
+  runtimeLabel,
+  summaryPlan,
+  type RuntimePanel,
+} from "@/lib/apm-catalog";
 import { InboundSection } from "./inbound-section";
 import { DependencySection } from "./dependency-section";
 import { RuntimeSection } from "./runtime-section";
@@ -46,6 +52,8 @@ export function ServiceSummary() {
   }
   const plan = summaryPlan(reported);
   if (plan.isEmpty) return <NoStandardMetrics service={service} />;
+  const place = (panels: readonly RuntimePanel[]) =>
+    panels.map((panel) => ({ panel, limit: panelLimit(panel, reported) }));
 
   return (
     // Like the other tabs, the summary scrolls inside one panel rather than
@@ -54,22 +62,24 @@ export function ServiceSummary() {
       <Card size="flush" className="h-full">
         <ScrollArea className="min-h-0 flex-1">
           <div className="flex flex-col gap-6 p-4">
-            {plan.inbound && (
+            {plan.inbound.map((section) => (
               <InboundSection
+                key={section.id}
                 service={service}
-                section={plan.inbound}
+                section={section}
                 window={window}
                 scope={query}
               />
-            )}
+            ))}
             {plan.dependencies.length > 0 && (
               <SummarySection title="Dependencies" description="outbound calls this service made">
                 <div className="grid gap-3 lg:grid-cols-2">
-                  {plan.dependencies.map((dependency) => (
+                  {plan.dependencies.map(({ section, panels }) => (
                     <DependencySection
-                      key={dependency.id}
+                      key={section.id}
                       service={service}
-                      section={dependency}
+                      section={section}
+                      panels={place(panels)}
                       window={window}
                       scope={query}
                     />
@@ -80,8 +90,8 @@ export function ServiceSummary() {
             {plan.runtime.length > 0 && (
               <RuntimeSection
                 service={service}
-                panels={plan.runtime}
-                label={runtimeLabel(reported)}
+                panels={place(plan.runtime)}
+                label={runtimeLabel(plan.runtime)}
                 window={window}
                 scope={query}
               />
@@ -100,7 +110,10 @@ export function ServiceSummary() {
 }
 
 const EXPECTED = [
-  { name: "Inbound", metrics: APM_CATALOG.inbound.metric },
+  {
+    name: "Inbound",
+    metrics: APM_CATALOG.inbound.map((section) => section.metric).join(", "),
+  },
   {
     name: "Dependencies",
     metrics: APM_CATALOG.dependencies.map((dependency) => dependency.metric).join(", "),

@@ -1,17 +1,29 @@
 import { Card, CardAction, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { useSummaryAggregate } from "@/hooks/use-service-summary";
-import type { RuntimePanel } from "@/lib/apm-catalog";
+import type { RuntimePanel, RuntimeSeries } from "@/lib/apm-catalog";
 import { densify, runtimeSeries } from "@/lib/apm-series";
 import type { EventTimeWindow } from "@/lib/event-time-window";
 import { useTimeWindow } from "@/hooks/use-signal-route";
 import { SummarySection } from "./summary-section";
 import { OpenInMetrics } from "./open-in-metrics";
-import { TimeSeriesChart } from "./time-series-chart";
+import { TimeSeriesChart, type ChartLine } from "./time-series-chart";
 import { chartDomain, formatRuntimeValue } from "./summary-format";
 
-const RUNTIME_AXIS_UNITS = { By: "By", cores: "{cores}", count: "{count}" } as const;
+const RUNTIME_AXIS_UNITS = {
+  By: "By",
+  "By/s": "By/s",
+  cores: "{cores}",
+  count: "{count}",
+  s: "s",
+  "s/s": "s/s",
+} as const;
 
 const PANEL_COLORS = ["var(--chart-1)", "var(--chart-4)", "var(--chart-7)", "var(--chart-5)"];
+
+export interface PlacedPanel {
+  panel: RuntimePanel;
+  limit: RuntimeSeries | undefined;
+}
 
 export function RuntimeSection({
   service,
@@ -21,52 +33,100 @@ export function RuntimeSection({
   scope,
 }: {
   service: string;
-  panels: readonly RuntimePanel[];
+  panels: readonly PlacedPanel[];
   label: string;
   window: EventTimeWindow;
   scope: string;
 }) {
   return (
     <SummarySection title="Runtime" description={label}>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {panels.map((panel, index) => (
-          <RuntimeCard
-            key={panel.metric}
-            service={service}
-            panel={panel}
-            color={PANEL_COLORS[index % PANEL_COLORS.length]}
-            window={window}
-            scope={scope}
-          />
-        ))}
-      </div>
+      <RuntimeGrid service={service} panels={panels} window={window} scope={scope} />
     </SummarySection>
   );
 }
 
+export function RuntimeGrid({
+  service,
+  panels,
+  window,
+  scope,
+  narrow = false,
+}: {
+  service: string;
+  panels: readonly PlacedPanel[];
+  window: EventTimeWindow;
+  scope: string;
+  // Inside a half-width section, four columns would squeeze each chart.
+  narrow?: boolean;
+}) {
+  return (
+    <div
+      className={narrow ? "grid gap-3 sm:grid-cols-2" : "grid gap-3 sm:grid-cols-2 xl:grid-cols-4"}
+    >
+      {panels.map(({ panel, limit }, index) => (
+        <RuntimeCard
+          key={panel.metric}
+          service={service}
+          panel={panel}
+          limit={limit}
+          color={PANEL_COLORS[index % PANEL_COLORS.length]}
+          window={window}
+          scope={scope}
+        />
+      ))}
+    </div>
+  );
+}
+
+const groupByFor = (series: RuntimeSeries | undefined) =>
+  series?.match ? [series.match.attribute] : [];
+
 function RuntimeCard({
   service,
   panel,
+  limit,
   color,
   window,
   scope,
 }: {
   service: string;
   panel: RuntimePanel;
+  limit: RuntimeSeries | undefined;
   color: string;
   window: EventTimeWindow;
   scope: string;
 }) {
-  const { series, bucketSeconds } = useSummaryAggregate(service, panel.metric, [], window, scope);
-  const [, setWindow] = useTimeWindow();
-  const raw = runtimeSeries(series?.[0]?.points ?? [], panel, bucketSeconds);
-  const domain = chartDomain(window, raw);
-  const points = densify(
-    raw,
-    { fromMs: domain[0].getTime(), toMs: domain[1].getTime() },
-    bucketSeconds,
-    null,
+  const { series, bucketSeconds } = useSummaryAggregate(
+    service,
+    panel.metric,
+    groupByFor(panel),
+    window,
+    scope,
   );
+  const limitSeries = useSummaryAggregate(
+    service,
+    limit?.metric ?? "",
+    groupByFor(limit),
+    window,
+    scope,
+    limit !== undefined,
+  ).series;
+  const [, setWindow] = useTimeWindow();
+  const raw = runtimeSeries(series ?? [], panel, bucketSeconds);
+  const domain = chartDomain(window, raw);
+  const range = { fromMs: domain[0].getTime(), toMs: domain[1].getTime() };
+  const lines: ChartLine[] = [
+    { label: panel.title, color, points: densify(raw, range, bucketSeconds, null) },
+  ];
+  if (limit) {
+    const points = runtimeSeries(limitSeries ?? [], { ...limit, kind: "level" }, bucketSeconds);
+    lines.push({
+      label: "limit",
+      color: "var(--muted-foreground)",
+      points: densify(points, range, bucketSeconds, null),
+      dashed: true,
+    });
+  }
   const latest = raw.findLast((point) => point.v !== null)?.v;
   const format = (value: number) => formatRuntimeValue(value, panel.unit);
   return (
@@ -95,7 +155,7 @@ function RuntimeCard({
             domain={domain}
             formatValue={format}
             axisUnit={RUNTIME_AXIS_UNITS[panel.unit]}
-            lines={[{ label: panel.title, color, points }]}
+            lines={lines}
           />
         </div>
       </CardContent>

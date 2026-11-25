@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { graphql } from "@/gql";
 import { gqlClient } from "@/lib/graphql";
 import { queryClient } from "@/lib/query-client";
-import type { DistributionSection } from "@/lib/apm-catalog";
+import { ERROR_GROUP_BY, type DistributionSection } from "@/lib/apm-catalog";
 import {
   bucketSecondsForEventWindow,
   eventWindowBounds,
@@ -131,6 +131,7 @@ export function useSummaryAggregate(
   groupBy: readonly string[],
   window: EventTimeWindow,
   scope: string,
+  enabled = true,
 ) {
   const bucketSeconds = summaryBucketSeconds(window);
   const { data } = useQuery(
@@ -147,6 +148,7 @@ export function useSummaryAggregate(
             ...eventWindowBounds(window),
           })
         ).metricAggregate,
+      enabled,
       refetchInterval: refetchInterval(window),
     },
     queryClient,
@@ -168,7 +170,7 @@ export function useSummaryBreakdown(
           serviceName,
           name: section.metric,
           groupBy: [...section.groupBy],
-          errorGroupBy: [...section.groupBy, ...section.errors.groupBy],
+          errorGroupBy: [...section.groupBy, ...ERROR_GROUP_BY],
           search: scope,
           ...eventWindowBounds(window),
         }),

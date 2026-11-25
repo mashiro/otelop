@@ -1,29 +1,25 @@
 import { describe, expect, it } from "vite-plus/test";
-import { APM_CATALOG } from "./apm-catalog";
 import { formatErrorRate, formatRate, formatRequests, summarizeRequests } from "./apm-stats";
 
-const rule = APM_CATALOG.inbound.errors;
-
 describe("summarizeRequests", () => {
-  it("counts each status group once and derives the rate over the window", () => {
+  it("counts each error.type group once and derives the rate over the window", () => {
     const summary = summarizeRequests(
       [
-        { groupValues: ["200", ""], count: 90 },
-        { groupValues: ["500", "500"], count: 6 },
-        { groupValues: ["", "timeout"], count: 4 },
+        { groupValues: [""], count: 90 },
+        { groupValues: ["500"], count: 6 },
+        { groupValues: ["timeout"], count: 4 },
       ],
-      rule,
       100,
     );
     expect(summary).toEqual({ total: 100, errors: 10, rate: 1, errorRate: 0.1 });
   });
 
   it("has no rate for an unbounded window", () => {
-    expect(summarizeRequests([{ groupValues: ["200", ""], count: 5 }], rule, null).rate).toBeNull();
+    expect(summarizeRequests([{ groupValues: [""], count: 5 }], null).rate).toBeNull();
   });
 
   it("has no error rate when nothing was received", () => {
-    expect(summarizeRequests([], rule, 60)).toEqual({
+    expect(summarizeRequests([], 60)).toEqual({
       total: 0,
       errors: 0,
       rate: 0,

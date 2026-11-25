@@ -68,6 +68,24 @@ describe("TimeSeriesChart", () => {
     expect(within(tooltip).getByText("100ms")).toBeTruthy();
   });
 
+  it("draws a limit as an unfilled dashed line", () => {
+    render(
+      <TimeSeriesChart
+        label="Memory"
+        area
+        lines={[lines[0], { ...lines[1], label: "limit", dashed: true }]}
+        domain={domain}
+        formatValue={format}
+        axisUnit="s"
+      />,
+    );
+    const limit = document.querySelector('[data-series="limit"]')!;
+    expect(limit.querySelector("path")?.getAttribute("stroke-dasharray")).toBe("4 3");
+    expect(limit.querySelectorAll("path")).toHaveLength(1);
+    const usage = document.querySelector('[data-series="p50"]')!;
+    expect(usage.querySelector("path")?.getAttribute("stroke-dasharray")).toBeNull();
+  });
+
   it("marks a bucket without data instead of inventing a value", () => {
     render(
       <TimeSeriesChart

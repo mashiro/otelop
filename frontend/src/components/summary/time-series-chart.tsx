@@ -19,6 +19,8 @@ export interface ChartLine {
   // A CSS color, normally a chart or signal token (var(--chart-6)).
   color: string;
   points: ChartPoint[];
+  // A limit drawn against the usage it bounds.
+  dashed?: boolean;
 }
 
 // The left margin is sized from the y tick labels (see axisMarginLeft).
@@ -230,7 +232,7 @@ function Plot({
           />
           {lines.map((line) => (
             <g key={line.label} data-series={line.label} pointerEvents="none">
-              {area && (
+              {area && !line.dashed && (
                 <AreaClosed
                   data={line.points}
                   x={(point) => xScale(point.t)}
@@ -249,7 +251,8 @@ function Plot({
                 defined={defined}
                 curve={curveMonotoneX}
                 stroke={line.color}
-                strokeWidth={1.75}
+                strokeWidth={line.dashed ? 1.25 : 1.75}
+                strokeDasharray={line.dashed ? "4 3" : undefined}
               />
               {line.points.map((point, index) =>
                 point.v !== null &&

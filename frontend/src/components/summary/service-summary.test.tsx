@@ -22,8 +22,8 @@ beforeEach(() => {
           { groupValues: ["payments.example.com"], count: 100, p50: 0.1, p95: 0.42, p99: 0.9 },
         ],
         errors: [
-          { groupValues: ["payments.example.com", "200", ""], count: 96 },
-          { groupValues: ["payments.example.com", "404", ""], count: 4 },
+          { groupValues: ["payments.example.com", ""], count: 96 },
+          { groupValues: ["payments.example.com", "404"], count: 4 },
         ],
       };
     if ("groupBy" in vars && vars.name === "db.client.operation.duration")
@@ -32,8 +32,8 @@ beforeEach(() => {
           { groupValues: ["postgresql", "orders"], count: 50, p50: 0.002, p95: 0.009, p99: 0.02 },
         ],
         errors: [
-          { groupValues: ["postgresql", "orders", "23505", ""], count: 49 },
-          { groupValues: ["postgresql", "orders", "", "timeout"], count: 1 },
+          { groupValues: ["postgresql", "orders", ""], count: 49 },
+          { groupValues: ["postgresql", "orders", "timeout"], count: 1 },
         ],
       };
     if ("groupBy" in vars)
@@ -49,15 +49,15 @@ beforeEach(() => {
           { groupValues: ["POST", "/api/orders"], count: 1200, p50: 0.072, p95: 0.238, p99: 0.512 },
         ],
         errors: [
-          { groupValues: ["GET", "/api/cart/{id}", "200", ""], count: 2400 },
-          { groupValues: ["POST", "/api/orders", "200", ""], count: 1176 },
-          { groupValues: ["POST", "/api/orders", "503", "503"], count: 24 },
+          { groupValues: ["GET", "/api/cart/{id}", ""], count: 2400 },
+          { groupValues: ["POST", "/api/orders", ""], count: 1176 },
+          { groupValues: ["POST", "/api/orders", "503"], count: 24 },
         ],
       };
     return {
       byStatus: [
-        { groupValues: ["200", ""], count: 3576 },
-        { groupValues: ["503", "503"], count: 24 },
+        { groupValues: [""], count: 3576 },
+        { groupValues: ["503"], count: 24 },
       ],
       overall: [{ count: 3600, p50: 0.03, p95: 0.118, p99: 0.3 }],
     };
@@ -73,10 +73,10 @@ async function renderSummary(href: string) {
 
 describe("ServiceSummary", () => {
   it("builds inbound, endpoints, and runtime sections from reported metrics", async () => {
-    reported = ["http.server.request.duration", "go.goroutine.count", "custom.metric"];
+    reported = ["http.server.request.duration", "go.memory.used", "custom.metric"];
     await renderSummary("/summary?service=checkout&scope=resource.env%3Aprod");
 
-    const inbound = await screen.findByRole("region", { name: "Inbound" });
+    const inbound = await screen.findByRole("region", { name: "Inbound · HTTP" });
     expect(await within(inbound).findByText("1/s")).toBeTruthy();
     expect(within(inbound).getByText("0.7%")).toBeTruthy();
     expect(within(inbound).getAllByText("118.0ms").length).toBeGreaterThan(0);
@@ -89,11 +89,9 @@ describe("ServiceSummary", () => {
     expect(within(orders).getByText("238.0ms")).toBeTruthy();
 
     expect(screen.getByRole("region", { name: "Runtime" })).toBeTruthy();
-    expect(screen.getByText("Goroutines")).toBeTruthy();
+    expect(screen.getByText("Go memory")).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Dependencies" })).toBeNull();
-    expect(
-      screen.getByText(/Not reported by this service: HTTP dependencies, Database dependencies\./),
-    ).toBeTruthy();
+    expect(screen.getByText(/Not reported by this service: Dependencies\./)).toBeTruthy();
   });
 
   it("opens the traces of an endpoint from its row", async () => {
@@ -117,17 +115,13 @@ describe("ServiceSummary", () => {
   });
 
   it("links every section to its metric", async () => {
-    reported = [
-      "http.server.request.duration",
-      "http.client.request.duration",
-      "go.goroutine.count",
-    ];
+    reported = ["http.server.request.duration", "http.client.request.duration", "go.memory.used"];
     await renderSummary("/summary?service=checkout");
     await screen.findByRole("region", { name: "Runtime" });
     for (const metric of [
       "http.server.request.duration",
       "http.client.request.duration",
-      "go.goroutine.count",
+      "go.memory.used",
     ]) {
       expect(
         screen.getByRole("link", { name: `Open ${metric} in Metrics` }).getAttribute("href"),
@@ -135,26 +129,46 @@ describe("ServiceSummary", () => {
     }
   });
 
-  it("lists dependencies by peer with their own error rules", async () => {
+  it("lists dependencies by peer, failing calls by error.type", async () => {
     reported = ["http.client.request.duration", "db.client.operation.duration"];
     await renderSummary("/summary?service=checkout");
     await screen.findByRole("region", { name: "Dependencies" });
 
-    // Client calls count 4xx as failures.
     const http = (await screen.findByText("payments.example.com")).closest("tr")!;
     expect(within(http).getByText("4%")).toBeTruthy();
     expect(within(http).getByText("420.0ms")).toBeTruthy();
 
-    // Database calls fail only with error.type; a status code alone is not one.
     const db = (await screen.findByText("postgresql · orders")).closest("tr")!;
     expect(within(db).getByText("2%")).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "Inbound" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Inbound · HTTP" })).toBeNull();
+  });
+
+  it("draws the connection pool against its limit in the database section", async () => {
+    reported = [
+      "db.client.operation.duration",
+      "db.client.connection.count",
+      "db.client.connection.limit",
+    ];
+    await renderSummary("/summary?service=checkout");
+    const database = await screen.findByRole("region", { name: "Database" });
+    expect(within(database).getByText("Connections in use")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Runtime" })).toBeNull();
+    const asked = requestMock.mock.calls.map(([, vars]) => vars);
+    expect(asked).toContainEqual(
+      expect.objectContaining({
+        name: "db.client.connection.count",
+        groupBy: ["db.client.connection.state"],
+      }),
+    );
+    expect(asked).toContainEqual(
+      expect.objectContaining({ name: "db.client.connection.limit", groupBy: [] }),
+    );
   });
 
   it("asks the server with the service scope", async () => {
     reported = ["http.server.request.duration"];
     await renderSummary("/summary?service=checkout&scope=resource.env%3Aprod");
-    await screen.findByRole("region", { name: "Inbound" });
+    await screen.findByRole("region", { name: "Inbound · HTTP" });
     expect(requestMock.mock.calls[0]?.[1]).toMatchObject({
       search: 'service_name:"checkout" resource.env:prod',
     });

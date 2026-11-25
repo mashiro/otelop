@@ -1,14 +1,16 @@
 // The built-in service summary, derived from OpenTelemetry semantic-convention
-// metrics as published at https://opentelemetry.io/docs/specs/semconv/
-// (checked 2026-11-26). A section appears only when the service reports its
+// metrics v1.45.0. docs/design/apm-summary-catalog.md records which metrics it
+// includes and why. A section appears only when the service reports its
 // metric; everything else stays in the Metrics tab.
 
-export interface ErrorRule {
-  // Attributes grouped to classify a request, in the order isErrorGroup reads.
-  groupBy: readonly string[];
-  // Minimum status code counted as an error, read from groupBy[0]; null when
-  // the convention defines failures by error.type alone.
-  minStatus: number | null;
+// error.type is the error signal on every duration histogram the summary
+// reads. A raw status code is not: which codes are errors differs by protocol
+// and side (an HTTP 4xx fails a client call but not a server request).
+export const ERROR_GROUP_BY = ["error.type"] as const;
+
+// groupValues end with the error.type value; a missing attribute arrives as "".
+export function isErrorGroup(groupValues: readonly string[]): boolean {
+  return (groupValues.at(-1) ?? "") !== "";
 }
 
 // A Traces-tab filter, in the shape the filter editor drafts.
@@ -19,36 +21,56 @@ export interface TraceFilter {
 }
 
 export interface DistributionSection {
+  id: string;
+  // Protocol name, as the section and the "not reported" note show it.
+  title: string;
   metric: string;
-  // Breakdown shown as table rows.
+  // Breakdown shown as table rows, with a header per attribute.
   groupBy: readonly string[];
-  errors: ErrorRule;
+  columns: readonly string[];
   // The spans behind one row, from the attributes semconv requires on spans:
   // a metric attribute such as http.route is not guaranteed on the span.
   traceFilters: (key: readonly string[]) => TraceFilter[];
 }
 
-export interface DependencySection extends DistributionSection {
-  id: "http" | "database";
-  title: string;
-  missingLabel: string;
-  keyLabel: string;
+export interface InboundSection extends DistributionSection {
+  breakdownTitle: string;
+  countLabel: string;
 }
 
 export type RuntimeKind =
-  // A cumulative counter of seconds; the per-bucket delta over the bucket is cores.
-  | "cpu"
+  // A counter; the per-bucket delta over the bucket width is a rate.
+  | "rate"
   // An up-down counter summed across its attribute series and instances.
-  // Per-instance ratios and delays (utilization, event loop delay) would be
-  // meaningless summed, so the catalog leaves them to the Metrics tab.
-  | "level";
+  | "level"
+  // A histogram drawn as its p95, which cannot be summed across groups.
+  | "p95";
 
-export interface RuntimePanel {
+export type RuntimeUnit = "cores" | "By" | "By/s" | "count" | "s" | "s/s";
+
+export type Runtime = "process" | "Go" | "JVM" | "Node.js" | ".NET";
+
+// Keeps only the series whose attribute takes one of these values.
+export interface SeriesMatch {
+  attribute: string;
+  values: readonly string[];
+}
+
+export interface RuntimeSeries {
   metric: string;
+  match?: SeriesMatch;
+}
+
+export interface RuntimePanel extends RuntimeSeries {
   title: string;
-  runtime: "process" | "Go" | "JVM";
+  runtime: Runtime;
   kind: RuntimeKind;
-  unit: "cores" | "By" | "count";
+  unit: RuntimeUnit;
+  // Drawn as a dashed line on the same chart: the first reported candidate,
+  // a level in the panel's unit.
+  limits?: readonly RuntimeSeries[];
+  // A runtime's own figure stands in only when the process metric is absent.
+  unless?: string;
 }
 
 // Route templates ("/cart/{id}", "/users/:id") as url.path wildcards.
@@ -57,74 +79,165 @@ export function routeToPathPattern(route: string): string {
 }
 
 function spanFilters(
-  kind: "Server" | "Client",
+  kind: "Server" | "Client" | "Consumer" | null,
   attributes: readonly (readonly [string, string])[],
 ): TraceFilter[] {
   return [
-    { key: "kind", operator: "is", value: kind },
+    ...(kind ? [{ key: "kind", operator: "is", value: kind } satisfies TraceFilter] : []),
     ...attributes
       .filter(([, value]) => value !== "")
       .map(([key, value]): TraceFilter => ({ key: `attributes.${key}`, operator: "is", value })),
   ];
 }
 
-const SERVER_ERRORS: ErrorRule = {
-  // error.type is set for failures; a 5xx without it still failed (HTTP span status).
-  groupBy: ["http.response.status_code", "error.type"],
-  minStatus: 500,
-};
+const CPU_LIMITS: readonly RuntimeSeries[] = [
+  { metric: "go.processor.limit" },
+  { metric: "jvm.cpu.count" },
+  { metric: "dotnet.process.cpu.count" },
+];
+
+const USER_AND_SYSTEM: SeriesMatch = { attribute: "cpu.mode", values: ["user", "system"] };
+const JVM_HEAP: SeriesMatch = { attribute: "jvm.memory.type", values: ["heap"] };
 
 export const APM_CATALOG = {
-  inbound: {
-    metric: "http.server.request.duration",
-    groupBy: ["http.request.method", "http.route"],
-    errors: SERVER_ERRORS,
-    // Server spans require url.path and http.request.method; http.route is
-    // only conditionally present, so the route matches url.path as a pattern.
-    traceFilters: ([method = "", route = ""]) => {
-      const filters = spanFilters("Server", [["http.request.method", method]]);
-      if (route === "") return filters;
-      const pattern = routeToPathPattern(route);
-      return [
-        ...filters,
-        {
-          key: "attributes.url.path",
-          operator: pattern.includes("*") ? "matches" : "is",
-          value: pattern,
-        },
-      ];
+  inbound: [
+    {
+      id: "http",
+      title: "HTTP",
+      metric: "http.server.request.duration",
+      groupBy: ["http.request.method", "http.route"],
+      columns: ["Method", "Route"],
+      breakdownTitle: "Endpoints",
+      countLabel: "Requests",
+      // Server spans require url.path and http.request.method; http.route is
+      // only conditionally present, so the route matches url.path as a pattern.
+      traceFilters: ([method = "", route = ""]) => {
+        const filters = spanFilters("Server", [["http.request.method", method]]);
+        if (route === "") return filters;
+        const pattern = routeToPathPattern(route);
+        return [
+          ...filters,
+          {
+            key: "attributes.url.path",
+            operator: pattern.includes("*") ? "matches" : "is",
+            value: pattern,
+          },
+        ];
+      },
     },
-  } satisfies DistributionSection,
+    {
+      id: "rpc",
+      title: "RPC",
+      metric: "rpc.server.call.duration",
+      groupBy: ["rpc.method"],
+      columns: ["Method"],
+      breakdownTitle: "Methods",
+      countLabel: "Calls",
+      traceFilters: ([method = ""]) => spanFilters("Server", [["rpc.method", method]]),
+    },
+    {
+      id: "messaging",
+      title: "Messaging",
+      metric: "messaging.process.duration",
+      groupBy: ["messaging.system.name", "messaging.destination.name"],
+      columns: ["System", "Destination"],
+      breakdownTitle: "Destinations",
+      countLabel: "Operations",
+      traceFilters: ([system = "", destination = ""]) =>
+        spanFilters("Consumer", [
+          ["messaging.system.name", system],
+          ["messaging.destination.name", destination],
+        ]),
+    },
+  ] satisfies InboundSection[],
   dependencies: [
     {
       id: "http",
       title: "HTTP",
-      missingLabel: "HTTP dependencies",
-      keyLabel: "server.address",
       metric: "http.client.request.duration",
       groupBy: ["server.address"],
-      // Client spans treat 4xx as errors too.
-      errors: { groupBy: ["http.response.status_code", "error.type"], minStatus: 400 },
+      columns: ["server.address"],
+      traceFilters: ([address = ""]) => spanFilters("Client", [["server.address", address]]),
+    },
+    {
+      id: "rpc",
+      title: "RPC",
+      metric: "rpc.client.call.duration",
+      groupBy: ["server.address"],
+      columns: ["server.address"],
       traceFilters: ([address = ""]) => spanFilters("Client", [["server.address", address]]),
     },
     {
       id: "database",
       title: "Database",
-      missingLabel: "Database dependencies",
-      keyLabel: "db.system.name · db.namespace",
       metric: "db.client.operation.duration",
       groupBy: ["db.system.name", "db.namespace"],
-      errors: { groupBy: ["db.response.status_code", "error.type"], minStatus: null },
+      columns: ["db.system.name · db.namespace"],
       traceFilters: ([system = "", namespace = ""]) =>
         spanFilters("Client", [
           ["db.system.name", system],
           ["db.namespace", namespace],
         ]),
     },
-  ] satisfies DependencySection[],
-  // CPU, then memory, then concurrency, so related panels sit together.
+    {
+      id: "messaging",
+      title: "Messaging",
+      metric: "messaging.client.operation.duration",
+      groupBy: ["messaging.system.name", "messaging.destination.name"],
+      columns: ["messaging.system.name · messaging.destination.name"],
+      // Broker calls span Producer and Client kinds depending on the
+      // operation, so the destination alone finds them.
+      traceFilters: ([system = "", destination = ""]) =>
+        spanFilters(null, [
+          ["messaging.system.name", system],
+          ["messaging.destination.name", destination],
+        ]),
+    },
+  ] satisfies DistributionSection[],
+  // Charts drawn inside a dependency's section rather than under Runtime.
+  dependencyPanels: {
+    database: [
+      {
+        metric: "db.client.connection.count",
+        match: { attribute: "db.client.connection.state", values: ["used"] },
+        title: "Connections in use",
+        runtime: "process",
+        kind: "level",
+        unit: "count",
+        limits: [{ metric: "db.client.connection.limit" }],
+      },
+    ],
+  } satisfies Record<string, RuntimePanel[]>,
+  // CPU, then memory, then GC pressure, then concurrency.
   runtime: [
-    { metric: "process.cpu.time", title: "CPU", runtime: "process", kind: "cpu", unit: "cores" },
+    {
+      metric: "process.cpu.time",
+      match: USER_AND_SYSTEM,
+      title: "CPU",
+      runtime: "process",
+      kind: "rate",
+      unit: "cores",
+      limits: CPU_LIMITS,
+    },
+    {
+      metric: "jvm.cpu.time",
+      title: "CPU",
+      runtime: "JVM",
+      kind: "rate",
+      unit: "cores",
+      limits: CPU_LIMITS,
+      unless: "process.cpu.time",
+    },
+    {
+      metric: "dotnet.process.cpu.time",
+      match: USER_AND_SYSTEM,
+      title: "CPU",
+      runtime: ".NET",
+      kind: "rate",
+      unit: "cores",
+      limits: CPU_LIMITS,
+      unless: "process.cpu.time",
+    },
     {
       metric: "process.memory.usage",
       title: "Memory",
@@ -132,37 +245,120 @@ export const APM_CATALOG = {
       kind: "level",
       unit: "By",
     },
-    { metric: "go.memory.used", title: "Memory used", runtime: "Go", kind: "level", unit: "By" },
-    { metric: "go.memory.gc.goal", title: "GC goal", runtime: "Go", kind: "level", unit: "By" },
-    { metric: "jvm.memory.used", title: "Memory used", runtime: "JVM", kind: "level", unit: "By" },
     {
-      metric: "go.goroutine.count",
-      title: "Goroutines",
+      metric: "dotnet.process.memory.working_set",
+      title: "Memory",
+      runtime: ".NET",
+      kind: "level",
+      unit: "By",
+      unless: "process.memory.usage",
+    },
+    {
+      metric: "go.memory.used",
+      title: "Go memory",
       runtime: "Go",
+      kind: "level",
+      unit: "By",
+      limits: [{ metric: "go.memory.limit" }],
+    },
+    {
+      metric: "jvm.memory.used",
+      match: JVM_HEAP,
+      title: "Heap",
+      runtime: "JVM",
+      kind: "level",
+      unit: "By",
+      limits: [{ metric: "jvm.memory.limit", match: JVM_HEAP }],
+    },
+    {
+      metric: "v8js.memory.heap.used",
+      title: "V8 heap",
+      runtime: "Node.js",
+      kind: "level",
+      unit: "By",
+    },
+    {
+      metric: "dotnet.gc.last_collection.heap.size",
+      title: "GC heap",
+      runtime: ".NET",
+      kind: "level",
+      unit: "By",
+    },
+    {
+      metric: "go.memory.allocated",
+      title: "Allocation rate",
+      runtime: "Go",
+      kind: "rate",
+      unit: "By/s",
+    },
+    {
+      metric: "dotnet.gc.heap.total_allocated",
+      title: "Allocation rate",
+      runtime: ".NET",
+      kind: "rate",
+      unit: "By/s",
+    },
+    {
+      metric: "go.schedule.duration",
+      title: "Scheduling delay",
+      runtime: "Go",
+      kind: "p95",
+      unit: "s",
+    },
+    { metric: "jvm.thread.count", title: "Threads", runtime: "JVM", kind: "level", unit: "count" },
+    {
+      metric: "nodejs.eventloop.time",
+      match: { attribute: "nodejs.eventloop.state", values: ["active"] },
+      title: "Event loop busy",
+      runtime: "Node.js",
+      kind: "rate",
+      unit: "s/s",
+    },
+    {
+      metric: "dotnet.thread_pool.queue.length",
+      title: "Thread-pool queue",
+      runtime: ".NET",
       kind: "level",
       unit: "count",
     },
-    { metric: "jvm.thread.count", title: "Threads", runtime: "JVM", kind: "level", unit: "count" },
   ] satisfies RuntimePanel[],
 } as const;
 
+export interface PlannedDependency {
+  section: DistributionSection;
+  panels: RuntimePanel[];
+}
+
 export interface SummaryPlan {
-  inbound: DistributionSection | undefined;
-  dependencies: DependencySection[];
+  inbound: InboundSection[];
+  dependencies: PlannedDependency[];
   runtime: RuntimePanel[];
   missing: string[];
   isEmpty: boolean;
 }
 
+function reportedPanels(
+  panels: readonly RuntimePanel[],
+  reported: ReadonlySet<string>,
+): RuntimePanel[] {
+  return panels.filter(
+    (panel) => reported.has(panel.metric) && !(panel.unless && reported.has(panel.unless)),
+  );
+}
+
 export function summaryPlan(reported: ReadonlySet<string>): SummaryPlan {
-  const inbound = reported.has(APM_CATALOG.inbound.metric) ? APM_CATALOG.inbound : undefined;
-  const dependencies = APM_CATALOG.dependencies.filter((dep) => reported.has(dep.metric));
-  const runtime = APM_CATALOG.runtime.filter((panel) => reported.has(panel.metric));
+  const inbound = APM_CATALOG.inbound.filter((section) => reported.has(section.metric));
+  const dependencyPanels: Record<string, readonly RuntimePanel[]> = APM_CATALOG.dependencyPanels;
+  const dependencies = APM_CATALOG.dependencies
+    .filter((section) => reported.has(section.metric))
+    .map((section) => ({
+      section,
+      panels: reportedPanels(dependencyPanels[section.id] ?? [], reported),
+    }));
+  const runtime = reportedPanels(APM_CATALOG.runtime, reported);
   const missing = [
-    ...(inbound ? [] : ["Inbound"]),
-    ...APM_CATALOG.dependencies
-      .filter((dep) => !reported.has(dep.metric))
-      .map((dep) => dep.missingLabel),
+    ...(inbound.length ? [] : ["Inbound"]),
+    ...(dependencies.length ? [] : ["Dependencies"]),
     ...(runtime.length ? [] : ["Runtime"]),
   ];
   return {
@@ -170,24 +366,21 @@ export function summaryPlan(reported: ReadonlySet<string>): SummaryPlan {
     dependencies,
     runtime,
     missing,
-    isEmpty: !inbound && dependencies.length === 0 && runtime.length === 0,
+    isEmpty: inbound.length === 0 && dependencies.length === 0 && runtime.length === 0,
   };
 }
 
-// groupValues follow rule.groupBy: [status code, error.type]. Missing
-// attributes arrive as "".
-export function isErrorGroup(rule: ErrorRule, groupValues: readonly string[]): boolean {
-  const [status = "", errorType = ""] = groupValues;
-  if (errorType !== "") return true;
-  if (rule.minStatus === null) return false;
-  const code = Number(status);
-  return status !== "" && Number.isFinite(code) && code >= rule.minStatus;
+// The first limit candidate the service reports, if any.
+export function panelLimit(
+  panel: RuntimePanel,
+  reported: ReadonlySet<string>,
+): RuntimeSeries | undefined {
+  return panel.limits?.find((limit) => reported.has(limit.metric));
 }
 
-export function runtimeLabel(reported: ReadonlySet<string>): string {
-  const runtimes = new Set(
-    APM_CATALOG.runtime.filter((panel) => reported.has(panel.metric)).map((panel) => panel.runtime),
-  );
-  const order = ["Go", "JVM", "process"] as const;
-  return order.filter((runtime) => runtimes.has(runtime)).join(" · ");
+const RUNTIME_ORDER: readonly Runtime[] = ["Go", "JVM", "Node.js", ".NET", "process"];
+
+export function runtimeLabel(panels: readonly RuntimePanel[]): string {
+  const runtimes = new Set(panels.map((panel) => panel.runtime));
+  return RUNTIME_ORDER.filter((runtime) => runtimes.has(runtime)).join(" · ");
 }

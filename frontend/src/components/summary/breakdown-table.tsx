@@ -33,6 +33,7 @@ export function BreakdownTable({
   countLabel,
   showAllPercentiles = false,
   linkMetric = true,
+  children,
 }: {
   title: string;
   description?: string;
@@ -47,12 +48,12 @@ export function BreakdownTable({
   showAllPercentiles?: boolean;
   // Sections that already link their metric in their own header pass false.
   linkMetric?: boolean;
+  // Charts that belong with the table, such as a database's connection pool.
+  children?: React.ReactNode;
 }) {
   const data = useSummaryBreakdown(service, section, window, scope);
   const openTraces = useOpenTraces();
-  const rows = data
-    ? breakdownRows(data.latency, data.errors, section.errors, rateWindowSeconds(window))
-    : [];
+  const rows = data ? breakdownRows(data.latency, data.errors, rateWindowSeconds(window)) : [];
   const percentiles = showAllPercentiles ? (["p50", "p95", "p99"] as const) : (["p95"] as const);
   return (
     <SummarySection
@@ -128,6 +129,7 @@ export function BreakdownTable({
           </div>
         </ItemContent>
       </Item>
+      {children}
     </SummarySection>
   );
 }

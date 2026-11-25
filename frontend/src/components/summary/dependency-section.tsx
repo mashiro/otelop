@@ -1,15 +1,19 @@
-import type { DependencySection as Dependency } from "@/lib/apm-catalog";
+import type { DistributionSection } from "@/lib/apm-catalog";
 import type { EventTimeWindow } from "@/lib/event-time-window";
 import { BreakdownTable } from "./breakdown-table";
+import { RuntimeGrid, type PlacedPanel } from "./runtime-section";
 
 export function DependencySection({
   service,
   section,
+  panels,
   window,
   scope,
 }: {
   service: string;
-  section: Dependency;
+  section: DistributionSection;
+  // Saturation of what the calls go through, such as the connection pool.
+  panels: readonly PlacedPanel[];
   window: EventTimeWindow;
   scope: string;
 }) {
@@ -21,8 +25,12 @@ export function DependencySection({
       section={section}
       window={window}
       scope={scope}
-      columns={[section.keyLabel]}
+      columns={section.columns}
       countLabel="Calls"
-    />
+    >
+      {panels.length > 0 && (
+        <RuntimeGrid service={service} panels={panels} window={window} scope={scope} narrow />
+      )}
+    </BreakdownTable>
   );
 }

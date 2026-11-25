@@ -2,25 +2,23 @@ import { describe, expect, it } from "vite-plus/test";
 import { APM_CATALOG } from "./apm-catalog";
 import { breakdownRows, densify, latencySeries, requestSeries, runtimeSeries } from "./apm-series";
 
-const rule = APM_CATALOG.inbound.errors;
 const t0 = "2026-11-26T00:00:00Z";
 const t1 = "2026-11-26T00:01:00Z";
 const ms = (iso: string) => Date.parse(iso);
 
 describe("requestSeries", () => {
-  it("sums status groups per bucket into a rate and an error ratio", () => {
+  it("sums error.type groups per bucket into a rate and an error ratio", () => {
     const { rate, errorRate } = requestSeries(
       [
         {
-          groupValues: ["200", ""],
+          groupValues: [""],
           points: [
             { timestamp: t0, count: 54 },
             { timestamp: t1, count: 0 },
           ],
         },
-        { groupValues: ["503", "503"], points: [{ timestamp: t0, count: 6 }] },
+        { groupValues: ["503"], points: [{ timestamp: t0, count: 6 }] },
       ],
-      rule,
       60,
     );
     expect(rate).toEqual([
@@ -73,16 +71,45 @@ describe("latencySeries", () => {
 });
 
 describe("runtimeSeries", () => {
-  it("turns CPU seconds per bucket into cores", () => {
+  const point = (timestamp: string, value: number, p95: number | null = null) => ({
+    timestamp,
+    value,
+    p95,
+  });
+
+  it("turns CPU seconds per bucket into cores, counting user and system time", () => {
     const cpu = APM_CATALOG.runtime.find((panel) => panel.metric === "process.cpu.time")!;
-    expect(runtimeSeries([{ timestamp: t0, value: 30 }], cpu, 60)).toEqual([{ t: ms(t0), v: 0.5 }]);
+    const series = [
+      { groupValues: ["user"], points: [point(t0, 24)] },
+      { groupValues: ["system"], points: [point(t0, 6)] },
+      { groupValues: ["wait"], points: [point(t0, 60)] },
+    ];
+    expect(runtimeSeries(series, cpu, 60)).toEqual([{ t: ms(t0), v: 0.5 }]);
   });
 
   it("passes levels through", () => {
-    const goroutines = APM_CATALOG.runtime.find((panel) => panel.metric === "go.goroutine.count")!;
-    expect(runtimeSeries([{ timestamp: t0, value: 312 }], goroutines, 60)).toEqual([
+    const threads = APM_CATALOG.runtime.find((panel) => panel.metric === "jvm.thread.count")!;
+    expect(runtimeSeries([{ groupValues: [""], points: [point(t0, 312)] }], threads, 60)).toEqual([
       { t: ms(t0), v: 312 },
     ]);
+  });
+
+  it("reads a histogram as its p95 and leaves empty buckets as gaps", () => {
+    const delay = APM_CATALOG.runtime.find((panel) => panel.metric === "go.schedule.duration")!;
+    const series = [{ groupValues: [""], points: [point(t0, 0, 0.002), point(t1, 0, null)] }];
+    expect(runtimeSeries(series, delay, 60)).toEqual([
+      { t: ms(t0), v: 0.002 },
+      { t: ms(t1), v: null },
+    ]);
+  });
+
+  it("keeps only the matching attribute values", () => {
+    const pool = APM_CATALOG.dependencyPanels.database[0];
+    const series = [
+      { groupValues: ["used"], points: [point(t0, 8)] },
+      { groupValues: ["idle"], points: [point(t0, 2)] },
+    ];
+    expect(runtimeSeries(series, pool, 60)).toEqual([{ t: ms(t0), v: 8 }]);
   });
 });
 
@@ -94,11 +121,10 @@ describe("breakdownRows", () => {
         { groupValues: ["POST", "/b"], count: 30, p50: 0.02, p95: 0.2, p99: 0.4 },
       ],
       [
-        { groupValues: ["GET", "/a", "200", ""], count: 10 },
-        { groupValues: ["POST", "/b", "200", ""], count: 27 },
-        { groupValues: ["POST", "/b", "500", "500"], count: 3 },
+        { groupValues: ["GET", "/a", ""], count: 10 },
+        { groupValues: ["POST", "/b", ""], count: 27 },
+        { groupValues: ["POST", "/b", "500"], count: 3 },
       ],
-      rule,
       10,
     );
     expect(rows).toEqual([
