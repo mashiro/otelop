@@ -18,7 +18,8 @@ export function formatRuntimeValue(value: number, unit: RuntimePanel["unit"]): s
     case "cores":
       return `${value.toFixed(2)} cores`;
     case "count":
-      return compact.format(value);
+      // Bucket means of a count are fractional; a count reads as a whole number.
+      return compact.format(value < 1000 ? Math.round(value) : value);
   }
 }
 

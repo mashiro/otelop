@@ -20,8 +20,15 @@ const TICK_LABEL = {
   fill: "var(--muted-foreground)",
 } as const;
 
-const formatTick = (date: Date) =>
-  date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Windows longer than a day repeat clock times, so their ticks carry the date.
+function tickFormatter([from, to]: [Date, Date]) {
+  return to.getTime() - from.getTime() > DAY_MS
+    ? (date: Date) =>
+        date.toLocaleString(undefined, { month: "numeric", day: "numeric", hour: "2-digit" })
+    : (date: Date) => date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+}
 
 export function TimeSeriesChart({
   lines,
@@ -79,6 +86,7 @@ function Plot({
   const xScale = scaleTime({ domain, range: [0, innerWidth] });
   const yScale = scaleLinear({ domain: [0, max || 1], range: [innerHeight, 0], nice: true });
   const defined = (point: ChartPoint) => point.v !== null;
+  const formatTick = tickFormatter(domain);
   return (
     <svg width={width} height={height} aria-hidden="true">
       <Group left={MARGIN.left} top={MARGIN.top}>

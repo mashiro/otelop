@@ -69,7 +69,7 @@ export function InboundSection({
             title="Requests"
             hint={stats?.rate === null ? "in window" : "per second"}
             value={stats ? formatRequests(stats) : "—"}
-            sub={stats ? `${stats.total.toLocaleString()} in window` : ""}
+            sub={stats?.rate != null ? `${stats.total.toLocaleString()} in window` : ""}
           >
             <TimeSeriesChart
               label="Requests per second"
