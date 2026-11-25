@@ -19,8 +19,8 @@ All rules below are owner decisions.
   1. Is the service receiving many requests, are they failing, are they slow?
   2. Are the systems it calls failing or slow?
   3. Is a resource it runs on close to running out?
-- Each question gets the metric that answers it most directly; one metric per
-  question and runtime. A metric that answers no question directly is left to
+- Each question gets the metric that answers it most directly: one per
+  protocol for questions 1 and 2, one per resource and runtime for question 3. A metric that answers no question directly is left to
   the Metrics tab.
 - Niche additions are left out: GenAI, FaaS, DNS, single-framework pages
   (ASP.NET Core, Kestrel, SignalR), system-specific pages (Cosmos DB, gRPC,
@@ -32,14 +32,16 @@ All rules below are owner decisions.
 ### Requests the service receives
 
 One duration histogram gives all three answers: its count is the traffic, its
-`error.type` (and the status code where the protocol has one) gives the
-errors, and its buckets give the latency.
+`error.type` gives the errors, and its buckets give the latency. `error.type`
+is the error signal on every listed histogram; a raw status code is not,
+because which codes count as errors differs by protocol and side (an HTTP 4xx
+is an error for a client but not for a server).
 
 | Metric | Answers |
 |---|---|
 | `http.server.request.duration` | HTTP requests |
 | `rpc.server.call.duration` | RPC calls |
-| `messaging.process.duration` | messages processed |
+| `messaging.process.duration` | process operations (one may handle several messages) |
 
 ### Systems the service calls
 
@@ -62,10 +64,10 @@ The same reading of a duration histogram, per called system.
 | | `jvm.memory.used` with `jvm.memory.limit` | `jvm.memory.type` `heap` |
 | | `v8js.memory.heap.used` | |
 | | `dotnet.gc.last_collection.heap.size` | as of the last collection |
-| GC time | `go.memory.gc.pause.duration`, `jvm.gc.duration`, `v8js.gc.duration`, `dotnet.gc.pause.time` | what each measures differs: pauses for Go and .NET, collection actions for JVM and V8 |
+| GC time | `go.memory.gc.pause.duration`, `jvm.gc.duration`, `v8js.gc.duration`, `dotnet.gc.pause.time` | what each measures differs: pauses for Go and .NET, collection actions for JVM, collection duration for V8. `dotnet.gc.pause.time` is a cumulative counter; the others are histograms |
 | GC pressure | `go.memory.allocated`, `dotnet.gc.heap.total_allocated` | allocated bytes |
 | Concurrency | `go.goroutine.count`, `jvm.thread.count`, `nodejs.eventloop.time`, `dotnet.thread_pool.queue.length` | `nodejs.eventloop.state` `active` for the event loop |
-| Database connection pool | `db.client.connection.count` with `db.client.connection.limit` | by `db.client.connection.state` |
+| Database connection pool | `db.client.connection.count` with `db.client.connection.limit` | `db.client.connection.state` `used` against the limit |
 | | `db.client.connection.wait_time` | time waiting for a connection |
 
 Each row is shown only when the service sends the metric.
