@@ -11,6 +11,7 @@ import { curveMonotoneX } from "@visx/curve";
 import { useTooltip, TooltipWithBounds } from "@visx/tooltip";
 import type { MetricData } from "@/types/telemetry";
 import { formatMetricValue } from "@/lib/format-metric";
+import { axisMarginLeft, formatAxisValue } from "@/lib/chart-axis";
 import { resolveMetricUnit, type MetricFacet } from "@/lib/metric-catalog";
 import { filterPointsInDomain } from "@/lib/chart-time-range";
 import { eventWindowDomain, type EventTimeWindow } from "@/lib/event-time-window";
@@ -22,7 +23,8 @@ import {
   type MetricSeries,
 } from "@/lib/metric-chart-series";
 
-const MARGIN = { top: 10, right: 20, bottom: 40, left: 72 };
+// The left margin is sized from the y tick labels (see axisMarginLeft).
+const MARGIN = { top: 10, right: 20, bottom: 40 };
 
 function formatTick(d: Date): string {
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -59,6 +61,7 @@ interface Props {
 }
 
 const MIN_DRAG_DISTANCE_PX = 4;
+const Y_TICKS = 5;
 
 export function timeWindowFromDrag(
   domain: [Date, Date],
@@ -178,12 +181,7 @@ function ChartInner({
   const showLegend = series.length > 0;
   const svgHeight = showLegend ? height - 52 : height;
 
-  const innerWidth = width - MARGIN.left - MARGIN.right;
   const innerHeight = svgHeight - MARGIN.top - MARGIN.bottom;
-
-  const xScale = domain
-    ? scaleTime({ domain, range: [0, innerWidth] })
-    : scaleTime({ domain: [new Date(), new Date()], range: [0, innerWidth] });
 
   let yMin = 0;
   let yMax = 1;
@@ -196,6 +194,13 @@ function ChartInner({
     domain: [yMin - yPadding, yMax + yPadding],
     range: [innerHeight, 0],
   });
+  const formatYTick = (value: number) => formatAxisValue(value, unit);
+  const marginLeft = axisMarginLeft(yScale.ticks(Y_TICKS).map(formatYTick));
+  const innerWidth = width - marginLeft - MARGIN.right;
+
+  const xScale = domain
+    ? scaleTime({ domain, range: [0, innerWidth] })
+    : scaleTime({ domain: [new Date(), new Date()], range: [0, innerWidth] });
 
   const { showTooltip, hideTooltip, tooltipData, tooltipLeft, tooltipTop, tooltipOpen } =
     useTooltip<TooltipData>();
@@ -203,7 +208,7 @@ function ChartInner({
   function plotX(clientX: number): number | null {
     const svg = svgRef.current;
     if (!svg) return null;
-    return clientX - svg.getBoundingClientRect().left - MARGIN.left;
+    return clientX - svg.getBoundingClientRect().left - marginLeft;
   }
 
   function handlePointerDown(event: React.PointerEvent<SVGRectElement>) {
@@ -250,7 +255,7 @@ function ChartInner({
     const svg = svgRef.current;
     if (!svg) return;
     const rect = svg.getBoundingClientRect();
-    const x = event.clientX - rect.left - MARGIN.left;
+    const x = event.clientX - rect.left - marginLeft;
     const mouseTime = xScale.invert(x).getTime();
 
     // Find the globally closest point, then collect all series at that timestamp.
@@ -278,7 +283,7 @@ function ChartInner({
     if (rows.length > 0) {
       showTooltip({
         tooltipData: { time: new Date(nearestMs), rows },
-        tooltipLeft: xScale(new Date(nearestMs)) + MARGIN.left,
+        tooltipLeft: xScale(new Date(nearestMs)) + marginLeft,
         tooltipTop: event.clientY - rect.top,
       });
     }
@@ -297,9 +302,9 @@ function ChartInner({
   return (
     <div className="relative flex h-full flex-col">
       <svg ref={svgRef} width={width} height={svgHeight}>
-        <Group left={MARGIN.left} top={MARGIN.top}>
+        <Group left={marginLeft} top={MARGIN.top}>
           {/* Grid lines */}
-          {yScale.ticks(5).map((tick) => (
+          {yScale.ticks(Y_TICKS).map((tick) => (
             <line
               key={tick}
               x1={0}
@@ -314,8 +319,8 @@ function ChartInner({
 
           <AxisLeft
             scale={yScale}
-            numTicks={5}
-            tickFormat={(v) => formatMetricValue(v as number, unit)}
+            numTicks={Y_TICKS}
+            tickFormat={(v) => formatYTick(v as number)}
             tickLabelProps={{
               fontSize: 10,
               fontFamily: "var(--font-mono)",

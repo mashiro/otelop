@@ -9,6 +9,7 @@ import { useTooltipInPortal } from "@visx/tooltip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { timeWindowFromDrag } from "@/components/metrics/metric-chart";
 import type { ChartPoint } from "@/lib/apm-series";
+import { axisMarginLeft } from "@/lib/chart-axis";
 import type { EventTimeWindow } from "@/lib/event-time-window";
 
 export interface ChartLine {
@@ -18,7 +19,9 @@ export interface ChartLine {
   points: ChartPoint[];
 }
 
-const MARGIN = { top: 6, right: 8, bottom: 22, left: 56 };
+// The left margin is sized from the y tick labels (see axisMarginLeft).
+const MARGIN = { top: 6, right: 8, bottom: 22 };
+const Y_TICKS = 3;
 const TICK_LABEL = {
   fontSize: 10,
   fontFamily: "var(--font-mono)",
@@ -153,17 +156,18 @@ function Plot({
     scroll: true,
   });
 
-  const innerWidth = Math.max(0, width - MARGIN.left - MARGIN.right);
   const innerHeight = Math.max(0, height - MARGIN.top - MARGIN.bottom);
   const max = Math.max(0, ...lines.flatMap((line) => line.points.map((point) => point.v ?? 0)));
-  const xScale = scaleTime({ domain, range: [0, innerWidth] });
   const yScale = scaleLinear({ domain: [0, max || 1], range: [innerHeight, 0], nice: true });
+  const marginLeft = axisMarginLeft(yScale.ticks(Y_TICKS).map(formatValue));
+  const innerWidth = Math.max(0, width - marginLeft - MARGIN.right);
+  const xScale = scaleTime({ domain, range: [0, innerWidth] });
   const defined = (point: ChartPoint) => point.v !== null;
   const formatTick = timeFormatter(domain);
   const formatHoverTime = timeFormatter(domain, true);
 
   const plotX = (clientX: number) =>
-    clientX - (svgRef.current?.getBoundingClientRect().left ?? 0) - MARGIN.left;
+    clientX - (svgRef.current?.getBoundingClientRect().left ?? 0) - marginLeft;
   const clampX = (x: number) => Math.max(0, Math.min(innerWidth, x));
 
   const hovered =
@@ -182,8 +186,8 @@ function Plot({
   return (
     <div ref={containerRef} className="relative">
       <svg ref={svgRef} width={width} height={height}>
-        <Group left={MARGIN.left} top={MARGIN.top}>
-          {yScale.ticks(3).map((tick) => (
+        <Group left={marginLeft} top={MARGIN.top}>
+          {yScale.ticks(Y_TICKS).map((tick) => (
             <line
               key={tick}
               x1={0}
@@ -196,7 +200,7 @@ function Plot({
           ))}
           <AxisLeft
             scale={yScale}
-            numTicks={3}
+            numTicks={Y_TICKS}
             tickFormat={(value) => formatValue(value as number)}
             tickLabelProps={TICK_LABEL}
             hideAxisLine
@@ -343,7 +347,7 @@ function Plot({
       </svg>
       {hovered !== null && pointerY !== null && (
         <TooltipInPortal
-          left={xScale(hovered) + MARGIN.left}
+          left={xScale(hovered) + marginLeft}
           top={pointerY}
           unstyled
           applyPositionStyle

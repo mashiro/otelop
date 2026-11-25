@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { ChartHoverProvider, TimeSeriesChart, type ChartLine } from "./time-series-chart";
+import { axisMarginLeft } from "@/lib/chart-axis";
 
 vi.mock("@visx/responsive", () => ({
   ParentSize: ({
@@ -15,8 +16,10 @@ afterEach(cleanup);
 const t0 = Date.parse("2026-11-26T00:00:00Z");
 const minute = 60_000;
 const domain: [Date, Date] = [new Date(t0), new Date(t0 + 10 * minute)];
-// The plot spans 600px (664 minus the 56px left and 8px right margins), so
-// each minute is 60px.
+// The left gutter fits the widest tick label ("100ms"); the plot fills the
+// rest of the 664px width minus the 8px right margin.
+const MARGIN_LEFT = axisMarginLeft(["0ms", "50ms", "100ms"]);
+const MINUTE_PX = (664 - MARGIN_LEFT - 8) / 10;
 const lines: ChartLine[] = [
   {
     label: "p50",
@@ -34,7 +37,8 @@ const lines: ChartLine[] = [
 ];
 const format = (value: number) => `${Math.round(value * 1000)}ms`;
 
-function hover(label: string, x: number) {
+// x is in minutes from the start of the domain.
+function hover(label: string, minutes: number) {
   const overlay = screen.getByLabelText(`${label}. Drag horizontally to select a time range.`);
   vi.spyOn(
     (overlay as unknown as SVGRectElement).ownerSVGElement!,
@@ -43,14 +47,14 @@ function hover(label: string, x: number) {
     left: 0,
     top: 0,
   } as DOMRect);
-  fireEvent.mouseMove(overlay, { clientX: 56 + x, clientY: 40 });
+  fireEvent.mouseMove(overlay, { clientX: MARGIN_LEFT + minutes * MINUTE_PX, clientY: 40 });
   return overlay;
 }
 
 describe("TimeSeriesChart", () => {
   it("shows every series at the hovered bucket", () => {
     render(<TimeSeriesChart label="Latency" lines={lines} domain={domain} formatValue={format} />);
-    hover("Latency", 5 * 60 + 10);
+    hover("Latency", 5.15);
     const tooltip = document.querySelector(".visx-tooltip") as HTMLElement;
     expect(within(tooltip).getByText("20ms")).toBeTruthy();
     expect(within(tooltip).getByText("100ms")).toBeTruthy();
@@ -58,7 +62,7 @@ describe("TimeSeriesChart", () => {
 
   it("marks a bucket without data instead of inventing a value", () => {
     render(<TimeSeriesChart label="Latency" lines={lines} domain={domain} formatValue={format} />);
-    hover("Latency", 2 * 60);
+    hover("Latency", 2);
     const tooltip = document.querySelector(".visx-tooltip") as HTMLElement;
     expect(within(tooltip).getAllByText("—")).toHaveLength(2);
   });
@@ -70,7 +74,7 @@ describe("TimeSeriesChart", () => {
         <TimeSeriesChart label="Errors" lines={lines} domain={domain} formatValue={format} />
       </ChartHoverProvider>,
     );
-    hover("Requests", 5 * 60);
+    hover("Requests", 5);
     expect(container.querySelectorAll("[data-crosshair]")).toHaveLength(2);
     // Only the chart under the pointer opens a tooltip, rendered outside the
     // card so the card's clipping cannot hide it.
@@ -92,9 +96,10 @@ describe("TimeSeriesChart", () => {
     const overlay = hover("Latency", 0);
     overlay.setPointerCapture = vi.fn();
     overlay.hasPointerCapture = vi.fn(() => false);
-    fireEvent.pointerDown(overlay, { button: 0, clientX: 56 + 120, pointerId: 1 });
-    fireEvent.pointerMove(overlay, { clientX: 56 + 300, pointerId: 1 });
-    fireEvent.pointerUp(overlay, { clientX: 56 + 300, pointerId: 1 });
+    const at = (minutes: number) => MARGIN_LEFT + minutes * MINUTE_PX;
+    fireEvent.pointerDown(overlay, { button: 0, clientX: at(2), pointerId: 1 });
+    fireEvent.pointerMove(overlay, { clientX: at(5), pointerId: 1 });
+    fireEvent.pointerUp(overlay, { clientX: at(5), pointerId: 1 });
     expect(onSelectWindow).toHaveBeenCalledWith({
       mode: "fixed",
       from: new Date(t0 + 2 * minute).toISOString(),
