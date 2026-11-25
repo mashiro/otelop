@@ -7,6 +7,7 @@ import { ParentSize } from "@visx/responsive";
 import { curveMonotoneX } from "@visx/curve";
 import { useTooltipInPortal } from "@visx/tooltip";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Item, ItemContent } from "@/components/ui/item";
 import { timeWindowFromDrag } from "@/components/metrics/metric-chart";
 import type { ChartPoint } from "@/lib/apm-series";
 import { axisMarginLeft, axisTickCount, formatAxisTicks } from "@/lib/chart-axis";
@@ -82,39 +83,43 @@ export function TimeSeriesChart({
   label: string;
   onSelectWindow?: (window: EventTimeWindow) => void;
 }) {
-  if (loading) {
-    return <Skeleton aria-label={`${label} loading`} className="w-full" style={{ height }} />;
-  }
-  if (!lines.some((line) => line.points.some((point) => point.v !== null))) {
-    return (
-      <div
-        style={{ height }}
-        className="flex items-center justify-center text-xs text-muted-foreground"
-      >
-        No data in this window
-      </div>
-    );
-  }
   return (
-    <div style={{ height }} className="relative">
-      <ParentSize>
-        {({ width }) =>
-          width > 0 && (
-            <Plot
-              width={width}
-              height={height}
-              lines={lines}
-              domain={domain}
-              formatValue={formatValue}
-              axisUnit={axisUnit}
-              area={area}
-              label={label}
-              onSelectWindow={onSelectWindow}
-            />
-          )
-        }
-      </ParentSize>
-    </div>
+    // Charts sit on a muted surface so they read apart from the card around
+    // them, as in the metric detail view.
+    <Item variant="muted" size="xs">
+      <ItemContent className="min-w-0">
+        {loading ? (
+          <Skeleton aria-label={`${label} loading`} className="w-full" style={{ height }} />
+        ) : !lines.some((line) => line.points.some((point) => point.v !== null)) ? (
+          <div
+            style={{ height }}
+            className="flex items-center justify-center text-xs text-muted-foreground"
+          >
+            No data in this window
+          </div>
+        ) : (
+          <div style={{ height }} className="relative">
+            <ParentSize>
+              {({ width }) =>
+                width > 0 && (
+                  <Plot
+                    width={width}
+                    height={height}
+                    lines={lines}
+                    domain={domain}
+                    formatValue={formatValue}
+                    axisUnit={axisUnit}
+                    area={area}
+                    label={label}
+                    onSelectWindow={onSelectWindow}
+                  />
+                )
+              }
+            </ParentSize>
+          </div>
+        )}
+      </ItemContent>
+    </Item>
   );
 }
 
