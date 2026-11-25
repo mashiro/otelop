@@ -1,279 +1,325 @@
-# Service summary: which metrics it shows
+# Service summary: which metrics it includes
 
 The Summary tab builds a service's dashboard from OpenTelemetry
-semantic-convention (semconv) metrics. This note fixes the criteria for what it
-shows and records the decision for every metric the conventions define.
-`frontend/src/lib/apm-catalog.ts` implements the decisions.
+semantic-convention (semconv) metrics. This note decides **which metrics the
+Summary includes** and what quantity each one stands for. How included metrics
+are laid out (which share a panel, which are drawn as lines on another's
+chart, which source wins when two measure the same thing) is a separate design
+decision and is not made here; overlaps it will have to resolve are listed at
+the end.
 
-Source: semconv 1.45.0 on opentelemetry.io (HTTP, RPC, messaging, database,
-FaaS, process, runtime and .NET pages), read 2026-11-26.
+Source: semconv **v1.45.0**, raw markdown at that tag
+(`open-telemetry/semantic-conventions`), read 2026-11-26. Every metric on
+every in-scope page has a row below.
 
-## Purpose
+## Status of each rule
 
-For one service, answer "is it healthy, and if not, where?" with the golden
-signals: traffic, errors and latency of the work it serves and of the work it
-depends on, and saturation of what it runs on.
+- **Owner decision**: decided by the project owner.
+- **Proposal**: written by the implementer, not yet approved. Proposals
+  become decisions only when the owner accepts them.
 
-## Criteria
+| Rule | Status |
+|---|---|
+| The Summary is derived from semconv metrics | Owner decision |
+| GenAI metrics are not included | Owner decision |
+| Messaging message counts are not included | Owner decision |
+| Allocation volume (GC pressure) is included | Owner decision |
+| Purpose, C1–C4, measurement filters | Proposal |
 
-A metric is shown when all of these hold.
+## Purpose (proposal)
 
-**I1 Scope.** It is defined in a released semconv version, on a cross-language
-page for the service's own work (HTTP, RPC, messaging, database, FaaS) or on a
-language runtime or process page. Out of scope:
+For one service, using only the telemetry that service emits (what is visible
+from inside its process), show:
 
-- infrastructure: system, container, Kubernetes, OpenShift, hardware
-- OTel SDK self-metrics
-- GenAI: its conventions left semconv for
-  [open-telemetry/semantic-conventions-genai](https://github.com/open-telemetry/semantic-conventions-genai),
-  which has no release yet, only its `main` branch
-- framework-specific pages (ASP.NET Core, Kestrel, SignalR, and the .NET-only
-  DNS and HTTP additions): one framework's internals, while the same requests
-  are covered by the cross-language HTTP metrics those frameworks also emit
+- the count, errors and duration of the operations it **receives**
+- the count, errors and duration of the operations it **performs** against
+  other systems
+- the **saturation** of the resources it uses
 
-**I2 Role.** It fills one of these roles:
+## Criteria (proposal)
 
-- *Inbound*: the minimal set of metrics that yields traffic, errors and latency
-  for work the service receives. For most protocols that is one duration
-  histogram: its count is traffic, its error attributes are errors, its buckets
-  latency. Where a convention reports errors in separate counters (FaaS), those
-  counters belong to the set.
-- *Outbound*: the same, for calls the service makes, broken down by peer.
-- *Saturation*: usage, waiting, or refusals of a resource that can run out:
-  CPU, memory (physical, runtime heap, off-heap buffers), garbage collection
-  (the allocation volume that drives it and the time it takes),
-  concurrency (threads, goroutines, event-loop busy time, in-flight requests,
-  executor queues, lock contention), connection pools, file descriptors and
-  handles, and memory paging.
+A metric is included when it meets C1, C2 and C3, and is not excluded by C4.
+Owner decisions override these criteria.
 
-Throughput that bounds nothing (I/O bytes, completed tasks) and activity counts
-(GC cycles, JIT, class loading) fill no role.
+**C1 Scope.** The metric is on one of these pages of semconv v1.45.0:
 
-**I3 Aggregatable.** It stays meaningful summed or merged across series and
-instances: counters, up-down counters, histograms. Per-instance gauges of
-ratios, means or percentiles are out.
+- cross-language pages for the service's operations: HTTP, RPC, messaging,
+  database, FaaS, DNS
+- the process page and the language-runtime pages: Go, JVM, Node.js, V8, .NET
+  runtime, CPython
 
-**I4 Not redundant.** No included metric already shows the same quantity. A
-duration histogram's count is already the operation count.
+Metrics on those pages that measure the whole host rather than the process are
+out. Pages out of scope, with the reason:
 
-**I5 One panel per resource; limits are reference lines.**
+| Pages | Reason |
+|---|---|
+| system, container, Kubernetes, OpenShift, hardware, NFS | Describe the host or platform, not the process (see open question 2) |
+| CI/CD | Describe pipelines, not a running service |
+| OTel SDK self-metrics | Describe the telemetry pipeline, not the service |
+| ASP.NET Core, Kestrel, SignalR, .NET HTTP and .NET DNS additions | Single-framework pages (see open question 5) |
+| system-specific refinements (Cosmos DB, gRPC, Dubbo, …) | Refine metrics already covered by the cross-language pages (see open question 6) |
+| GenAI (`open-telemetry/semantic-conventions-genai`) | Owner decision: the conventions moved out of semconv; the separate repository's first release, v0.1.0, is from 2026-11-21 and every metric is Development |
 
-- When several metrics measure the same resource, the panel uses the first one
-  the service sends, in the order the catalog lists.
-- Configuration and capacity values (limits, targets, processor counts) are not
-  panels of their own. They are drawn as reference lines on the usage they
-  bound.
+**C2 Role.** The metric measures one of the following.
 
-Not gates: stability and requirement level within a released semconv version.
-A panel appears only when the service sends the metric, so opt-in metrics cost
-nothing when absent. Every Go, Node.js, V8, CPython, messaging and FaaS metric
-is still Development; the catalog follows the source above and is updated when
-names change.
+- *Operations, received or performed*: the count, the errors or the duration
+  of operations. For most operation kinds one duration histogram carries all
+  three (its count, its `error.type`, its buckets).
+- *Saturation* of a resource from this closed list:
+  - CPU
+  - memory: process physical memory, runtime-managed memory, JVM direct buffers
+  - garbage collection
+  - pools of concurrency: threads, thread pools and executors, goroutines, the
+    Node.js event loop, in-flight requests
+  - connection pools
+  - file descriptors and handles
 
-### What changed after the survey
+  For those resources, only these kinds of measure count:
+  - *usage*: how much is in use now
+  - *cap*: a configured or derived maximum that usage cannot exceed without the
+    runtime failing, throttling or collecting. A committed, reserved or
+    pre-allocated size is not a cap: it grows with usage.
+  - *waiting*: time spent waiting for the resource, or work queued for it
+  - *refusals*: timeouts or rejections because the resource was exhausted
+  - *forced waits*: counts of events that each stall work on the resource
+    (lock contention, major page faults, involuntary context switches)
+  - for garbage collection only: the time it takes, and the allocation volume
+    that drives it (owner decision)
 
-The criteria were written before reading the pages and amended for the cases
-below.
+  Counts of normal-operation events (GC cycles, JIT compilations, class
+  loading, completed tasks) and throughput (bytes transferred) measure none of
+  these.
 
-- FaaS duration has no error attributes, so I2 now counts a convention's error
-  counters as part of the inbound set.
-- Several pages measure the same resource (`process.cpu.time`,
-  `jvm.cpu.time`, `dotnet.process.cpu.time`). The Java agent emits only
-  `jvm.*`, so "use the process metric" would hide CPU for Java services. I5 now
-  picks the first available source per resource.
-- Limits and targets (`go.memory.gc.goal`, `jvm.memory.limit`,
-  `db.client.connection.limit`) bound a usage rather than measure one. I5 now
-  draws them on that usage's panel.
-- The first draft filed allocation volume with activity counts, without
-  checking that against what shows GC pressure. Allocation rate is what drives
-  GC, and Go sends it by default while GC pause time is opt-in, so I2 now
-  counts it under garbage collection.
+**C3 Aggregatable.** After the attribute filter in the "Measured as" column,
+the values stay meaningful when combined across series and instances: counters
+summed, up-down counters summed, histograms merged. Gauges of per-instance
+ratios, means or percentiles are out (see open question 4).
+
+**C4 Not derivable.** A metric that equals arithmetic on included metrics is
+out.
 
 ## Decisions
 
-✅ shown, ↳ drawn as a reference line, ❌ not shown.
+✅ included, ❌ not included. "Owner" marks an owner decision; everything else
+follows the proposed criteria.
 
 ### HTTP
 
-| Metric | Decision | Why |
-|---|---|---|
-| `http.server.request.duration` | ✅ Inbound | duration histogram with `error.type`, status code |
-| `http.server.active_requests` | ✅ Saturation | in-flight requests (opt-in) |
-| `http.server.request.body.size` | ❌ | I2: payload size bounds nothing |
-| `http.server.response.body.size` | ❌ | I2 |
-| `http.client.request.duration` | ✅ Outbound | by `server.address` |
-| `http.client.request.body.size` | ❌ | I2 |
-| `http.client.response.body.size` | ❌ | I2 |
-| `http.client.open_connections` | ✅ Saturation | connection pool, by state (opt-in) |
-| `http.client.connection.duration` | ❌ | I2: connection lifetime, not usage or waiting |
-| `http.client.active_requests` | ✅ Saturation | in-flight outbound requests (opt-in) |
+| Metric | Decision | Basis | Measured as |
+|---|---|---|---|
+| `http.server.request.duration` | ✅ | C2 operations received | |
+| `http.server.active_requests` | ✅ | C2 in-flight usage | |
+| `http.server.request.body.size` | ❌ | C2: payload size measures no listed resource | |
+| `http.server.response.body.size` | ❌ | C2 | |
+| `http.client.request.duration` | ✅ | C2 operations performed | |
+| `http.client.request.body.size` | ❌ | C2 | |
+| `http.client.response.body.size` | ❌ | C2 | |
+| `http.client.open_connections` | ✅ | C2 connection-pool usage | by `http.connection.state` |
+| `http.client.connection.duration` | ❌ | C2: connection lifetime is none of usage, cap, waiting, refusal | |
+| `http.client.active_requests` | ✅ | C2 in-flight usage | |
 
 ### RPC
 
-| Metric | Decision | Why |
-|---|---|---|
-| `rpc.server.call.duration` | ✅ Inbound | by `rpc.method`; `error.type` |
-| `rpc.client.call.duration` | ✅ Outbound | by `server.address`, `rpc.method` |
+| Metric | Decision | Basis | Measured as |
+|---|---|---|---|
+| `rpc.server.call.duration` | ✅ | C2 operations received | |
+| `rpc.client.call.duration` | ✅ | C2 operations performed | |
 
 ### Messaging
 
-| Metric | Decision | Why |
-|---|---|---|
-| `messaging.process.duration` | ✅ Inbound | processing of delivered messages |
-| `messaging.client.operation.duration` | ✅ Outbound | send/receive calls to the broker, by destination |
-| `messaging.client.sent.messages` | ❌ | I4: traffic comes from the operation duration count |
-| `messaging.client.consumed.messages` | ❌ | I4; batch receives undercount messages, accepted |
+| Metric | Decision | Basis | Measured as |
+|---|---|---|---|
+| `messaging.process.duration` | ✅ | C2 operations received | |
+| `messaging.client.operation.duration` | ✅ | C2 operations performed: calls to the broker | send and receive operations; settle/ack/create are other calls. A receive may carry a batch or no message, so this counts broker calls, not messages |
+| `messaging.client.sent.messages` | ❌ | Owner | |
+| `messaging.client.consumed.messages` | ❌ | Owner | |
 
 ### Database
 
-| Metric | Decision | Why |
-|---|---|---|
-| `db.client.operation.duration` | ✅ Outbound | by `db.system.name`, `db.namespace` |
-| `db.client.response.returned_rows` | ❌ | I2 |
-| `db.client.connection.count` | ✅ Saturation | pool usage, by state |
-| `db.client.connection.limit` | ↳ on connection count | I5 |
-| `db.client.connection.idle.max` | ❌ | I5: configuration that bounds idle, not usage |
-| `db.client.connection.idle.min` | ❌ | I5 |
-| `db.client.connection.pending_requests` | ✅ Saturation | waiting for a connection |
-| `db.client.connection.wait_time` | ✅ Saturation | waiting for a connection |
-| `db.client.connection.timeouts` | ✅ Saturation | refusals: pool exhausted |
-| `db.client.connection.create_time` | ❌ | I2: connection setup latency |
-| `db.client.connection.use_time` | ❌ | I2: hold time, not waiting |
+| Metric | Decision | Basis | Measured as |
+|---|---|---|---|
+| `db.client.operation.duration` | ✅ | C2 operations performed | |
+| `db.client.response.returned_rows` | ❌ | C2 | |
+| `db.client.connection.count` | ✅ | C2 connection-pool usage | by `db.client.connection.state` |
+| `db.client.connection.limit` | ✅ | C2 cap of the pool | |
+| `db.client.connection.idle.max` | ✅ | C2 cap of idle connections | caps `count` where state is `idle` |
+| `db.client.connection.idle.min` | ❌ | C2: a floor, not a cap | |
+| `db.client.connection.pending_requests` | ✅ | C2 waiting | |
+| `db.client.connection.wait_time` | ✅ | C2 waiting | |
+| `db.client.connection.timeouts` | ✅ | C2 refusals | |
+| `db.client.connection.create_time` | ❌ | C2: connection setup time is not waiting for the pool | |
+| `db.client.connection.use_time` | ❌ | C4: hold time is the usage `count` already shows | |
+
+### DNS
+
+| Metric | Decision | Basis | Measured as |
+|---|---|---|---|
+| `dns.lookup.duration` | ✅ | C2 operations performed | |
 
 ### FaaS
 
-| Metric | Decision | Why |
-|---|---|---|
-| `faas.invoke_duration` | ✅ Inbound | traffic and latency |
-| `faas.errors` | ✅ Inbound | errors are not on the duration metric |
-| `faas.timeouts` | ✅ Inbound | same |
-| `faas.invocations` | ❌ | I4: successful invocations follow from duration count minus errors |
-| `faas.init_duration` | ❌ | I2: cold-start latency |
-| `faas.coldstarts` | ❌ | I2 |
-| `faas.mem_usage` | ✅ Saturation | memory per invocation |
-| `faas.cpu_usage` | ✅ Saturation | CPU per invocation |
-| `faas.net_io` | ❌ | I2: I/O bounds nothing |
+| Metric | Decision | Basis | Measured as |
+|---|---|---|---|
+| `faas.invoke_duration` | ✅ | C2 operations received: duration | carries no error attributes |
+| `faas.invocations` | ✅ | C2 operations received: count | successful invocations only |
+| `faas.errors` | ✅ | C2 operations received: errors | |
+| `faas.timeouts` | ✅ | C2 operations received: errors | |
+| `faas.init_duration` | ❌ | C2: initialization, not an operation or a resource | |
+| `faas.coldstarts` | ❌ | C2: normal-operation event | |
+| `faas.mem_usage` | ✅ | C2 memory usage | maximum per invocation |
+| `faas.cpu_usage` | ✅ | C2 CPU usage | per invocation |
+| `faas.net_io` | ❌ | C2: throughput | |
 
 ### Process
 
-| Metric | Decision | Why |
-|---|---|---|
-| `process.cpu.time` | ✅ Saturation: CPU | first CPU source |
-| `process.cpu.utilization` | ❌ | I3 |
-| `process.memory.usage` | ✅ Saturation: memory | first physical-memory source |
-| `process.memory.virtual` | ❌ | I5: physical memory is what runs out; one panel per resource |
-| `process.memory.utilization` | ❌ | I3 |
-| `process.disk.io` | ❌ | I2 |
-| `process.disk.operations` | ❌ | I2 |
-| `process.network.io` | ❌ | I2 |
-| `process.thread.count` | ✅ Saturation: threads | last thread source |
-| `process.unix.file_descriptor.count` | ✅ Saturation: descriptors | first descriptor source |
-| `process.windows.handle.count` | ✅ Saturation: handles | |
-| `process.context_switches` | ❌ | I2 |
-| `process.paging.faults` | ✅ Saturation: paging | major faults are memory pressure |
-| `process.signals_pending` | ❌ | I2 |
-| `process.uptime` | ❌ | I2 |
+| Metric | Decision | Basis | Measured as |
+|---|---|---|---|
+| `process.cpu.time` | ✅ | C2 CPU usage | `cpu.mode` `user` and `system` |
+| `process.cpu.utilization` | ❌ | C3 | |
+| `process.memory.usage` | ✅ | C2 physical-memory usage | |
+| `process.memory.virtual` | ❌ | C2: committed virtual size is not usage of physical memory, nor a cap | |
+| `process.memory.utilization` | ❌ | C3 | |
+| `process.disk.io` | ❌ | C2: throughput | |
+| `process.disk.operations` | ❌ | C2: throughput | |
+| `process.network.io` | ❌ | C2: throughput | |
+| `process.thread.count` | ✅ | C2 thread usage | |
+| `process.unix.file_descriptor.count` | ✅ | C2 descriptor usage | |
+| `process.windows.handle.count` | ✅ | C2 handle usage | |
+| `process.context_switches` | ✅ | C2 forced waits | `process.context_switch.type` `involuntary` only |
+| `process.paging.faults` | ✅ | C2 forced waits | `system.paging.fault.type` `major` only; without that attribute the value mixes major and minor and is not used |
+| `process.signals_pending` | ❌ | C2 | |
+| `process.uptime` | ❌ | C2 | |
 
 ### Go
 
-| Metric | Decision | Why |
-|---|---|---|
-| `go.memory.used` | ✅ Saturation: heap | |
-| `go.memory.limit` | ↳ on memory used | I5 |
-| `go.memory.gc.goal` | ↳ on memory used | I5: the heap target the next GC aims for |
-| `go.memory.allocated` | ✅ Saturation: GC | allocation rate drives GC; recommended, while pause time is opt-in |
-| `go.memory.allocations` | ❌ | I2: GC is paced by allocated bytes, not by object count; the count's cost is allocator CPU, shown under CPU |
-| `go.memory.gc.cycles` | ❌ | I2: activity count |
-| `go.memory.gc.pause.duration` | ✅ Saturation: GC | stop-the-world time (opt-in) |
-| `go.cpu.time` | ❌ | I5: CPU comes from `process.cpu.time`; the spec says to compare it only with itself |
-| `go.goroutine.count` | ✅ Saturation: goroutines | |
-| `go.processor.limit` | ↳ on CPU | I5: GOMAXPROCS bounds cores |
-| `go.schedule.duration` | ✅ Saturation: scheduler | runnable goroutines waiting for a thread |
-| `go.config.gogc` | ❌ | I5: configuration, not in usage units |
+| Metric | Decision | Basis | Measured as |
+|---|---|---|---|
+| `go.memory.used` | ✅ | C2 runtime-memory usage | total Go runtime memory, not heap only |
+| `go.memory.limit` | ✅ | C2 cap of `go.memory.used` | present only when GOMEMLIMIT is set |
+| `go.memory.allocated` | ✅ | Owner: GC pressure | |
+| `go.memory.allocations` | ❌ | C2: GC is paced by allocated bytes, not object count | |
+| `go.memory.gc.goal` | ❌ | C2: it targets the heap, and no included metric measures the heap alone | |
+| `go.memory.gc.cycles` | ❌ | C2: normal-operation event | |
+| `go.memory.gc.pause.duration` | ✅ | C2 GC time | stop-the-world pauses |
+| `go.cpu.time` | ✅ | C2 CPU usage | `go.cpu.state` other than `idle`; the spec allows comparing it only with itself |
+| `go.goroutine.count` | ✅ | C2 goroutine usage | |
+| `go.processor.limit` | ✅ | C2 cap of CPU | threads running Go code at once |
+| `go.schedule.duration` | ✅ | C2 waiting | runnable goroutines waiting to run |
+| `go.config.gogc` | ❌ | C2: a percentage setting, not a cap in usage units | |
 
 ### JVM
 
-| Metric | Decision | Why |
-|---|---|---|
-| `jvm.memory.used` | ✅ Saturation: heap | |
-| `jvm.memory.committed` | ↳ on memory used | I5 |
-| `jvm.memory.limit` | ↳ on memory used | I5 |
-| `jvm.memory.used_after_last_gc` | ❌ | I5: one usage panel per resource |
-| `jvm.memory.init` | ❌ | I5: configuration |
-| `jvm.gc.duration` | ✅ Saturation: GC | |
-| `jvm.thread.count` | ✅ Saturation: threads | first thread source |
-| `jvm.class.loaded` | ❌ | I2 |
-| `jvm.class.unloaded` | ❌ | I2 |
-| `jvm.class.count` | ❌ | I2 |
-| `jvm.cpu.time` | ✅ Saturation: CPU | second CPU source (the Java agent emits no `process.*`) |
-| `jvm.cpu.count` | ↳ on CPU | I5 |
-| `jvm.cpu.recent_utilization` | ❌ | I3 |
-| `jvm.executor.thread.count` | ❌ | I5: threads come from `jvm.thread.count` |
-| `jvm.executor.thread.core` | ❌ | I5 |
-| `jvm.executor.thread.limit` | ❌ | I5 |
-| `jvm.executor.queue.size` | ✅ Saturation: executor queue | tasks waiting |
-| `jvm.executor.queue.capacity` | ↳ on executor queue | I5 |
-| `jvm.executor.task.completed` | ❌ | I2: throughput |
-| `jvm.executor.task.rejected` | ✅ Saturation: executor queue | refusals |
-| `jvm.system.cpu.utilization` | ❌ | I1 (whole host), I3 |
-| `jvm.system.cpu.load_1m` | ❌ | I1, I3 |
-| `jvm.buffer.memory.used` | ✅ Saturation: direct buffers | off-heap memory with its own limit |
-| `jvm.buffer.memory.limit` | ↳ on direct buffers | I5 |
-| `jvm.buffer.count` | ❌ | I2 |
-| `jvm.file_descriptor.count` | ✅ Saturation: descriptors | second descriptor source (opt-in) |
-| `jvm.file_descriptor.limit` | ↳ on descriptors | I5 |
+| Metric | Decision | Basis | Measured as |
+|---|---|---|---|
+| `jvm.memory.used` | ✅ | C2 runtime-memory usage | by `jvm.memory.type`; heap and non-heap are not summed |
+| `jvm.memory.limit` | ✅ | C2 cap of `jvm.memory.used` | per pool; pools without a maximum report none |
+| `jvm.memory.committed` | ❌ | C2: committed size | |
+| `jvm.memory.used_after_last_gc` | ✅ | C2 runtime-memory usage | live memory after collection |
+| `jvm.memory.init` | ❌ | C2: initial request, not a cap | |
+| `jvm.gc.duration` | ✅ | C2 GC time | duration of collection actions, which is not pause time for concurrent collectors |
+| `jvm.thread.count` | ✅ | C2 thread usage | platform threads |
+| `jvm.class.loaded` | ❌ | C2: normal-operation event | |
+| `jvm.class.unloaded` | ❌ | C2: normal-operation event | |
+| `jvm.class.count` | ❌ | C2 | |
+| `jvm.cpu.time` | ✅ | C2 CPU usage | |
+| `jvm.cpu.count` | ✅ | C2 cap of CPU | |
+| `jvm.cpu.recent_utilization` | ❌ | C3 | |
+| `jvm.executor.thread.count` | ✅ | C2 executor usage | |
+| `jvm.executor.thread.limit` | ✅ | C2 cap of executor threads | only when finite |
+| `jvm.executor.thread.core` | ❌ | C2: a floor-like setting, not a cap | |
+| `jvm.executor.queue.size` | ✅ | C2 waiting | |
+| `jvm.executor.queue.capacity` | ✅ | C2 cap of the queue | only when finite |
+| `jvm.executor.task.completed` | ❌ | C2: normal-operation event | |
+| `jvm.executor.task.rejected` | ✅ | C2 refusals | |
+| `jvm.system.cpu.utilization` | ❌ | C1: whole host | |
+| `jvm.system.cpu.load_1m` | ❌ | C1: whole host | |
+| `jvm.buffer.memory.used` | ✅ | C2 direct-buffer usage | |
+| `jvm.buffer.memory.limit` | ❌ | C4: it is the buffers' total capacity, about equal to used, not MaxDirectMemorySize | |
+| `jvm.buffer.count` | ❌ | C2 | |
+| `jvm.file_descriptor.count` | ✅ | C2 descriptor usage | |
+| `jvm.file_descriptor.limit` | ✅ | C2 cap of descriptors | |
 
 ### Node.js and V8
 
-| Metric | Decision | Why |
-|---|---|---|
-| `nodejs.eventloop.time` | ✅ Saturation: event loop | busy time by state; summed counters stay meaningful |
-| `nodejs.eventloop.utilization` | ❌ | I3 |
-| `nodejs.eventloop.delay.min`, `.max`, `.mean`, `.stddev`, `.p50`, `.p90`, `.p99` | ❌ | I3: per-instance statistics |
-| `v8js.memory.heap.used` | ✅ Saturation: heap | |
-| `v8js.memory.heap.space.size` | ↳ on heap | I5 |
-| `v8js.memory.heap.space.available_size` | ❌ | I4: size minus used |
-| `v8js.memory.heap.space.physical_size` | ↳ on heap | I5: committed size, like `jvm.memory.committed` |
-| `v8js.gc.duration` | ✅ Saturation: GC | |
-| `v8js.resource.active` | ❌ | I2 |
+| Metric | Decision | Basis | Measured as |
+|---|---|---|---|
+| `nodejs.eventloop.time` | ✅ | C2 event-loop usage | `nodejs.eventloop.state` `active` |
+| `nodejs.eventloop.utilization` | ❌ | C3 | |
+| `nodejs.eventloop.delay.min`, `.max`, `.mean`, `.stddev`, `.p50`, `.p90`, `.p99` | ❌ | C3 (open question 4) | |
+| `v8js.memory.heap.used` | ✅ | C2 runtime-memory usage | |
+| `v8js.memory.heap.space.size` | ❌ | C2: committed size | |
+| `v8js.memory.heap.space.physical_size` | ❌ | C2: committed physical size | |
+| `v8js.memory.heap.space.available_size` | ❌ | C2: remaining room inside committed space, not a cap | |
+| `v8js.gc.duration` | ✅ | C2 GC time | includes incremental and weak-callback work |
+| `v8js.resource.active` | ❌ | C2 | |
 
 ### .NET runtime
 
-| Metric | Decision | Why |
-|---|---|---|
-| `dotnet.process.cpu.time` | ✅ Saturation: CPU | third CPU source |
-| `dotnet.process.cpu.count` | ↳ on CPU | I5 |
-| `dotnet.process.memory.working_set` | ✅ Saturation: memory | second physical-memory source |
-| `dotnet.gc.last_collection.heap.size` | ✅ Saturation: heap | |
-| `dotnet.gc.last_collection.memory.committed_size` | ↳ on heap | I5 |
-| `dotnet.gc.last_collection.heap.fragmentation.size` | ❌ | I2 |
-| `dotnet.gc.pause.time` | ✅ Saturation: GC | |
-| `dotnet.gc.collections` | ❌ | I2: activity count |
-| `dotnet.gc.heap.total_allocated` | ✅ Saturation: GC | allocation rate drives GC |
-| `dotnet.jit.compiled_il.size`, `.compiled_methods`, `.compilation.time` | ❌ | I2 |
-| `dotnet.thread_pool.thread.count` | ✅ Saturation: threads | second thread source |
-| `dotnet.thread_pool.queue.length` | ✅ Saturation: thread pool queue | work waiting |
-| `dotnet.thread_pool.work_item.count` | ❌ | I2: throughput |
-| `dotnet.monitor.lock_contentions` | ✅ Saturation: locks | contention |
-| `dotnet.timer.count` | ❌ | I2 |
-| `dotnet.assembly.count` | ❌ | I2 |
-| `dotnet.exceptions` | ❌ | I2: not tied to a request; request errors come from Inbound |
+| Metric | Decision | Basis | Measured as |
+|---|---|---|---|
+| `dotnet.process.cpu.time` | ✅ | C2 CPU usage | `cpu.mode` `user` and `system` |
+| `dotnet.process.cpu.count` | ✅ | C2 cap of CPU | |
+| `dotnet.process.memory.working_set` | ✅ | C2 physical-memory usage | |
+| `dotnet.gc.last_collection.heap.size` | ✅ | C2 runtime-memory usage | as of the last collection, fragmentation included |
+| `dotnet.gc.last_collection.heap.fragmentation.size` | ❌ | C4: part of `heap.size` | |
+| `dotnet.gc.last_collection.memory.committed_size` | ❌ | C2: committed size | |
+| `dotnet.gc.pause.time` | ✅ | C2 GC time | |
+| `dotnet.gc.heap.total_allocated` | ✅ | Owner: GC pressure | |
+| `dotnet.gc.collections` | ❌ | C2: normal-operation event | |
+| `dotnet.jit.compiled_il.size`, `.compiled_methods`, `.compilation.time` | ❌ | C2: normal-operation events | |
+| `dotnet.thread_pool.thread.count` | ✅ | C2 thread-pool usage | |
+| `dotnet.thread_pool.queue.length` | ✅ | C2 waiting | |
+| `dotnet.thread_pool.work_item.count` | ❌ | C2: normal-operation event | |
+| `dotnet.monitor.lock_contentions` | ✅ | C2 forced waits | |
+| `dotnet.timer.count` | ❌ | C2 | |
+| `dotnet.assembly.count` | ❌ | C2 | |
+| `dotnet.exceptions` | ❌ | C2: exceptions are not operations; operation errors come from the operation metrics | |
 
 ### CPython
 
-| Metric | Decision | Why |
-|---|---|---|
-| `cpython.gc.collections` | ❌ | I2: activity count |
-| `cpython.gc.collected_objects` | ❌ | I2 |
-| `cpython.gc.uncollectable_objects` | ❌ | I2 |
+| Metric | Decision | Basis | Measured as |
+|---|---|---|---|
+| `cpython.gc.collections` | ❌ | C2: normal-operation event | |
+| `cpython.gc.collected_objects` | ❌ | C2 | |
+| `cpython.gc.uncollectable_objects` | ❌ | C2 | |
 
-Python services get CPU and memory from `process.*` only.
+## Overlaps for the layout design
 
-## Resource source order (I5)
+These included metrics measure the same or a comparable quantity. The layout
+design must decide how each set is shown; this note does not.
 
-| Resource | Sources, first available wins |
-|---|---|
-| CPU | `process.cpu.time`, `jvm.cpu.time`, `dotnet.process.cpu.time` |
-| Physical memory | `process.memory.usage`, `dotnet.process.memory.working_set` |
-| Threads | `jvm.thread.count`, `dotnet.thread_pool.thread.count`, `process.thread.count` |
-| File descriptors | `process.unix.file_descriptor.count`, `jvm.file_descriptor.count` |
+- CPU usage: `process.cpu.time`, `jvm.cpu.time`, `dotnet.process.cpu.time`,
+  `go.cpu.time` (Go's figure is an estimate that the spec allows comparing only
+  with itself)
+- physical memory: `process.memory.usage`, `dotnet.process.memory.working_set`
+- threads: `process.thread.count`, `jvm.thread.count` (pools are separate:
+  `jvm.executor.thread.count`, `dotnet.thread_pool.thread.count`)
+- file descriptors: `process.unix.file_descriptor.count`,
+  `jvm.file_descriptor.count`
+- GC time measures different things: pauses (Go, .NET) versus collection
+  actions (JVM, V8)
+- caps and the usage they cap: every "cap of …" row above
+
+## Open questions
+
+1. **GenAI.** The owner left it out because its specification is not settled.
+   The earlier note said the GenAI repository had no release; that was wrong:
+   v0.1.0 was published 2026-11-21. Is the decision unchanged?
+2. **Container limits.** The Purpose limits the Summary to what the process
+   itself reports, so cgroup limits (what actually runs out in a container) are
+   out. Should container metrics be in scope?
+3. **Deprecated names.** Many instrumentations still emit the previous
+   conventions by default (for example `rpc.server.duration`,
+   `db.client.connections.*`, `messaging.publish.duration`). Should the Summary
+   map deprecated names to the current ones, or show only current names?
+4. **Node.js event-loop delay.** The delay gauges cannot be summed, but their
+   maximum across instances is meaningful. Should the Summary allow a
+   maximum, or leave event-loop delay out?
+5. **.NET framework pages.** Excluding them drops saturation that no
+   cross-language page covers: Kestrel queued and rejected connections,
+   ASP.NET Core rate-limit queues and `http.client.request.time_in_queue`.
+   Keep them out?
+6. **System-specific pages.** They are excluded wholesale, but some add
+   metrics or rules: Cosmos DB adds request-charge metrics, and gRPC treats
+   every status other than `OK` as an error. Keep them out, or include those
+   additions?
