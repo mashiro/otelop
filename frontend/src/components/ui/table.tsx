@@ -195,6 +195,7 @@ const tableCellVariants = cva(
         trace: "text-trace",
         metric: "text-metric",
         log: "text-log",
+        destructive: "text-destructive",
       },
       align: {
         left: "",

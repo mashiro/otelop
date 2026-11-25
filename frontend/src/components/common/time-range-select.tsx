@@ -15,7 +15,7 @@ import type { SignalTone } from "@/lib/signals";
 interface TimeRangeSelectProps {
   range: ChartTimeRange | null;
   onRangeChange: (range: ChartTimeRange) => void;
-  tone: SignalTone;
+  tone?: SignalTone;
   size?: "sm" | "md";
 }
 

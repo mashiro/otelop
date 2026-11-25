@@ -3,7 +3,12 @@ import { Empty, EmptyHeader, EmptyTitle, EmptyContent } from "@/components/ui/em
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TraceAddFilter, TraceFilterBar } from "./trace-filter-bar";
-import { useSignalQuery, useTimeWindow, useTraceSelection } from "@/hooks/use-signal-route";
+import {
+  useScope,
+  useSignalQuery,
+  useTimeWindow,
+  useTraceSelection,
+} from "@/hooks/use-signal-route";
 import { atom, useAtomValue, useStore } from "jotai";
 import { useMemo } from "react";
 import { traceCountAtom, tracesAtom, renderWindowMaxAtom } from "@/stores/telemetry";
@@ -37,13 +42,14 @@ const hiddenPresenceAtom = atom(true);
 
 export function TraceList() {
   const { state, search, setText } = useSignalQuery("traces");
+  const { query: scope } = useScope();
   const {
     traceId: selectedTraceId,
     trace: selectedTrace,
     selectTrace: setSelectedTrace,
   } = useTraceSelection();
   const store = useStore();
-  const filteredRowsAtom = useMemo(() => createFilteredTracesAtom(search), [search]);
+  const filteredRowsAtom = useMemo(() => createFilteredTracesAtom(search, scope), [search, scope]);
   // Keep the browsing anchor and page session mounted, but stop subscribing
   // to list arrivals while detail is visible. Returning resumes current rows.
   const displayedRowsAtom = useMemo(
@@ -53,7 +59,7 @@ export function TraceList() {
   const traces = useAtomValue(displayedRowsAtom);
   const hasTraces = useAtomValue(selectedTraceId ? hiddenPresenceAtom : hasTracesAtom);
   const [window] = useTimeWindow();
-  const page = useTraceListPage(window, search);
+  const page = useTraceListPage(window, search, scope);
   const traceById = useTraceById(selectedTraceId, selectedTrace);
   const renderWindowMax = useAtomValue(renderWindowMaxAtom);
   const renderWindow = useRenderWindow({
@@ -97,7 +103,6 @@ export function TraceList() {
           onSearchSubmit={setText}
           searchPlaceholder="Search traces…"
           addFilter={<TraceAddFilter />}
-          tone="trace"
         />
       }
     >

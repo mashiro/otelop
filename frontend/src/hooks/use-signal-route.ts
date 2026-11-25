@@ -15,6 +15,9 @@ import { metricFields, parseMetricSearch } from "@/lib/metric-search";
 import { draftTerm } from "@/lib/log-filter";
 import type { EventTimeWindow } from "@/lib/event-time-window";
 import type { LogData, MetricData, TraceData } from "@/types/telemetry";
+import type { LogFilter } from "@/lib/log-query-state";
+import { readScope, scopeQuery, scopeSearch } from "@/lib/scope";
+import { SERVICE_TABS } from "@/lib/service-tabs";
 
 export function useTimeWindow() {
   const window = useSearch({
@@ -98,6 +101,49 @@ function addQueryFilter(state: LogQueryState, term: LogSearchTerm): LogQueryStat
   };
 }
 
+export function useScope() {
+  const scope = useSearch({ strict: false, select: readScope, structuralSharing: true });
+  const navigate = useNavigate();
+  const router = useRouter();
+  const setFilters = (update: SetStateAction<LogFilter[]>) =>
+    navigate({
+      to: ".",
+      search: (previous) => {
+        const current = readScope(previous);
+        const filters = typeof update === "function" ? update(current.filters) : update;
+        return { ...previous, ...scopeSearch({ ...current, filters }) };
+      },
+    });
+  const addFilter = (term: LogSearchTerm) =>
+    setFilters((filters) => {
+      const query = serializeLogTerm(term);
+      const existing = filters.find((filter) => serializeLogTerm(filter) === query);
+      return existing
+        ? filters.map((filter) => (filter === existing ? { ...filter, enabled: true } : filter))
+        : [...filters, newLogFilter(term)];
+    });
+  // Detail views and remembered tab destinations belong to the previous
+  // service, so every tab returns to its list; tab filters and the window stay.
+  const setService = (service: string) => {
+    const { destinations } = router.options.context.tabHistory;
+    for (const { key } of SERVICE_TABS) {
+      const destination = destinations[key];
+      if (destination) destinations[key] = { to: `/${key}`, search: destination.search };
+    }
+    const tab = router.state.matches.at(-1)?.staticData.tab ?? "summary";
+    return navigate({
+      to: `/${tab}`,
+      search: (previous) => ({
+        ...previous,
+        ...scopeSearch({ ...readScope(previous), service }),
+        spanTab: undefined,
+        link: undefined,
+      }),
+    });
+  };
+  return { scope, query: scopeQuery(scope), setService, setFilters, addFilter };
+}
+
 export function useTraceSelection() {
   const { traceId, spanId } = useParams({ strict: false });
   const selectedTraceAtom = useMemo(
@@ -175,7 +221,11 @@ export function useLogSelection() {
 export function useRelatedSignals() {
   const navigate = useNavigate();
   const router = useRouter();
-  const windowSearch = () => eventWindowSearch(eventWindowFromSearch(router.state.location.search));
+  // Related views stay inside the current service scope.
+  const windowSearch = () => ({
+    ...eventWindowSearch(eventWindowFromSearch(router.state.location.search)),
+    ...scopeSearch(readScope(router.state.location.search)),
+  });
   return {
     navigateToTrace: (traceId: string) =>
       navigate({

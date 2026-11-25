@@ -28,7 +28,7 @@ export function EventWindowControls({
   tone,
   allRetained = false,
 }: {
-  tone: "trace" | "log";
+  tone?: "trace" | "log";
   allRetained?: boolean;
 }) {
   const [window, setWindow] = useTimeWindow();
@@ -50,7 +50,7 @@ export function TimeWindowControls({
 }: {
   window: EventTimeWindow;
   onWindowChange: (window: EventTimeWindow) => void;
-  tone: "trace" | "metric" | "log";
+  tone?: "trace" | "metric" | "log";
   size?: "sm" | "md";
 }) {
   const range = eventWindowRange(window);

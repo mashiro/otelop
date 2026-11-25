@@ -1,0 +1,120 @@
+import { Card } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { useSummaryBreakdown } from "@/hooks/use-service-summary";
+import type { DistributionSection } from "@/lib/apm-catalog";
+import { breakdownRows } from "@/lib/apm-series";
+import { formatErrorRate, formatRate } from "@/lib/apm-stats";
+import { eventWindowWidthMs, type EventTimeWindow } from "@/lib/event-time-window";
+import { formatSeconds } from "./summary-format";
+
+// One row per breakdown key: endpoints for inbound requests, peers for
+// dependencies. Latency and errors come from separate breakdowns because
+// percentiles cannot be merged across status groups.
+export function BreakdownTable({
+  title,
+  description,
+  source,
+  service,
+  section,
+  window,
+  scope,
+  columns,
+  countLabel,
+  showAllPercentiles = false,
+}: {
+  title: string;
+  description?: string;
+  source?: string;
+  service: string;
+  section: DistributionSection;
+  window: EventTimeWindow;
+  scope: string;
+  // Headers for the key columns; a single header joins the key values.
+  columns: readonly string[];
+  countLabel: string;
+  showAllPercentiles?: boolean;
+}) {
+  const data = useSummaryBreakdown(service, section, window, scope);
+  const rows = data
+    ? breakdownRows(data.latency, data.errors, section.errors, eventWindowWidthMs(window) / 1000)
+    : [];
+  const percentiles = showAllPercentiles ? (["p50", "p95", "p99"] as const) : (["p95"] as const);
+  return (
+    <Card size="flush" className="min-w-0">
+      <div className="flex flex-col gap-0.5 border-b border-border px-4 py-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="font-medium">{title}</h3>
+          {source && <code className="font-mono text-xs text-muted-foreground">{source}</code>}
+        </div>
+        {description && <p className="text-xs text-muted-foreground">{description}</p>}
+      </div>
+      <div className="overflow-x-auto">
+        <Table spacing="comfortable">
+          <TableHeader>
+            <TableRow>
+              {columns.map((column) => (
+                <TableHead key={column}>{column}</TableHead>
+              ))}
+              <TableHead>{countLabel}</TableHead>
+              <TableHead align="right">Error</TableHead>
+              {percentiles.map((label) => (
+                <TableHead key={label} align="right">
+                  {label}
+                </TableHead>
+              ))}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row) => (
+              <TableRow key={JSON.stringify(row.key)}>
+                {(columns.length === 1 ? [row.key.filter(Boolean).join(" · ")] : row.key).map(
+                  (value, index) => (
+                    <TableCell
+                      key={index}
+                      variant="mono"
+                      emphasis={index === 0 && columns.length > 1 ? "muted" : "default"}
+                    >
+                      {value || "—"}
+                    </TableCell>
+                  ),
+                )}
+                <TableCell>
+                  <span className="flex min-w-40 items-center gap-2.5">
+                    <Progress
+                      value={row.share * 100}
+                      aria-label={`${title} share`}
+                      className="flex-1"
+                    />
+                    <span className="min-w-14 text-right font-mono text-xs">
+                      {formatRate(row.rate)}
+                    </span>
+                  </span>
+                </TableCell>
+                <TableCell
+                  variant="mono"
+                  align="right"
+                  tone={row.errorRate ? "destructive" : "none"}
+                >
+                  {formatErrorRate(row.errorRate)}
+                </TableCell>
+                {percentiles.map((label) => (
+                  <TableCell key={label} variant="mono" align="right">
+                    {row[label] != null ? formatSeconds(row[label]) : "—"}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </Card>
+  );
+}

@@ -27,6 +27,21 @@ describe("route search compatibility", () => {
   });
 });
 
+describe("service scope search", () => {
+  it("round-trips the service and repeated scope filters", () => {
+    const search =
+      "?service=checkout&scope=resource.env%3Aprod&scope=resource.region%3Aeu&disabled_scope=resource.version%3A1";
+    const parsed = validateSearch(parseSearch(search));
+    expect(parsed.service).toBe("checkout");
+    expect(parsed.scope).toEqual(["resource.env:prod", "resource.region:eu"]);
+    expect(parsed.disabled_scope).toEqual(["resource.version:1"]);
+    expect(validateSearch(parseSearch(stringifySearch({ ...parsed })))).toEqual(parsed);
+  });
+  it("drops an empty service", () => {
+    expect(validateSearch({ service: "" }).service).toBeUndefined();
+  });
+});
+
 describe("event window search", () => {
   it.each([
     { from: "invalid", to: "2026-09-14T01:00:00Z" },

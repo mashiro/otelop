@@ -32,6 +32,8 @@ import {
   serverMatchedTraceIdsAtom,
   loadedOlderTraceIdsAtom,
   loadedOlderLogIdsAtom,
+  replaceTracePageAtom,
+  replaceLogPageAtom,
 } from "./telemetry";
 import { makeMetric, makeDataPoint, makeTrace, makeLog, makeSpan } from "@/test/factories";
 import { parseEpochNs } from "@/lib/normalize";
@@ -799,5 +801,103 @@ describe("trace link counts", () => {
     store.set(tracesAtom, [makeTrace({ linkCount: 0 })]);
     store.set(addTraceAtom, makeTrace({ linkCount: 3, spans: [] }));
     expect(store.get(tracesAtom)[0].linkCount).toBe(3);
+  });
+});
+
+// A busy out-of-scope service must not push a quiet scoped one out of the
+// bounded buffer; the scope arrives with the page session that set it.
+describe("scope-aware buffer eviction", () => {
+  const window = { mode: "live", range: "all" } as const;
+
+  it("evicts out-of-scope live traces before scoped ones", () => {
+    const store = createStore();
+    store.set(bufferCapsAtom, { traceCap: 2, metricCap: 10, logCap: 10, maxDataPoints: 10 });
+    store.set(replaceTracePageAtom, {
+      items: [
+        makeTrace({
+          traceId: "api-old",
+          serviceName: "api",
+          spans: [],
+          startTime: "2024-01-01T00:00:00Z",
+        }),
+      ],
+      idsBeforeRequest: new Set<string>(),
+      window,
+      scope: 'service_name:"api"',
+    });
+    store.set(addTracesAtom, [
+      makeTrace({
+        traceId: "web-1",
+        serviceName: "web",
+        spans: [],
+        startTime: "2024-01-01T00:01:00Z",
+      }),
+      makeTrace({
+        traceId: "web-2",
+        serviceName: "web",
+        spans: [],
+        startTime: "2024-01-01T00:02:00Z",
+      }),
+    ]);
+    expect(store.get(tracesAtom).map((trace) => trace.traceId)).toEqual(["web-2", "api-old"]);
+  });
+
+  it("keeps a server-vouched trace even when its root is another service", () => {
+    const store = createStore();
+    store.set(bufferCapsAtom, { traceCap: 1, metricCap: 10, logCap: 10, maxDataPoints: 10 });
+    store.set(replaceTracePageAtom, {
+      items: [
+        makeTrace({
+          traceId: "via-api",
+          serviceName: "web",
+          spans: [],
+          startTime: "2024-01-01T00:00:00Z",
+        }),
+      ],
+      idsBeforeRequest: new Set<string>(),
+      window,
+      scope: 'service_name:"api"',
+    });
+    store.set(
+      addTraceAtom,
+      makeTrace({
+        traceId: "web-1",
+        serviceName: "web",
+        spans: [],
+        startTime: "2024-01-01T00:01:00Z",
+      }),
+    );
+    expect(store.get(tracesAtom).map((trace) => trace.traceId)).toEqual(["via-api"]);
+  });
+
+  it("evicts out-of-scope live logs before scoped ones", () => {
+    const store = createStore();
+    store.set(bufferCapsAtom, { traceCap: 10, metricCap: 10, logCap: 2, maxDataPoints: 10 });
+    store.set(replaceLogPageAtom, {
+      items: [makeLog({ id: "api-old", serviceName: "api" })],
+      idsBeforeRequest: new Set<string>(),
+      window,
+      scope: 'service_name:"api"',
+    });
+    store.set(addLogsAtom, [
+      makeLog({ id: "web-1", serviceName: "web" }),
+      makeLog({ id: "web-2", serviceName: "web" }),
+    ]);
+    expect(store.get(logsAtom).map((log) => log.id)).toEqual(["web-2", "api-old"]);
+  });
+
+  it("keeps plain newest-first eviction without a scope", () => {
+    const store = createStore();
+    store.set(bufferCapsAtom, { traceCap: 10, metricCap: 10, logCap: 2, maxDataPoints: 10 });
+    store.set(replaceLogPageAtom, {
+      items: [makeLog({ id: "api-old", serviceName: "api" })],
+      idsBeforeRequest: new Set<string>(),
+      window,
+    });
+    store.set(addLogsAtom, [
+      makeLog({ id: "web-1", serviceName: "web" }),
+      makeLog({ id: "web-2", serviceName: "web" }),
+    ]);
+    expect(store.get(logsAtom).map((log) => log.id)).toEqual(["web-2", "web-1"]);
   });
 });

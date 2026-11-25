@@ -555,10 +555,104 @@ describe("filteredMetricsAtom", () => {
 
 it("does not infer a series match from incomplete metric summaries", () => {
   const store = createStore();
-  const metric = makeMetric({ name: "service_name:api", serviceName: "api" });
+  const metric = makeMetric({ name: "type:Gauge", type: "Sum" });
   store.set(metricsAtom, [metric]);
-  expect(store.get(createFilteredMetricsAtom("service_name:api"))).toEqual([]);
-  store.set(metricSearchResultAtom, { search: "service_name:api", items: [metric] });
+  expect(store.get(createFilteredMetricsAtom("type:Gauge"))).toEqual([]);
+  store.set(metricSearchResultAtom, { search: "type:Gauge", items: [metric] });
+  expect(store.get(createFilteredMetricsAtom("type:Gauge"))).toEqual([metric]);
+  expect(store.get(createFilteredMetricsAtom("type:Histogram"))).toEqual([]);
+});
+
+// service_name and name form the metric group key, so a summary proves them.
+it("matches group-key terms against buffered metrics", () => {
+  const store = createStore();
+  const metric = makeMetric({ name: "queue.depth", serviceName: "api" });
+  store.set(metricsAtom, [metric]);
   expect(store.get(createFilteredMetricsAtom("service_name:api"))).toEqual([metric]);
   expect(store.get(createFilteredMetricsAtom("service_name:other"))).toEqual([]);
+});
+
+describe("service scope", () => {
+  const scope = 'service_name:"api"';
+
+  it("narrows browsing traces to the scope while keeping loaded older history", () => {
+    const store = createStore();
+    store.set(traceListWindowAtom, { mode: "live", range: "15m" });
+    store.set(setTracesAtom, [
+      makeTrace({
+        traceId: "api-now",
+        serviceName: "api",
+        spans: [],
+        startTime: "2024-01-01T01:00:00Z",
+      }),
+      makeTrace({
+        traceId: "web-now",
+        serviceName: "web",
+        spans: [],
+        startTime: "2024-01-01T01:00:00Z",
+      }),
+    ]);
+    store.set(serverMatchedTraceIdsAtom, new Set());
+    store.set(appendTracesAtom, [
+      makeTrace({ traceId: "api-old", serviceName: "api", startTime: "2024-01-01T00:00:00Z" }),
+    ]);
+    const rows = store.get(createFilteredTracesAtom("", scope));
+    expect(rows.map((trace) => trace.traceId)).toEqual(["api-now", "api-old"]);
+  });
+
+  it("keeps a server-vouched trace whose root belongs to another service", () => {
+    const store = createStore();
+    store.set(traceListWindowAtom, { mode: "live", range: "all" });
+    store.set(tracesAtom, [makeTrace({ traceId: "via-api", serviceName: "web", spans: [] })]);
+    expect(store.get(createFilteredTracesAtom("", scope))).toEqual([]);
+    store.set(serverMatchedTraceIdsAtom, new Set(["via-api"]));
+    expect(store.get(createFilteredTracesAtom("", scope))).toHaveLength(1);
+  });
+
+  it("combines the scope with the user's search", () => {
+    const store = createStore();
+    store.set(logListWindowAtom, { mode: "live", range: "all" });
+    store.set(logsAtom, [
+      makeLog({ id: "a", serviceName: "api", body: "timeout" }),
+      makeLog({ id: "b", serviceName: "api", body: "ok" }),
+      makeLog({ id: "c", serviceName: "web", body: "timeout" }),
+    ]);
+    expect(store.get(createFilteredLogsAtom("", scope)).map((log) => log.id)).toEqual(["a", "b"]);
+    expect(store.get(createFilteredLogsAtom("timeout", scope)).map((log) => log.id)).toEqual(["a"]);
+  });
+
+  it("applies resource scope filters to live logs", () => {
+    const store = createStore();
+    store.set(logListWindowAtom, { mode: "live", range: "all" });
+    store.set(logsAtom, [
+      makeLog({ id: "prod", serviceName: "api", resource: { env: "prod" } }),
+      makeLog({ id: "dev", serviceName: "api", resource: { env: "dev" } }),
+    ]);
+    const rows = store.get(createFilteredLogsAtom("", `${scope} resource.env:prod`));
+    expect(rows.map((log) => log.id)).toEqual(["prod"]);
+  });
+
+  it("keeps live metric groups of the scoped service without a server round-trip", () => {
+    const store = createStore();
+    store.set(metricsAtom, [
+      makeMetric({ name: "http.duration", serviceName: "api" }),
+      makeMetric({ name: "http.duration", serviceName: "web" }),
+    ]);
+    const rows = store.get(createFilteredMetricsAtom("", scope));
+    expect(rows.map((metric) => metric.serviceName)).toEqual(["api"]);
+    expect(store.get(createFilteredMetricsAtom("duration", scope))).toHaveLength(1);
+    expect(store.get(createFilteredMetricsAtom("queue", scope))).toEqual([]);
+  });
+
+  it("defers resource-scoped metrics to the server result", () => {
+    const store = createStore();
+    const search = `${scope} resource.env:prod`;
+    store.set(metricsAtom, [makeMetric({ name: "a", serviceName: "api" })]);
+    expect(store.get(createFilteredMetricsAtom("", search))).toEqual([]);
+    store.set(metricSearchResultAtom, {
+      search,
+      items: [makeMetric({ name: "a", serviceName: "api" })],
+    });
+    expect(store.get(createFilteredMetricsAtom("", search))).toHaveLength(1);
+  });
 });

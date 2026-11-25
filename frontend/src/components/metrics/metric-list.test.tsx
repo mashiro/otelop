@@ -414,7 +414,9 @@ describe("MetricList render window (bounded sliding)", () => {
 it("keeps fixed metric conditions while searching, disabling, and restoring the URL", async () => {
   const store = getDefaultStore();
   store.set(metricsAtom, [makeMetric()]);
-  routing = await createTestRouter("/metrics?filter=service_name%3A%22frontend%22");
+  routing = await createTestRouter(
+    "/metrics?service=frontend&filter=service_name%3A%22frontend%22",
+  );
   render(<MetricList />);
   expect(screen.getByRole("button", { name: "Edit filter service_name" })).toBeTruthy();
   const input = screen.getByPlaceholderText("Search metric names…");
@@ -435,7 +437,7 @@ it("keeps fixed metric conditions while searching, disabling, and restoring the 
 });
 
 it("keeps disabled filters accessible when there are no metrics", async () => {
-  routing = await createTestRouter("/metrics?disabled_filter=name%3Ahttp.*");
+  routing = await createTestRouter("/metrics?service=frontend&disabled_filter=name%3Ahttp.*");
   render(<MetricList />);
   expect(screen.getByRole("button", { name: "Enable filter name" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Add filter" })).toBeTruthy();

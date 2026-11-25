@@ -9,6 +9,7 @@ import {
   useMetricSelection,
   useLogSelection,
   useRelatedSignals,
+  useScope,
 } from "./use-signal-route";
 import { tracesAtom, metricsAtom, logsAtom } from "@/stores/telemetry";
 import { makeTrace, makeMetric, makeLog } from "@/test/factories";
@@ -22,7 +23,7 @@ async function setup(href = "/traces") {
 
 describe("URL-backed signal state", () => {
   it("restores selections from Router params as buffered data arrives", async () => {
-    const { store, router, wrapper } = await setup("/traces/outside-page");
+    const { store, router, wrapper } = await setup("/traces/outside-page?service=api");
     const { result } = renderHook(
       () => ({ ...useTraceSelection(), ...useMetricSelection(), ...useLogSelection() }),
       { wrapper },
@@ -157,12 +158,12 @@ describe("URL-backed signal state", () => {
 
   it("opens related logs in one history entry, retaining filters and the current window", async () => {
     const { router, wrapper } = await setup(
-      "/logs?filter=severity_text%3AERROR&disabled_filter=trace_id%3A%22abc%22",
+      "/logs?service=api&filter=severity_text%3AERROR&disabled_filter=trace_id%3A%22abc%22",
     );
     await router.navigate({
       to: "/traces/$traceId",
       params: { traceId: "abc" },
-      search: { range: "6h" },
+      search: { range: "6h", service: "api" },
     });
     const { result } = renderHook(
       () => ({ ...useRelatedSignals(), query: useSignalQuery("logs"), ...useLogSelection() }),
@@ -193,5 +194,67 @@ describe("URL-backed signal state", () => {
     expect(result.current.query.state).toEqual({ text: "", filters: [] });
     expect(router.state.location.pathname).toBe("/logs/focused-log");
     expect(router.state.location.search.from).toBe("2026-09-14T00:00:00Z");
+  });
+
+  it("keeps the service scope when opening related signals", async () => {
+    const { router, wrapper } = await setup("/traces/abc?service=api&scope=resource.env%3Aprod");
+    const { result } = renderHook(() => useRelatedSignals(), { wrapper });
+    await act(async () => {
+      await result.current.navigateToLogs("abc");
+    });
+    expect(router.state.location.search).toMatchObject({
+      service: "api",
+      scope: ["resource.env:prod"],
+    });
+  });
+});
+
+describe("useScope", () => {
+  it("serializes the service and enabled scope filters into one query", async () => {
+    const { wrapper } = await setup(
+      "/traces?service=api&scope=resource.env%3Aprod&disabled_scope=resource.region%3Aeu",
+    );
+    const { result } = renderHook(() => useScope(), { wrapper });
+    expect(result.current.scope.service).toBe("api");
+    expect(result.current.query).toBe('service_name:"api" resource.env:prod');
+  });
+
+  it("switching service leaves detail views and keeps the window and scope filters", async () => {
+    const { router, wrapper } = await setup(
+      "/logs?service=api&range=6h&scope=resource.env%3Aprod&q=timeout",
+    );
+    await router.navigate({ to: "/traces/$traceId", params: { traceId: "abc" }, search: true });
+    const { result } = renderHook(() => useScope(), { wrapper });
+    await act(async () => {
+      await result.current.setService("web");
+    });
+    expect(router.state.location.pathname).toBe("/traces");
+    expect(router.state.location.search).toMatchObject({
+      service: "web",
+      range: "6h",
+      scope: ["resource.env:prod"],
+    });
+    expect(router.options.context.tabHistory.destinations.logs).toMatchObject({ to: "/logs" });
+    expect(router.options.context.tabHistory.destinations.traces).toMatchObject({
+      to: "/traces",
+    });
+  });
+
+  it("adds, toggles, and removes scope filters", async () => {
+    const { router, wrapper } = await setup("/traces?service=api");
+    const { result } = renderHook(() => useScope(), { wrapper });
+    await act(async () => {
+      await result.current.addFilter(
+        draftTerm({ key: "resource.env", operator: "is", value: "prod" }),
+      );
+    });
+    expect(router.state.location.search.scope).toEqual([`resource.env:"prod"`]);
+    await act(async () => {
+      await result.current.setFilters((filters) =>
+        filters.map((filter) => ({ ...filter, enabled: false })),
+      );
+    });
+    expect(router.state.location.search.disabled_scope).toEqual([`resource.env:"prod"`]);
+    expect(result.current.query).toBe('service_name:"api"');
   });
 });

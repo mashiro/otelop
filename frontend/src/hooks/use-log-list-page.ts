@@ -1,3 +1,4 @@
+import { combineSearch } from "@/lib/scope";
 import { useCallback } from "react";
 import { useSetAtom, useStore } from "jotai";
 import { graphql } from "@/gql";
@@ -57,10 +58,12 @@ const LogsPageQuery = graphql(`
 // components/logs/log-list.tsx; base-ui's Tabs unmounts an inactive tab's
 // panel (see App.tsx), so switching tabs and back naturally resets pagination
 // the same way a range change does.
+// `scope` (the service scope) is sent with every request, but only the user's
+// own `search` switches the list out of browsing mode.
 export function useLogListPage(
   window: EventTimeWindow,
   search: string,
-  traceId: string | null = null,
+  { scope = "", traceId = null }: { scope?: string; traceId?: string | null } = {},
 ): SignalListPage {
   const replaceLogPage = useSetAtom(replaceLogPageAtom);
   const appendLogs = useSetAtom(appendLogsAtom);
@@ -85,24 +88,27 @@ export function useLogListPage(
     },
     [traceId],
   );
-  const hasLogsBefore = useCallback(async (before: string) => {
-    const data = await gqlClient.request(LogsPageQuery, {
-      from: undefined,
-      to: before,
-      after: null,
-      limit: 1,
-      search: "",
-      traceId: null,
-    });
-    return data.logs.items.length > 0;
-  }, []);
+  const hasLogsBefore = useCallback(
+    async (before: string) => {
+      const data = await gqlClient.request(LogsPageQuery, {
+        from: undefined,
+        to: before,
+        after: null,
+        limit: 1,
+        search: scope,
+        traceId: null,
+      });
+      return data.logs.items.length > 0;
+    },
+    [scope],
+  );
   const getCurrentIds = useCallback(
     () => new Set(store.get(logsAtom).map((log) => log.id)),
     [store],
   );
   const replacePage = useCallback(
-    (page: ReplacementPage<LogData>) => replaceLogPage(page),
-    [replaceLogPage],
+    (page: ReplacementPage<LogData>) => replaceLogPage({ ...page, scope }),
+    [replaceLogPage, scope],
   );
   const appendPage = useCallback(
     (items: LogData[]) => {
@@ -115,7 +121,7 @@ export function useLogListPage(
   return useSignalListPage({
     queryScope: ["logs", traceId],
     window,
-    search,
+    search: combineSearch(scope, search),
     fetchPage,
     getCurrentIds,
     replacePage,

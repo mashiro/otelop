@@ -1,0 +1,120 @@
+import { Link } from "@tanstack/react-router";
+import { ChartLine } from "lucide-react";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { useScope, useTimeWindow } from "@/hooks/use-signal-route";
+import { useReportedMetrics } from "@/hooks/use-service-summary";
+import { APM_CATALOG, runtimeLabel, summaryPlan } from "@/lib/apm-catalog";
+import { InboundSection } from "./inbound-section";
+import { DependencySection } from "./dependency-section";
+import { RuntimeSection } from "./runtime-section";
+import { SummarySection } from "./summary-section";
+
+export function ServiceSummary() {
+  const { scope, query } = useScope();
+  const [window] = useTimeWindow();
+  const reported = useReportedMetrics(query, window);
+  const service = scope.service;
+  if (!service || !reported) {
+    return <p className="p-4 text-sm text-muted-foreground">Loading summary…</p>;
+  }
+  const plan = summaryPlan(reported);
+  if (plan.isEmpty) return <NoStandardMetrics service={service} />;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto pb-6">
+      {plan.inbound && (
+        <InboundSection service={service} section={plan.inbound} window={window} scope={query} />
+      )}
+      {plan.dependencies.length > 0 && (
+        <SummarySection title="Dependencies" description="outbound calls this service made">
+          <div className="grid gap-3 lg:grid-cols-2">
+            {plan.dependencies.map((dependency) => (
+              <DependencySection
+                key={dependency.id}
+                service={service}
+                section={dependency}
+                window={window}
+                scope={query}
+              />
+            ))}
+          </div>
+        </SummarySection>
+      )}
+      {plan.runtime.length > 0 && (
+        <RuntimeSection
+          service={service}
+          panels={plan.runtime}
+          label={runtimeLabel(reported)}
+          window={window}
+          scope={query}
+        />
+      )}
+      {plan.missing.length > 0 && (
+        <p className="border-t border-border pt-3 text-xs text-muted-foreground">
+          Not reported by this service: {plan.missing.join(", ")}. Each section appears once the
+          service sends its OpenTelemetry semantic-convention metrics.
+        </p>
+      )}
+    </div>
+  );
+}
+
+const EXPECTED = [
+  { name: "Inbound", metrics: APM_CATALOG.inbound.metric },
+  {
+    name: "Dependencies",
+    metrics: APM_CATALOG.dependencies.map((dependency) => dependency.metric).join(", "),
+  },
+  { name: "Runtime", metrics: "process.cpu.time, go.*, jvm.*, nodejs.*" },
+];
+
+function NoStandardMetrics({ service }: { service: string }) {
+  return (
+    <Card size="flush" className="flex-1 overflow-y-auto">
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia variant="icon" aria-hidden="true">
+            <ChartLine />
+          </EmptyMedia>
+          <EmptyTitle>No standard metrics from this service</EmptyTitle>
+          <EmptyDescription>
+            The summary is built from OpenTelemetry semantic-convention metrics. Metrics and logs
+            that {service} sends in its own names are in the Metrics and Logs tabs.
+          </EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <div className="flex gap-2">
+            <Button render={<Link to="/metrics" search={true} />}>Open Metrics</Button>
+            <Button variant="outline" render={<Link to="/logs" search={true} />}>
+              Open Logs
+            </Button>
+          </div>
+          <div className="flex w-full max-w-xl flex-col gap-2 border-t border-border pt-4 text-left text-sm">
+            <p className="text-xs text-muted-foreground">
+              Each section appears when the service sends
+            </p>
+            <dl className="flex flex-col gap-2">
+              {EXPECTED.map((section) => (
+                <div key={section.name} className="flex gap-3">
+                  <dt className="w-28 shrink-0">{section.name}</dt>
+                  <dd className="min-w-0 font-mono text-xs break-words text-muted-foreground">
+                    {section.metrics}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </EmptyContent>
+      </Empty>
+    </Card>
+  );
+}

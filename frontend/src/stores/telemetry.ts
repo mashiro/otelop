@@ -1,7 +1,7 @@
 import { metricKeyToString } from "@/lib/metric-key";
 import { atom } from "jotai";
 import { replaceEqualDeep } from "@tanstack/react-query";
-import type { PrimitiveAtom } from "jotai";
+import type { Atom, PrimitiveAtom } from "jotai";
 import type {
   TraceData,
   TraceRootSpan,
@@ -11,6 +11,8 @@ import type {
   DataPoint,
 } from "@/types/telemetry";
 import { DEFAULT_EVENT_TIME_WINDOW, type EventTimeWindow } from "@/lib/event-time-window";
+import { createTraceSearchMatcher } from "@/lib/trace-search";
+import { createLogSearchMatcher } from "@/lib/log-search";
 
 // Client-side live-buffer bounds. These are NOT derived from the server: the
 // DuckDB backend (docs/design/duckdb-storage.md) has no per-signal caps —
@@ -109,6 +111,47 @@ function newestTraceStartFirst(traces: TraceData[]): TraceData[] {
 // a burst.
 export const liveTraceBatchAtom = atom<TraceData[]>([]);
 
+// The service scope of the traces/logs page session (see ReplacementPage). The
+// buffers are shared by every service, so a busy out-of-scope service would
+// otherwise push a quiet scoped one out of the cap while the list shows only
+// the scoped rows. Eviction drops out-of-scope rows first, oldest first.
+export const traceListScopeAtom = atom("");
+export const logListScopeAtom = atom("");
+
+type Getter = <V>(anAtom: Atom<V>) => V;
+
+function traceRetention(get: Getter): ((trace: TraceData) => boolean) | null {
+  const scope = get(traceListScopeAtom);
+  if (!scope) return null;
+  const matches = createTraceSearchMatcher(scope);
+  const vouched = get(serverMatchedTraceIdsAtom);
+  return (trace) => vouched.has(trace.traceId) || matches(trace);
+}
+
+function logRetention(get: Getter): ((log: LogData) => boolean) | null {
+  const scope = get(logListScopeAtom);
+  if (!scope) return null;
+  const matches = createLogSearchMatcher(scope);
+  const vouched = get(serverMatchedLogIdsAtom);
+  return (log) => vouched.has(log.id) || matches(log);
+}
+
+// rows are newest-first, so the tail holds the oldest candidates.
+function trimToCap<T>(rows: T[], cap: number, retain: ((row: T) => boolean) | null): T[] {
+  if (rows.length <= cap) return rows;
+  if (!retain) return rows.slice(0, cap);
+  let excess = rows.length - cap;
+  const dropped = new Set<number>();
+  for (let i = rows.length - 1; i >= 0 && excess > 0; i--) {
+    if (!retain(rows[i])) {
+      dropped.add(i);
+      excess--;
+    }
+  }
+  const kept = rows.filter((_, index) => !dropped.has(index));
+  return kept.length > cap ? kept.slice(0, cap) : kept;
+}
+
 export const addTracesAtom = atom(null, (get, set, newTraces: TraceData[]) => {
   if (newTraces.length === 0) return;
   set(liveTraceBatchAtom, newTraces);
@@ -137,7 +180,7 @@ export const addTracesAtom = atom(null, (get, set, newTraces: TraceData[]) => {
   if (!changed) return;
   if (addedCount > 0) set(newTraceCountAtom, (n) => n + addedCount);
   const next = newestTraceStartFirst(working);
-  set(tracesAtom, next.length > maxTraces ? next.slice(0, maxTraces) : next);
+  set(tracesAtom, trimToCap(next, maxTraces, traceRetention(get)));
 });
 
 // Write-only: add a single item from WebSocket. A thin wrapper over the
@@ -352,10 +395,8 @@ export const addLogsAtom = atom(null, (get, set, newLogs: LogData[]) => {
   // Every log is a genuinely new row — there's no merge-into-existing
   // concept for logs (unlike traces/metrics), so this always increments.
   set(newLogCountAtom, (n) => n + newLogs.length);
-  set(logsAtom, (prev) => {
-    const next = [...newLogs.toReversed(), ...prev];
-    return next.length > maxLogs ? next.slice(0, maxLogs) : next;
-  });
+  const retain = logRetention(get);
+  set(logsAtom, (prev) => trimToCap([...newLogs.toReversed(), ...prev], maxLogs, retain));
 });
 
 export const addLogAtom = atom(null, (_get, set, newLog: LogData) => {
@@ -454,6 +495,7 @@ interface ReplacementPage<T> {
   items: T[];
   idsBeforeRequest: ReadonlySet<string>;
   window: EventTimeWindow;
+  scope?: string;
 }
 
 function createPaginatedListAtoms<T>(
@@ -462,6 +504,8 @@ function createPaginatedListAtoms<T>(
   listWindowAtom: PrimitiveAtom<EventTimeWindow>,
   getId: (item: T) => string,
   getCap: (caps: BufferCaps) => number,
+  scopeAtom: PrimitiveAtom<string>,
+  getRetention: (get: Getter) => ((item: T) => boolean) | null,
   orderItems: (items: T[]) => T[] = (items) => items,
 ) {
   const set = atom(null, (_get, set, items: T[]) => {
@@ -474,14 +518,14 @@ function createPaginatedListAtoms<T>(
   // because it may carry richer data than the paginated summary.
   const replacePage = atom(
     null,
-    (get, set, { items, idsBeforeRequest, window }: ReplacementPage<T>) => {
+    (get, set, { items, idsBeforeRequest, window, scope = "" }: ReplacementPage<T>) => {
       const liveItems = get(listAtom).filter((item) => !idsBeforeRequest.has(getId(item)));
       const liveIds = new Set(liveItems.map(getId));
       const merged = [...liveItems, ...items.filter((item) => !liveIds.has(getId(item)))];
       const cap = getCap(get(bufferCapsAtom));
-      const ordered = orderItems(merged);
-      set(listAtom, ordered.length > cap ? ordered.slice(0, cap) : ordered);
       set(matchedIdsAtom, new Set(items.map(getId)));
+      set(scopeAtom, scope);
+      set(listAtom, trimToCap(orderItems(merged), cap, getRetention(get)));
       set(listWindowAtom, window);
     },
   );
@@ -508,7 +552,7 @@ function createPaginatedListAtoms<T>(
     // tail) — an accepted trade-off (see issue #160): the cap bounds this
     // tab's memory, it doesn't guarantee every manually paged-in row stays
     // resident.
-    set(listAtom, merged.length > cap ? merged.slice(0, cap) : merged);
+    set(listAtom, trimToCap(merged, cap, getRetention(get)));
   });
 
   return { set, replacePage, append };
@@ -520,6 +564,8 @@ const traceList = createPaginatedListAtoms(
   traceListWindowAtom,
   (t: TraceData) => t.traceId,
   (caps) => caps.traceCap,
+  traceListScopeAtom,
+  traceRetention,
   newestTraceStartFirst,
 );
 export const setTracesAtom = atom(null, (_get, set, traces: TraceData[]) => {
@@ -557,6 +603,8 @@ const logList = createPaginatedListAtoms(
   logListWindowAtom,
   (l: LogData) => l.id,
   (caps) => caps.logCap,
+  logListScopeAtom,
+  logRetention,
 );
 export const setLogsAtom = atom(null, (_get, set, logs: LogData[]) => {
   set(loadedOlderLogIdsAtom, new Set());

@@ -65,6 +65,8 @@ const tabsTriggerVariants = cva(
         metric:
           "data-active:bg-metric/15 data-active:text-metric dark:data-active:bg-metric/15 dark:data-active:text-metric",
         log: "data-active:bg-log/15 data-active:text-log dark:data-active:bg-log/15 dark:data-active:text-log",
+        neutral:
+          "data-active:bg-muted data-active:text-foreground dark:data-active:bg-muted dark:data-active:text-foreground",
       },
     },
     compoundVariants: [
