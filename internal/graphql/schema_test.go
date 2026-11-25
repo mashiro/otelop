@@ -1130,3 +1130,33 @@ func buildGaugeMetric(service, name string, ts time.Time) pmetric.Metrics {
 	point.SetDoubleValue(1)
 	return md
 }
+
+func TestMetrics_SumTemporalityAndMonotonicity(t *testing.T) {
+	s := newTestStorage(t)
+	md := pmetric.NewMetrics()
+	rm := md.ResourceMetrics().AppendEmpty()
+	rm.Resource().Attributes().PutStr("service.name", "svc-a")
+	metrics := rm.ScopeMetrics().AppendEmpty().Metrics()
+	sum := metrics.AppendEmpty()
+	sum.SetName("goroutines")
+	sum.SetEmptySum().SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+	sum.Sum().DataPoints().AppendEmpty().SetIntValue(5)
+	gauge := metrics.AppendEmpty()
+	gauge.SetName("temperature")
+	gauge.SetEmptyGauge().DataPoints().AppendEmpty().SetDoubleValue(1)
+	s.AddMetrics(context.Background(), md)
+	s.Sync()
+
+	data := exec(t, s, `{ metrics(limit: 0) { items { name temporality isMonotonic } } }`, nil)
+	got := map[string][2]any{}
+	for _, item := range data["metrics"].(map[string]any)["items"].([]any) {
+		m := item.(map[string]any)
+		got[m["name"].(string)] = [2]any{m["temporality"], m["isMonotonic"]}
+	}
+	if got["goroutines"] != [2]any{"cumulative", false} {
+		t.Errorf("goroutines = %v, want cumulative/false", got["goroutines"])
+	}
+	if got["temperature"] != [2]any{nil, nil} {
+		t.Errorf("temperature = %v, want null/null for a Gauge", got["temperature"])
+	}
+}

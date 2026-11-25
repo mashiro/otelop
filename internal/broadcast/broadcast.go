@@ -282,11 +282,16 @@ func broadcastMetricPlan(plan metricBroadcastPlan, derivedByMetric map[metricKey
 		if len(dataPoints) == 0 {
 			continue
 		}
-		onAdd(ctx, SignalMetrics, &MetricData{
+		metric := &MetricData{
 			Name: series.MetricName, Description: series.Description, Unit: series.Unit, Type: series.MetricType,
 			ServiceName: series.ServiceName, Resource: plan.resourceByHash[series.ResourceHash].Attributes,
 			DataPoints: dataPoints, ReceivedAt: now,
-		})
+		}
+		if series.MetricType == "Sum" {
+			monotonic := series.IsMonotonic
+			metric.Temporality, metric.IsMonotonic = series.Temporality, &monotonic
+		}
+		onAdd(ctx, SignalMetrics, metric)
 	}
 }
 

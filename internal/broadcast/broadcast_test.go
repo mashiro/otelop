@@ -339,7 +339,10 @@ func TestBroadcast_Metrics_WireShapeAndBaselineOmission(t *testing.T) {
 	}
 	metric := rec.metrics[0]
 	keys := keySet(t, metric)
-	requireExactKeys(t, keys, "name", "description", "unit", "type", "serviceName", "resource", "dataPoints", "receivedAt")
+	requireExactKeys(t, keys, "name", "description", "unit", "type", "temporality", "isMonotonic", "serviceName", "resource", "dataPoints", "receivedAt")
+	if metric.Temporality != "cumulative" || metric.IsMonotonic == nil || !*metric.IsMonotonic {
+		t.Errorf("temporality/isMonotonic = %q/%v, want cumulative/true", metric.Temporality, metric.IsMonotonic)
+	}
 	if metric.Name != "requests.total" {
 		t.Errorf("name = %v", metric.Name)
 	}

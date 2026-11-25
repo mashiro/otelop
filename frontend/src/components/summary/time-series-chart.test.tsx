@@ -49,21 +49,17 @@ function hover(label: string, x: number) {
 
 describe("TimeSeriesChart", () => {
   it("shows every series at the hovered bucket", () => {
-    const { container } = render(
-      <TimeSeriesChart label="Latency" lines={lines} domain={domain} formatValue={format} />,
-    );
+    render(<TimeSeriesChart label="Latency" lines={lines} domain={domain} formatValue={format} />);
     hover("Latency", 5 * 60 + 10);
-    const tooltip = container.querySelector(".visx-tooltip") as HTMLElement;
+    const tooltip = document.querySelector(".visx-tooltip") as HTMLElement;
     expect(within(tooltip).getByText("20ms")).toBeTruthy();
     expect(within(tooltip).getByText("100ms")).toBeTruthy();
   });
 
   it("marks a bucket without data instead of inventing a value", () => {
-    const { container } = render(
-      <TimeSeriesChart label="Latency" lines={lines} domain={domain} formatValue={format} />,
-    );
+    render(<TimeSeriesChart label="Latency" lines={lines} domain={domain} formatValue={format} />);
     hover("Latency", 2 * 60);
-    const tooltip = container.querySelector(".visx-tooltip") as HTMLElement;
+    const tooltip = document.querySelector(".visx-tooltip") as HTMLElement;
     expect(within(tooltip).getAllByText("—")).toHaveLength(2);
   });
 
@@ -76,8 +72,10 @@ describe("TimeSeriesChart", () => {
     );
     hover("Requests", 5 * 60);
     expect(container.querySelectorAll("[data-crosshair]")).toHaveLength(2);
-    // Only the chart under the pointer opens a tooltip.
-    expect(container.querySelectorAll(".visx-tooltip")).toHaveLength(1);
+    // Only the chart under the pointer opens a tooltip, rendered outside the
+    // card so the card's clipping cannot hide it.
+    expect(document.querySelectorAll(".visx-tooltip")).toHaveLength(1);
+    expect(container.querySelector(".visx-tooltip")).toBeNull();
   });
 
   it("selects the dragged time range", () => {

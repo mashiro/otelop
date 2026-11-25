@@ -125,6 +125,10 @@ export interface MetricDataWire {
   description: string;
   unit: string;
   type: string;
+  // Sum only (null or absent otherwise): a cumulative non-monotonic Sum is a
+  // level and averages within a chart bucket, like a Gauge.
+  temporality?: string | null;
+  isMonotonic?: boolean | null;
   serviceName: string;
   resource: Record<string, unknown>;
   // Empty until a detail view fetches history (hooks/use-metric-range-points.ts)

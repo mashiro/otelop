@@ -156,7 +156,7 @@ function ChartInner({
     ? aggregatedSeries
       ? buildAggregatedFacetSeries(aggregatedSeries, facet, window)
       : []
-    : buildRawGroupedSeries(metric.dataPoints, metric.type, window);
+    : buildRawGroupedSeries(metric.dataPoints, metric, window);
 
   // Kept unfiltered: the "No data points" branch reflects the raw metric,
   // not the current time-range window.

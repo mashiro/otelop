@@ -87,7 +87,6 @@ function RuntimeCard({
           </span>
           <TimeSeriesChart
             label={`${panel.title} over the window`}
-            area
             height={72}
             loading={series === null}
             onSelectWindow={(next) => void setWindow(next)}

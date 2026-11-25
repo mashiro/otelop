@@ -5,7 +5,7 @@ import { AreaClosed, LinePath } from "@visx/shape";
 import { AxisBottom, AxisLeft } from "@visx/axis";
 import { ParentSize } from "@visx/responsive";
 import { curveMonotoneX } from "@visx/curve";
-import { TooltipWithBounds } from "@visx/tooltip";
+import { useTooltipInPortal } from "@visx/tooltip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { timeWindowFromDrag } from "@/components/metrics/metric-chart";
 import type { ChartPoint } from "@/lib/apm-series";
@@ -147,6 +147,11 @@ function Plot({
   const [pointerY, setPointerY] = useState<number | null>(null);
   const [drag, setDrag] = useState<{ startX: number; endX: number } | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  // Cards clip their content, so the tooltip renders in a portal on <body>.
+  const { containerRef, TooltipInPortal } = useTooltipInPortal({
+    detectBounds: true,
+    scroll: true,
+  });
 
   const innerWidth = Math.max(0, width - MARGIN.left - MARGIN.right);
   const innerHeight = Math.max(0, height - MARGIN.top - MARGIN.bottom);
@@ -175,7 +180,7 @@ function Plot({
         }));
 
   return (
-    <>
+    <div ref={containerRef} className="relative">
       <svg ref={svgRef} width={width} height={height}>
         <Group left={MARGIN.left} top={MARGIN.top}>
           {yScale.ticks(3).map((tick) => (
@@ -337,7 +342,7 @@ function Plot({
         </Group>
       </svg>
       {hovered !== null && pointerY !== null && (
-        <TooltipWithBounds
+        <TooltipInPortal
           left={xScale(hovered) + MARGIN.left}
           top={pointerY}
           unstyled
@@ -363,8 +368,8 @@ function Plot({
               </div>
             ))}
           </div>
-        </TooltipWithBounds>
+        </TooltipInPortal>
       )}
-    </>
+    </div>
   );
 }

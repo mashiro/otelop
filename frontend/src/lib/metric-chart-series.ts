@@ -49,9 +49,24 @@ function bucketStart(epochNs: bigint, widthNs: bigint): bigint {
  * storage.MetricAggregate: Sum deltas add, Gauge samples average, and
  * distributions use their count-weighted mean.
  */
+export interface MetricKind {
+  type: string;
+  temporality?: string | null;
+  isMonotonic?: boolean | null;
+}
+
+// Gauges and cumulative non-monotonic Sums (UpDownCounters) report a level:
+// several samples in a bucket average rather than add up.
+export function isLevelMetric(kind: MetricKind): boolean {
+  return (
+    kind.type === "Gauge" ||
+    (kind.type === "Sum" && kind.temporality === "cumulative" && kind.isMonotonic === false)
+  );
+}
+
 export function bucketRawMetricPoints(
   points: DataPoint[],
-  metricType: string,
+  kind: MetricKind,
   window: EventTimeWindow,
   seconds = bucketSecondsForRawMetricPoints(points, window),
 ): MetricChartPoint[] {
@@ -91,7 +106,7 @@ export function bucketRawMetricPoints(
     .map(([epochNs, seriesBuckets]) => {
       const contributors = [...seriesBuckets.values()];
       let value: number;
-      if (metricType === "Gauge") {
+      if (isLevelMetric(kind)) {
         // Match storage.MetricAggregate: average each independent OTel
         // series first, then sum those series within the displayed group.
         value = contributors.reduce((sum, bucket) => sum + bucket.valueSum / bucket.sampleCount, 0);
@@ -154,7 +169,7 @@ export function buildAggregatedFacetSeries(
 // bucket each group client-side.
 export function buildRawGroupedSeries(
   dataPoints: DataPoint[],
-  metricType: string,
+  kind: MetricKind,
   window: EventTimeWindow,
 ): MetricSeries[] {
   const groups = new Map<string, DataPoint[]>();
@@ -174,7 +189,7 @@ export function buildRawGroupedSeries(
       key,
       label: key || "(no attributes)",
       color: SERIES_COLORS[colorIndexes[index]!],
-      points: bucketRawMetricPoints(points, metricType, window, bucketSeconds),
+      points: bucketRawMetricPoints(points, kind, window, bucketSeconds),
     });
     index++;
   }

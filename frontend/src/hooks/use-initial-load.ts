@@ -53,6 +53,8 @@ const InitialLoadQuery = graphql(`
         description
         unit
         type
+        temporality
+        isMonotonic
         serviceName
         resource
         receivedAt

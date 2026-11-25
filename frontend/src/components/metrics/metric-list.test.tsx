@@ -73,9 +73,10 @@ beforeEach(async () => {
 });
 afterEach(cleanup);
 
+// A server summary carries every queried field, including the Sum-only ones.
 function queryMetric(overrides = {}) {
   const { dataPoints: _dataPoints, ...metric } = makeMetric(overrides);
-  return metric;
+  return { temporality: null, isMonotonic: null, ...metric };
 }
 
 // The metrics list's initial load stopped selecting dataPoints (issue #162);

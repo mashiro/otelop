@@ -24,6 +24,11 @@ type MetricSummary struct {
 	ServiceName string
 	MetricName  string
 	Type        string
+	// Temporality ("cumulative", "delta", or "" for Gauge) and IsMonotonic
+	// follow the most recently seen series, like Type. Clients bucketing raw
+	// points need them to average levels the way MetricAggregate does.
+	Temporality string
+	IsMonotonic bool
 	Unit        string
 	Description string
 	LastSeen    time.Time
@@ -136,6 +141,8 @@ SELECT
 	service_name,
 	metric_name,
 	arg_max(metric_type, last_seen)   AS metric_type,
+	arg_max(COALESCE(temporality, ''), last_seen) AS temporality,
+	arg_max(COALESCE(is_monotonic, FALSE), last_seen) AS is_monotonic,
 	arg_max(unit, last_seen)          AS unit,
 	arg_max(description, last_seen)   AS description,
 	max(last_seen)                    AS last_seen,
@@ -188,7 +195,7 @@ func (s *Storage) MetricsPageSearch(ctx context.Context, from, to time.Time, aft
 			seriesKeys  any
 			resourceRaw *string
 		)
-		if err := rows.Scan(&m.ServiceName, &m.MetricName, &m.Type, &m.Unit, &m.Description, &m.LastSeen, &seriesKeys, &resourceRaw); err != nil {
+		if err := rows.Scan(&m.ServiceName, &m.MetricName, &m.Type, &m.Temporality, &m.IsMonotonic, &m.Unit, &m.Description, &m.LastSeen, &seriesKeys, &resourceRaw); err != nil {
 			return nil, false, fmt.Errorf("storage: scan metric summary: %w", err)
 		}
 		m.SeriesKeys = decodeSeriesKeys(seriesKeys)

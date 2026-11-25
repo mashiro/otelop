@@ -377,6 +377,10 @@ type Metric {
   description: String!
   unit: String!
   type: String!
+  "Aggregation temporality of a Sum (cumulative or delta); null for other types."
+  temporality: String
+  "Whether a Sum is monotonic; null for other types. A cumulative non-monotonic Sum is a level, averaged within a bucket like a Gauge."
+  isMonotonic: Boolean
   serviceName: String!
   resource: JSON!
   dataPoints: [DataPoint!]!
