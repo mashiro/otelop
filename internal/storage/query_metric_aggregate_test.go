@@ -65,15 +65,53 @@ func TestMetricAggregate_Validation(t *testing.T) {
 		groupBy []string
 		bucket  time.Duration
 	}{
-		{name: "groupBy is required", bucket: time.Minute},
 		{name: "bucket cannot be negative", groupBy: []string{"region"}, bucket: -time.Second},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := s.MetricAggregate(ctx, "svc", "m", tt.groupBy, tt.bucket, now.Add(-time.Hour), now.Add(time.Hour))
+			_, err := s.MetricAggregate(ctx, "svc", "m", tt.groupBy, tt.bucket, now.Add(-time.Hour), now.Add(time.Hour), "", false)
 			if err == nil {
 				t.Fatal("expected an error, got nil")
 			}
 		})
+	}
+}
+
+// An empty groupBy is one whole-metric line: every series combines into a
+// single group with no group values.
+func TestMetricAggregate_EmptyGroupByCombinesAllSeries(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	ctx := context.Background()
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	s.AddMetrics(ctx, buildGaugeWithAttrs("metric", "svc", 2, t0, map[string]string{"region": "A"}))
+	s.AddMetrics(ctx, buildGaugeWithAttrs("metric", "svc", 10, t0, map[string]string{"region": "B"}))
+	s.AddMetrics(ctx, explicitHistogram("latency", pmetric.AggregationTemporalityDelta, []uint64{0, 4, 0}, 60, 12, 18, t0, map[string]string{"region": "A"}))
+	s.AddMetrics(ctx, explicitHistogram("latency", pmetric.AggregationTemporalityDelta, []uint64{0, 0, 4}, 120, 30, 30, t0, map[string]string{"region": "B"}))
+	s.Sync()
+
+	out, err := s.MetricAggregate(ctx, "svc", "metric", nil, time.Minute, t0, t0.Add(time.Minute), "", false)
+	if err != nil {
+		t.Fatalf("MetricAggregate: %v", err)
+	}
+	if len(out) != 1 || len(out[0].GroupValues) != 0 || len(out[0].Points) != 1 {
+		t.Fatalf("shape = %+v, want one group without values and one bucket", out)
+	}
+	if v := out[0].Points[0].Value; v == nil || *v != 12 {
+		t.Fatalf("Value = %v, want 12 (2 + 10)", v)
+	}
+
+	out, err = s.MetricAggregate(ctx, "svc", "latency", nil, time.Minute, t0, t0.Add(time.Minute), "", true)
+	if err != nil {
+		t.Fatalf("MetricAggregate percentiles: %v", err)
+	}
+	if len(out) != 1 || len(out[0].Points) != 1 {
+		t.Fatalf("shape = %+v", out)
+	}
+	point := out[0].Points[0]
+	if point.Count == nil || *point.Count != 8 {
+		t.Fatalf("Count = %v, want 8 across both regions", point.Count)
+	}
+	if point.P50 == nil || point.P99 == nil || *point.P99 <= *point.P50 {
+		t.Fatalf("p50/p99 = %v/%v, want merged percentiles across regions", point.P50, point.P99)
 	}
 }
 
@@ -129,17 +167,32 @@ func TestMetricAggregate_ScalarSemantics(t *testing.T) {
 			value: 26, // (3+5) + (7+11)
 		},
 		{
-			name: "cumulative non-monotonic sum adds raw source values",
+			// An UpDownCounter level (e.g. go.goroutine.count) exported several
+			// times per bucket must not multiply by the export count.
+			name: "cumulative non-monotonic sum averages each series level over time then sums series",
 			add: func(s *Storage, ctx context.Context) {
 				for _, point := range []struct {
 					worker string
 					offset time.Duration
 					value  float64
-				}{{"1", 0, 2}, {"1", 10 * time.Second, 4}, {"2", 0, 10}, {"2", 10 * time.Second, 14}} {
+				}{{"1", 0, 2}, {"1", 10 * time.Second, 4}, {"1", 20 * time.Second, 6}, {"2", 0, 10}, {"2", 10 * time.Second, 14}} {
 					s.AddMetrics(ctx, buildSumWithAttrs("metric", "svc", point.value, t0.Add(point.offset), pmetric.AggregationTemporalityCumulative, false, attrs(point.worker)))
 				}
 			},
-			value: 30,
+			value: 16, // avg(2,4,6) + avg(10,14)
+		},
+		{
+			name: "delta non-monotonic sum adds every interval change",
+			add: func(s *Storage, ctx context.Context) {
+				for _, point := range []struct {
+					worker string
+					offset time.Duration
+					value  float64
+				}{{"1", 0, 2}, {"1", 10 * time.Second, -4}, {"2", 0, 10}, {"2", 10 * time.Second, 14}} {
+					s.AddMetrics(ctx, buildSumWithAttrs("metric", "svc", point.value, t0.Add(point.offset), pmetric.AggregationTemporalityDelta, false, attrs(point.worker)))
+				}
+			},
+			value: 22,
 		},
 	}
 
@@ -150,7 +203,7 @@ func TestMetricAggregate_ScalarSemantics(t *testing.T) {
 			tt.add(s, ctx)
 			s.Sync()
 
-			out, err := s.MetricAggregate(ctx, "svc", "metric", []string{"region"}, time.Minute, t0, t0.Add(time.Minute))
+			out, err := s.MetricAggregate(ctx, "svc", "metric", []string{"region"}, time.Minute, t0, t0.Add(time.Minute), "", false)
 			if err != nil {
 				t.Fatalf("MetricAggregate: %v", err)
 			}
@@ -303,7 +356,7 @@ func TestMetricAggregate_DistributionSemantics(t *testing.T) {
 			tt.add(s, ctx)
 			s.Sync()
 
-			out, err := s.MetricAggregate(ctx, "svc", tt.metric, []string{"region"}, time.Minute, t0, t0.Add(time.Minute))
+			out, err := s.MetricAggregate(ctx, "svc", tt.metric, []string{"region"}, time.Minute, t0, t0.Add(time.Minute), "", false)
 			if err != nil {
 				t.Fatalf("MetricAggregate: %v", err)
 			}
@@ -342,7 +395,7 @@ func TestMetricAggregate_GroupingAndScope(t *testing.T) {
 		}
 		s.Sync()
 
-		out, err := s.MetricAggregate(ctx, "svc", "reqs", []string{"region", "zone"}, time.Minute, t0, t0.Add(time.Minute))
+		out, err := s.MetricAggregate(ctx, "svc", "reqs", []string{"region", "zone"}, time.Minute, t0, t0.Add(time.Minute), "", false)
 		if err != nil {
 			t.Fatalf("MetricAggregate: %v", err)
 		}
@@ -371,7 +424,7 @@ func TestMetricAggregate_GroupingAndScope(t *testing.T) {
 		}
 		s.Sync()
 
-		out, err := s.MetricAggregate(ctx, "svc", "reqs", []string{"region"}, time.Minute, t0, t0.Add(time.Minute))
+		out, err := s.MetricAggregate(ctx, "svc", "reqs", []string{"region"}, time.Minute, t0, t0.Add(time.Minute), "", false)
 		if err != nil {
 			t.Fatalf("MetricAggregate: %v", err)
 		}
@@ -433,7 +486,7 @@ func TestMetricAggregate_AutoBucket(t *testing.T) {
 		}
 		s.Sync()
 
-		out, err := s.MetricAggregate(ctx, "svc", "reqs", []string{"region"}, 0, t0.Add(-7*24*time.Hour), t0.Add(7*24*time.Hour))
+		out, err := s.MetricAggregate(ctx, "svc", "reqs", []string{"region"}, 0, t0.Add(-7*24*time.Hour), t0.Add(7*24*time.Hour), "", false)
 		if err != nil {
 			t.Fatalf("MetricAggregate: %v", err)
 		}
@@ -459,7 +512,7 @@ func TestMetricAggregate_AutoBucket(t *testing.T) {
 				s.Sync()
 			}
 
-			out, err := s.MetricAggregate(ctx, "svc", tt.metric, []string{"region"}, 0, t0.Add(-time.Hour), t0.Add(time.Hour))
+			out, err := s.MetricAggregate(ctx, "svc", tt.metric, []string{"region"}, 0, t0.Add(-time.Hour), t0.Add(time.Hour), "", false)
 			if err != nil {
 				t.Fatalf("MetricAggregate: %v", err)
 			}
@@ -484,7 +537,7 @@ func TestMetricAggregate_SeriesMissingFromOneBucket(t *testing.T) {
 	s.AddMetrics(ctx, buildDeltaSumWithAttrs("reqs", "svc", 7, t0.Add(time.Minute), map[string]string{"region": "A", "worker": "1"}))
 	s.Sync()
 
-	out, err := s.MetricAggregate(ctx, "svc", "reqs", []string{"region"}, time.Minute, t0.Add(-time.Minute), t0.Add(2*time.Minute))
+	out, err := s.MetricAggregate(ctx, "svc", "reqs", []string{"region"}, time.Minute, t0.Add(-time.Minute), t0.Add(2*time.Minute), "", false)
 	if err != nil {
 		t.Fatalf("MetricAggregate: %v", err)
 	}
@@ -524,7 +577,7 @@ func TestMetricAggregate_CounterResetDoesNotCorruptSiblingSeries(t *testing.T) {
 	s.AddMetrics(ctx, buildWithRegionWorker(70, t0.Add(2*time.Minute), "2"))
 	s.Sync()
 
-	out, err := s.MetricAggregate(ctx, "svc", "reqs", []string{"region"}, time.Minute, t0.Add(-time.Minute), t0.Add(3*time.Minute))
+	out, err := s.MetricAggregate(ctx, "svc", "reqs", []string{"region"}, time.Minute, t0.Add(-time.Minute), t0.Add(3*time.Minute), "", false)
 	if err != nil {
 		t.Fatalf("MetricAggregate: %v", err)
 	}
@@ -558,7 +611,7 @@ func TestMetricAggregate_FixedBucketBoundaries(t *testing.T) {
 	s.AddMetrics(ctx, buildCumulativeSumWithAttr("reqs", "svc", 6, t0.Add(90*time.Second), "region", "A"))
 	s.Sync()
 
-	out, err := s.MetricAggregate(ctx, "svc", "reqs", []string{"region"}, time.Minute, t0.Add(-time.Minute), t0.Add(3*time.Minute))
+	out, err := s.MetricAggregate(ctx, "svc", "reqs", []string{"region"}, time.Minute, t0.Add(-time.Minute), t0.Add(3*time.Minute), "", false)
 	if err != nil {
 		t.Fatalf("MetricAggregate: %v", err)
 	}
@@ -596,7 +649,7 @@ func TestMetricAggregate_WindowUsesPredecessor(t *testing.T) {
 	s.AddMetrics(ctx, buildCumulativeSumWithAttr("reqs", "svc", 7, t0.Add(50*time.Minute), "region", "A"))
 	s.Sync()
 
-	out, err := s.MetricAggregate(ctx, "svc", "reqs", []string{"region"}, time.Minute, t0.Add(30*time.Minute), t0.Add(90*time.Minute))
+	out, err := s.MetricAggregate(ctx, "svc", "reqs", []string{"region"}, time.Minute, t0.Add(30*time.Minute), t0.Add(90*time.Minute), "", false)
 	if err != nil {
 		t.Fatalf("MetricAggregate: %v", err)
 	}

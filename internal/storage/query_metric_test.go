@@ -810,7 +810,7 @@ func TestMetricPointsWithPredecessors_AcceptsUnboundedWindow(t *testing.T) {
 			}
 		})
 	}
-	series, err := s.MetricAggregate(ctx, "svc", "requests.total", []string{"missing"}, time.Hour, from, to)
+	series, err := s.MetricAggregate(ctx, "svc", "requests.total", []string{"missing"}, time.Hour, from, to, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

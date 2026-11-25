@@ -36,6 +36,10 @@ curl -sS -X POST "${base%/}/graphql" \
 Top-level queries are:
 
 - `status` and `config` for runtime, ingestion counts, and storage pressure.
+- `services(from:, to:)` for every retained, non-empty `service.name`, with its
+  `sdkLanguage`, `lastSeen`, and trace, log, and metric counts inside the
+  window. Each count equals what the matching list returns for
+  `service_name:"<name>"` over the same window.
 - `traces(...)` and `trace(traceId:)` for traces and spans.
 - `metrics(...)` and `metricPoints(...)` for metric summaries and history.
 - `metricAggregate(...)` and `metricDistributionStats(...)` for grouped metric
@@ -83,6 +87,13 @@ Searching traces for `error` can match an `Error` span status, but it is not an
 exact `hasError` filter. A service-name search may also match another searched
 field. Use a narrow time window and `search` to reduce the result, then apply
 exact filtering client-side when necessary.
+
+The browser UI scopes the Traces, Logs, and Metrics lists to one service. A
+list URL without `service=` asks the user to choose one first; detail URLs such
+as `/traces/<traceId>` open without it. Repeated `scope=resource.<key>:<value>`
+parameters add resource conditions shared by every tab, for example
+`/logs?service=api&scope=resource.deployment.environment.name:prod`. When
+sharing a list link, include `service=`.
 
 ## Investigate traces
 
@@ -223,8 +234,9 @@ Interpret aggregate values by metric type:
 
 - Gauge: mean over time within each underlying series, then sum across series.
 - Sum: delta and cumulative monotonic inputs are summed as interval values
-  across series. Cumulative non-monotonic inputs are summed as their raw source
-  values.
+  across series. Cumulative non-monotonic inputs (levels such as
+  UpDownCounters) are averaged over time within each underlying series, then
+  summed across series.
 - Histogram, Summary, and ExponentialHistogram: total interval sum divided by
   total interval count. The returned value is `0` when no average can be
   derived; inspect `count` and `sum` before interpreting zero.
@@ -233,8 +245,20 @@ Aggregate `min` and `max` are reductions of sender-reported point extrema; they
 are not delta-derived. For cumulative distributions, they can therefore still
 describe cumulative point extrema while `count` and `sum` describe intervals.
 
+For Histogram and ExponentialHistogram metrics, aggregate points also carry
+`p50`, `p95`, and `p99`: estimates from each bucket's merged interval bucket
+counts, equal to `metricDistributionStats` over that bucket's window. They are
+null for other types and for a bucket without observations.
+
 A series missing a requested `groupBy` attribute contributes to the empty
 string (`""`) group instead of being dropped.
+
+Both `metricAggregate` and `metricDistributionStats` accept an optional
+`search` in the `metrics` search grammar, for example
+`resource.deployment.environment.name:prod`. Unlike the `metrics` list, it
+scopes individual series: only series matching every condition contribute.
+Free text still matches the metric name, so text that does not match `name`
+returns nothing.
 
 ### Read histogram statistics
 

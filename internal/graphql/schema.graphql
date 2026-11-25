@@ -19,6 +19,14 @@ type Query {
   """
   filterSuggestions(signal: String!, key: String, input: String = "", from: Time, to: Time): [String!]!
 
+  """
+  Every non-empty service.name that still owns a retained span, log, or
+  metric series, sorted by name, with signal counts inside from/to (both
+  default to the full retention window). A service with retained data but
+  nothing in the window is listed with zero counts. See ServiceSummary.
+  """
+  services(from: Time, to: Time): [ServiceSummary!]!
+
   "Storage configuration and current logical signal counts."
   config: Config!
 
@@ -90,10 +98,11 @@ type Query {
   Facet-aggregated series for one (serviceName, name) metric: every
   attribute-series is delta/cumulative-derived first (the same derivation
   `metrics.dataPoints` uses), then bucketed and combined within each distinct
-  combination of groupBy attribute values. Gauge samples are averaged within
-  each underlying series before series are summed. Delta and cumulative
-  monotonic Sums contribute interval values; cumulative non-monotonic Sums
-  contribute their raw source values. This is the server-side fix for chart
+  combination of groupBy attribute values (an empty groupBy is one
+  whole-metric series with no groupValues). Levels (Gauge samples and
+  cumulative non-monotonic Sums such as UpDownCounters) are averaged within
+  each underlying series' bucket before series are summed. Delta and
+  cumulative monotonic Sums contribute summed interval values. This is the server-side fix for chart
   lines that would otherwise zigzag between multiple raw series or inflate as
   bucket widths grow. from/to default to the full retention window, matching
   the other list queries. bucketSeconds is
@@ -101,8 +110,13 @@ type Query {
   across the metric's actual data extent within from/to, rather than the
   from/to window itself — the fix for a short-lived metric queried over a
   wide/unbounded window collapsing into a handful of giant buckets.
+  search, if given, uses the `metrics` search grammar but scopes series
+  instead of groups: only series matching every condition contribute (and
+  set the auto-bucket extent). Free text still matches the metric name by
+  substring, so text that does not match `name` returns no series. An
+  empty/omitted search uses every series of the group.
   """
-  metricAggregate(serviceName: String!, name: String!, groupBy: [String!]!, bucketSeconds: Int, from: Time, to: Time): [AggregateSeries!]!
+  metricAggregate(serviceName: String!, name: String!, groupBy: [String!]!, bucketSeconds: Int, from: Time, to: Time, search: String): [AggregateSeries!]!
 
   """
   Every derived data point for one (serviceName, name) metric group — the
@@ -121,9 +135,10 @@ type Query {
   grouped by the requested point attributes. Every underlying series is
   delta-derived before buckets are merged into its group. Missing attributes
   are returned as empty group values. Omitting groupBy groups by the complete
-  point-attribute map, matching the metric detail's All view.
+  point-attribute map, matching the metric detail's All view. search scopes
+  the contributing series exactly as metricAggregate's search does.
   """
-  metricDistributionStats(serviceName: String!, name: String!, groupBy: [String!], from: Time, to: Time): [DistributionSeries!]!
+  metricDistributionStats(serviceName: String!, name: String!, groupBy: [String!], from: Time, to: Time, search: String): [DistributionSeries!]!
 }
 
 type Mutation {
@@ -455,7 +470,8 @@ type AggregatePoint {
   """
   Gauge: sum of each underlying series' sample mean within the bucket.
   Sum: delta and cumulative monotonic inputs are summed as per-window values;
-  cumulative non-monotonic inputs are summed as their raw source values.
+  cumulative non-monotonic inputs (levels) contribute each series' mean raw
+  value within the bucket, summed across series.
   Histogram/Summary/ExponentialHistogram: summed-sum / summed-count, or 0 when
   no average can be derived. Inspect count and sum before interpreting that 0.
   """
@@ -468,6 +484,38 @@ type AggregatePoint {
   min: Float
   "Maximum sender-reported point extremum across contributors; not delta-derived. Null when unavailable."
   max: Float
+  """
+  Estimated median for Histogram and ExponentialHistogram metrics, from the
+  bucket's merged delta-derived bucket counts across every contributing
+  series (the same estimate metricDistributionStats gives for the bucket's
+  window). Null for Gauge, Sum, and Summary, and for a bucket without
+  observations.
+  """
+  p50: Float
+  "Estimated 95th percentile; same derivation and nullability as p50."
+  p95: Float
+  "Estimated 99th percentile; same derivation and nullability as p50."
+  p99: Float
+}
+
+"""
+One service.name and its telemetry inside the requested window. Counts equal
+the number of items the traces, logs, and metrics lists return for the
+search service_name:"<name>" over the same window; that filter is
+case-insensitive, so names differing only by case share their counts.
+"""
+type ServiceSummary {
+  name: String!
+  "Most common resource telemetry.sdk.language among the service's retained resources. Null when absent."
+  sdkLanguage: String
+  "Traces starting in the window with at least one retained span from this service."
+  traceCount: Int!
+  "Logs from this service timestamped in the window."
+  logCount: Int!
+  "Metric groups (service, metric name) with a series whose received lifetime overlaps the window."
+  metricCount: Int!
+  "Latest retained span end, log, or metric point timestamp, regardless of the window."
+  lastSeen: Time
 }
 
 type DistributionSeries {

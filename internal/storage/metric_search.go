@@ -21,3 +21,20 @@ func metricSearchSQL(search string) (string, []any) {
 	}
 	return predicate, args
 }
+
+// metricSeriesScopeSQL narrows a query to the series matching every search
+// condition, reusing the metrics list's predicate and resources join. Unlike
+// the list, which keeps a whole metric group when any series matches, the
+// filter applies per series so excluded series contribute nothing. An empty
+// search yields no clause, leaving unscoped queries unchanged.
+func metricSeriesScopeSQL(search, seriesKeyColumn string) (string, []any) {
+	if search == "" {
+		return "", nil
+	}
+	predicate, args := metricSearchSQL(search)
+	return "\n\tAND " + seriesKeyColumn + ` IN (
+		SELECT s.series_key FROM metric_series s
+		JOIN resources r ON r.resource_hash = s.resource_hash
+		WHERE ` + predicate + `
+	)`, args
+}

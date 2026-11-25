@@ -54,6 +54,7 @@ type histogramPoint struct {
 	groupValues                    []string
 	groupAttributes                map[string]any
 	groupAttributesRaw             string
+	bucket                         time.Time
 }
 
 type distributionBucket struct {
@@ -79,8 +80,9 @@ func newDistributionAccumulator() *distributionAccumulator {
 // are merged into a breakdown group. Summary quantiles cannot be merged
 // across points or attribute series, so Summary intentionally returns no
 // groups. A nil groupBy groups by the complete point-attribute map (the UI's
-// All view); an empty non-nil groupBy produces one group.
-func (s *Storage) MetricDistributionStats(ctx context.Context, serviceName, metricName string, groupBy []string, from, to time.Time) (_ []DistributionStatsSeries, err error) {
+// All view); an empty non-nil groupBy produces one group. search scopes the
+// contributing series exactly as MetricAggregate's does.
+func (s *Storage) MetricDistributionStats(ctx context.Context, serviceName, metricName string, groupBy []string, from, to time.Time, search string) (_ []DistributionStatsSeries, err error) {
 	ctx, span := startStorageSpan(ctx, "storage.MetricDistributionStats")
 	span.SetAttributes(attribute.Int("metric.group_by.count", len(groupBy)))
 	defer func() { endStorageSpan(span, err) }()
@@ -88,15 +90,9 @@ func (s *Storage) MetricDistributionStats(ctx context.Context, serviceName, metr
 	defer func() { s.recordQuery(ctx, "query_metric_distribution_stats", started, err) }()
 
 	fullAttributes := groupBy == nil
-	query := metricDistributionPointsQuery(len(groupBy), fullAttributes)
-	// Same recent-then-older predecessor probe as metricPointsWithPredecessorsCTE;
-	// see metricPredecessorLookback.
-	lookbackFrom := timestampNanos(from.Add(-metricPredecessorLookback))
-	args := make([]any, 0, 7+len(groupBy))
-	args = append(args, serviceName, metricName, from, to, lookbackFrom, from, lookbackFrom)
-	for _, key := range groupBy {
-		args = append(args, key)
-	}
+	scope, scopeArgs := metricSeriesScopeSQL(search, "series_key")
+	query := metricDistributionPointsQuery(len(groupBy), fullAttributes, scope, false)
+	args := metricDistributionPointsArgs(serviceName, metricName, scopeArgs, from, to, groupBy)
 	rows, err := s.DB().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: query metric distribution stats: %w", err)
@@ -109,7 +105,7 @@ func (s *Storage) MetricDistributionStats(ctx context.Context, serviceName, metr
 	attributesByKey := make(map[string]map[string]any)
 	attributesBySeries := make(map[uint64]map[string]any)
 	for rows.Next() {
-		point, scanErr := scanHistogramPoint(rows, len(groupBy), fullAttributes)
+		point, scanErr := scanHistogramPoint(rows, len(groupBy), fullAttributes, false)
 		if scanErr != nil {
 			return nil, scanErr
 		}
@@ -218,14 +214,47 @@ func (a *distributionAccumulator) stats() *DistributionStats {
 		stats.Mean = &mean
 	}
 	stats.Min, stats.Max = a.minValue, a.maxValue
-	stats.P50 = histogramQuantile(a.buckets, 0.50)
-	stats.P90 = histogramQuantile(a.buckets, 0.90)
-	stats.P95 = histogramQuantile(a.buckets, 0.95)
-	stats.P99 = histogramQuantile(a.buckets, 0.99)
+	stats.P50 = a.quantile(0.50)
+	stats.P90 = a.quantile(0.90)
+	stats.P95 = a.quantile(0.95)
+	stats.P99 = a.quantile(0.99)
 	return stats
 }
 
-func metricDistributionPointsQuery(groupCount int, fullAttributes bool) string {
+// quantile is nil while the accumulator holds no observations, so an empty
+// interval never reports a 0 percentile.
+func (a *distributionAccumulator) quantile(q float64) *float64 {
+	if a.totalCount <= 0 || len(a.buckets) == 0 {
+		return nil
+	}
+	return histogramQuantile(a.buckets, q)
+}
+
+// metricDistributionPointsArgs binds metricDistributionPointsQuery's
+// placeholders in order; a bucketed query appends its bucket width after.
+func metricDistributionPointsArgs(serviceName, metricName string, scopeArgs []any, from, to time.Time, groupBy []string) []any {
+	// Same recent-then-older predecessor probe as metricPointsWithPredecessorsCTE;
+	// see metricPredecessorLookback.
+	lookbackFrom := timestampNanos(from.Add(-metricPredecessorLookback))
+	args := make([]any, 0, 8+len(scopeArgs)+len(groupBy))
+	args = append(args, serviceName, metricName)
+	args = append(args, scopeArgs...)
+	// Bind clamped nanoseconds: GraphQL windows can exceed TIMESTAMP range,
+	// and JSON search expressions re-bind time.Time as TIMESTAMPTZ.
+	fromNanos, toNanos := timestampNanos(from), timestampNanos(to)
+	args = append(args, fromNanos, toNanos, lookbackFrom, fromNanos, lookbackFrom)
+	for _, key := range groupBy {
+		args = append(args, key)
+	}
+	return args
+}
+
+// metricDistributionPointsQuery selects one metric's histogram points plus
+// each represented cumulative series' predecessor. scope is an optional
+// target-series filter from metricSeriesScopeSQL. bucketed appends each
+// point's time_bucket, computed by DuckDB so its boundaries match
+// MetricAggregate's.
+func metricDistributionPointsQuery(groupCount int, fullAttributes bool, scope string, bucketed bool) string {
 	groupColumns := make([]string, groupCount)
 	for i := range groupColumns {
 		groupColumns[i] = "coalesce(p.attrs_json::JSON->>?, '')"
@@ -236,15 +265,18 @@ func metricDistributionPointsQuery(groupCount int, fullAttributes bool) string {
 	} else if len(groupColumns) > 0 {
 		groupSelect = ", " + strings.Join(groupColumns, ", ")
 	}
+	if bucketed {
+		groupSelect += ", time_bucket(?::BIGINT * INTERVAL '1 second', p.ts)"
+	}
 	return `
 WITH target_series AS (
 	SELECT series_key, temporality, attributes::VARCHAR AS attrs_json FROM metric_series
 	WHERE service_name = ? AND metric_name = ?
-		AND metric_type IN ('Histogram', 'ExponentialHistogram')
+		AND metric_type IN ('Histogram', 'ExponentialHistogram')` + scope + `
 ), window_points AS (
 	SELECT p.*, s.temporality, s.attrs_json, true AS in_window
 	FROM metric_points p JOIN target_series s USING (series_key)
-	WHERE p.ts >= ? AND p.ts < ?
+	WHERE p.ts >= make_timestamp_ns(?) AND p.ts < make_timestamp_ns(?)
 ), represented_series AS (
 	-- Only cumulative windows are differenced against a predecessor.
 	SELECT DISTINCT series_key FROM window_points WHERE temporality = 'cumulative'
@@ -253,7 +285,7 @@ recent_predecessors AS (
 	SELECT p.*, s.temporality, s.attrs_json, false AS in_window
 	FROM metric_points p JOIN target_series s USING (series_key)
 	JOIN represented_series r USING (series_key)
-	WHERE p.ts >= make_timestamp_ns(?) AND p.ts < ?
+	WHERE p.ts >= make_timestamp_ns(?) AND p.ts < make_timestamp_ns(?)
 	QUALIFY row_number() OVER (PARTITION BY p.series_key ORDER BY p.ts DESC, p.id DESC) = 1
 ),
 older_predecessors AS (
@@ -281,7 +313,7 @@ FROM points p LEFT JOIN histogram_layouts l ON l.layout_hash = p.histogram_layou
 ORDER BY p.series_key, p.ts, p.id`
 }
 
-func scanHistogramPoint(rows *sql.Rows, groupCount int, fullAttributes bool) (*histogramPoint, error) {
+func scanHistogramPoint(rows *sql.Rows, groupCount int, fullAttributes, bucketed bool) (*histogramPoint, error) {
 	p := &histogramPoint{}
 	var boundsRaw, bucketCountsRaw, positiveCountsRaw, negativeCountsRaw any
 	groupValues := make([]any, groupCount)
@@ -297,6 +329,9 @@ func scanHistogramPoint(rows *sql.Rows, groupCount int, fullAttributes bool) (*h
 		dest = append(dest, &attributesRaw)
 	}
 	dest = append(dest, groupDest...)
+	if bucketed {
+		dest = append(dest, &p.bucket)
+	}
 	if err := rows.Scan(dest...); err != nil {
 		return nil, fmt.Errorf("storage: scan metric distribution point: %w", err)
 	}

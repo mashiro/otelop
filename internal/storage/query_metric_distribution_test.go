@@ -48,7 +48,7 @@ func TestMetricDistributionStats_DeltaHistogram(t *testing.T) {
 	s.AddMetrics(context.Background(), explicitHistogram("latency", pmetric.AggregationTemporalityDelta, []uint64{1, 2, 1}, 55, 5, 25, t0))
 	s.Sync()
 
-	series, err := s.MetricDistributionStats(context.Background(), "svc", "latency", nil, t0.Add(-time.Second), t0.Add(time.Second))
+	series, err := s.MetricDistributionStats(context.Background(), "svc", "latency", nil, t0.Add(-time.Second), t0.Add(time.Second), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestMetricDistributionStats_CumulativeUsesPredecessorAndBucketDeltas(t *tes
 	s.AddMetrics(context.Background(), explicitHistogram("latency", pmetric.AggregationTemporalityCumulative, []uint64{1, 3, 1}, 55, 5, 30, t0.Add(time.Second)))
 	s.Sync()
 
-	series, err := s.MetricDistributionStats(context.Background(), "svc", "latency", nil, t0.Add(500*time.Millisecond), t0.Add(2*time.Second))
+	series, err := s.MetricDistributionStats(context.Background(), "svc", "latency", nil, t0.Add(500*time.Millisecond), t0.Add(2*time.Second), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestMetricDistributionStats_ExponentialHistogram(t *testing.T) {
 	s.AddMetrics(context.Background(), md)
 	s.Sync()
 
-	series, err := s.MetricDistributionStats(context.Background(), "svc", "latency.exp", nil, t0.Add(-time.Second), t0.Add(time.Second))
+	series, err := s.MetricDistributionStats(context.Background(), "svc", "latency.exp", nil, t0.Add(-time.Second), t0.Add(time.Second), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestMetricDistributionStats_GroupsAndMergesAttributeSeries(t *testing.T) {
 	add([]uint64{1, 0, 0}, 4, map[string]string{"worker": "d"})
 	s.Sync()
 
-	series, err := s.MetricDistributionStats(context.Background(), "svc", "latency", []string{"model"}, t0.Add(-time.Second), t0.Add(time.Second))
+	series, err := s.MetricDistributionStats(context.Background(), "svc", "latency", []string{"model"}, t0.Add(-time.Second), t0.Add(time.Second), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestMetricDistributionStats_GroupsAndMergesAttributeSeries(t *testing.T) {
 		}
 	}
 
-	series, err = s.MetricDistributionStats(context.Background(), "svc", "latency", nil, t0.Add(-time.Second), t0.Add(time.Second))
+	series, err = s.MetricDistributionStats(context.Background(), "svc", "latency", nil, t0.Add(-time.Second), t0.Add(time.Second), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestMetricDistributionStats_DeltaDerivesBeforeGrouping(t *testing.T) {
 	s.AddMetrics(context.Background(), explicitHistogram("latency", pmetric.AggregationTemporalityCumulative, []uint64{0, 2, 1}, 40, 15, 25, t0.Add(time.Second), attrsB))
 	s.Sync()
 
-	series, err := s.MetricDistributionStats(context.Background(), "svc", "latency", []string{"model"}, t0.Add(500*time.Millisecond), t0.Add(2*time.Second))
+	series, err := s.MetricDistributionStats(context.Background(), "svc", "latency", []string{"model"}, t0.Add(500*time.Millisecond), t0.Add(2*time.Second), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestMetricDistributionStats_CumulativePredecessorAtAnyDistance(t *testing.T
 			s.AddMetrics(context.Background(), explicitHistogram("latency", pmetric.AggregationTemporalityCumulative, []uint64{1, 3, 1}, 55, 5, 30, current))
 			s.Sync()
 
-			series, err := s.MetricDistributionStats(context.Background(), "svc", "latency", nil, current.Add(-time.Millisecond), current.Add(time.Second))
+			series, err := s.MetricDistributionStats(context.Background(), "svc", "latency", nil, current.Add(-time.Millisecond), current.Add(time.Second), "")
 			if err != nil {
 				t.Fatal(err)
 			}

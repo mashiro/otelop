@@ -952,16 +952,20 @@ func TestMetricAggregate_AutoBucketsWhenBucketSecondsOmitted(t *testing.T) {
 	}
 }
 
-func TestMetricAggregate_RejectsEmptyGroupBy(t *testing.T) {
+func TestMetricAggregate_EmptyGroupByIsOneSeries(t *testing.T) {
 	s := seedStorage(t)
-	schema := otelopgraphql.MustNewSchema(s, testRuntime())
-	resp := schema.Exec(context.Background(), `
+	data := exec(t, s, `
 		{ metricAggregate(serviceName: "svc-a", name: "cpu.usage", groupBy: [], bucketSeconds: 60) {
 			groupValues
+			points { value }
 		} }
-	`, "", nil)
-	if len(resp.Errors) == 0 {
-		t.Fatal("expected a GraphQL error for empty groupBy, got none")
+	`, nil)
+	series, _ := data["metricAggregate"].([]any)
+	if len(series) != 1 {
+		t.Fatalf("metricAggregate = %v, want one whole-metric series", data["metricAggregate"])
+	}
+	if values := series[0].(map[string]any)["groupValues"].([]any); len(values) != 0 {
+		t.Fatalf("groupValues = %v, want none", values)
 	}
 }
 
@@ -1024,4 +1028,105 @@ func TestClearMutation(t *testing.T) {
 	if traces != 0 || metrics != 0 || logs != 0 {
 		t.Errorf("after clear: %d/%d/%d, want 0/0/0", traces, metrics, logs)
 	}
+}
+
+func TestServices(t *testing.T) {
+	s := seedStorage(t)
+	query := `query($from: Time, $to: Time) {
+		services(from: $from, to: $to) { name sdkLanguage traceCount logCount metricCount lastSeen }
+	}`
+	lastSeen := time.Date(2026, 4, 11, 12, 0, 0, 10_000_000, time.UTC).Format(time.RFC3339Nano)
+	data := exec(t, s, query, nil)
+	want := []any{map[string]any{
+		"name": "svc-a", "sdkLanguage": nil, "traceCount": float64(2), "logCount": float64(2),
+		"metricCount": float64(1), "lastSeen": lastSeen,
+	}}
+	if !reflect.DeepEqual(data["services"], want) {
+		t.Fatalf("services = %v, want %v", data["services"], want)
+	}
+
+	// A window before every signal keeps the service listed with zero counts.
+	data = exec(t, s, query, map[string]any{"from": "2000-01-01T00:00:00Z", "to": "2000-01-02T00:00:00Z"})
+	want[0].(map[string]any)["traceCount"] = float64(0)
+	want[0].(map[string]any)["logCount"] = float64(0)
+	want[0].(map[string]any)["metricCount"] = float64(0)
+	if !reflect.DeepEqual(data["services"], want) {
+		t.Fatalf("services in empty window = %v, want %v", data["services"], want)
+	}
+}
+
+func TestMetricAggregateAndDistributionStats_SearchAndPercentiles(t *testing.T) {
+	s := newTestStorage(t)
+	t0 := time.Date(2026, 4, 11, 12, 0, 0, 0, time.UTC)
+	for _, env := range []struct {
+		name   string
+		counts []uint64
+	}{{"prod", []uint64{4, 0}}, {"staging", []uint64{0, 6}}} {
+		md := pmetric.NewMetrics()
+		rm := md.ResourceMetrics().AppendEmpty()
+		rm.Resource().Attributes().PutStr("service.name", "svc-a")
+		rm.Resource().Attributes().PutStr("deployment.environment.name", env.name)
+		metric := rm.ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+		metric.SetName("request.duration")
+		histogram := metric.SetEmptyHistogram()
+		histogram.SetAggregationTemporality(pmetric.AggregationTemporalityDelta)
+		point := histogram.DataPoints().AppendEmpty()
+		point.SetTimestamp(pcommon.NewTimestampFromTime(t0))
+		point.SetCount(env.counts[0] + env.counts[1])
+		point.SetSum(1)
+		point.SetMin(0)
+		point.SetMax(20)
+		point.ExplicitBounds().FromRaw([]float64{10})
+		point.BucketCounts().FromRaw(env.counts)
+		s.AddMetrics(context.Background(), md)
+	}
+	s.AddMetrics(context.Background(), buildGaugeMetric("svc-a", "cpu.usage", t0))
+	s.Sync()
+
+	vars := map[string]any{
+		"from":   t0.Add(-time.Minute).Format(time.RFC3339),
+		"to":     t0.Add(time.Minute).Format(time.RFC3339),
+		"search": "resource.deployment.environment.name:prod",
+	}
+	data := exec(t, s, `
+		query($from: Time!, $to: Time!, $search: String) {
+			histogram: metricAggregate(serviceName: "svc-a", name: "request.duration", groupBy: ["route"], bucketSeconds: 60, from: $from, to: $to, search: $search) {
+				points { count p50 p95 p99 }
+			}
+			gauge: metricAggregate(serviceName: "svc-a", name: "cpu.usage", groupBy: ["route"], bucketSeconds: 60, from: $from, to: $to) {
+				points { p50 p95 p99 }
+			}
+			stats: metricDistributionStats(serviceName: "svc-a", name: "request.duration", groupBy: [], from: $from, to: $to, search: $search) {
+				count p50
+			}
+		}
+	`, vars)
+
+	point := data["histogram"].([]any)[0].(map[string]any)["points"].([]any)[0].(map[string]any)
+	if point["count"] != float64(4) || point["p50"] != float64(5) {
+		t.Fatalf("prod-scoped histogram point = %+v, want count 4 and p50 5", point)
+	}
+	if p99, ok := point["p99"].(float64); !ok || p99 > 10 {
+		t.Fatalf("prod-scoped p99 = %v, want within the prod-only [0, 10] bucket", point["p99"])
+	}
+	gauge := data["gauge"].([]any)[0].(map[string]any)["points"].([]any)[0].(map[string]any)
+	if gauge["p50"] != nil || gauge["p95"] != nil || gauge["p99"] != nil {
+		t.Fatalf("gauge percentiles = %+v, want null", gauge)
+	}
+	stats := data["stats"].([]any)
+	if len(stats) != 1 || stats[0].(map[string]any)["count"] != float64(4) || stats[0].(map[string]any)["p50"] != float64(5) {
+		t.Fatalf("prod-scoped distribution stats = %+v, want count 4 and p50 5", stats)
+	}
+}
+
+func buildGaugeMetric(service, name string, ts time.Time) pmetric.Metrics {
+	md := pmetric.NewMetrics()
+	rm := md.ResourceMetrics().AppendEmpty()
+	rm.Resource().Attributes().PutStr("service.name", service)
+	metric := rm.ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+	metric.SetName(name)
+	point := metric.SetEmptyGauge().DataPoints().AppendEmpty()
+	point.SetTimestamp(pcommon.NewTimestampFromTime(ts))
+	point.SetDoubleValue(1)
+	return md
 }

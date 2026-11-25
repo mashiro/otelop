@@ -120,6 +120,9 @@ func (r *AggregatePointResolver) Count() *float64     { return r.p.Count }
 func (r *AggregatePointResolver) Sum() *float64       { return r.p.Sum }
 func (r *AggregatePointResolver) Min() *float64       { return r.p.Min }
 func (r *AggregatePointResolver) Max() *float64       { return r.p.Max }
+func (r *AggregatePointResolver) P50() *float64       { return r.p.P50 }
+func (r *AggregatePointResolver) P95() *float64       { return r.p.P95 }
+func (r *AggregatePointResolver) P99() *float64       { return r.p.P99 }
 
 type DistributionSeriesResolver struct {
 	series storage.DistributionStatsSeries
