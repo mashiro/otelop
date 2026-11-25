@@ -299,6 +299,13 @@ export const APM_CATALOG = {
       unit: "By/s",
     },
     {
+      metric: "go.goroutine.count",
+      title: "Goroutines",
+      runtime: "Go",
+      kind: "level",
+      unit: "count",
+    },
+    {
       metric: "go.schedule.duration",
       title: "Scheduling delay",
       runtime: "Go",

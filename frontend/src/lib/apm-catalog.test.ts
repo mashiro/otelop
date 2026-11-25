@@ -12,7 +12,7 @@ const metrics = (panels: readonly { metric: string }[]) => panels.map((panel) =>
 
 describe("summaryPlan", () => {
   it("includes only sections whose semantic-convention metric the service reports", () => {
-    const plan = summaryPlan(new Set(["http.server.request.duration", "go.goroutine.count"]));
+    const plan = summaryPlan(new Set(["http.server.request.duration", "custom.metric"]));
     expect(plan.inbound.map((section) => section.id)).toEqual(["http"]);
     expect(plan.dependencies).toEqual([]);
     expect(plan.runtime).toEqual([]);
@@ -30,6 +30,7 @@ describe("summaryPlan", () => {
     const plan = summaryPlan(
       new Set([
         "go.schedule.duration",
+        "go.goroutine.count",
         "go.memory.allocated",
         "go.memory.used",
         "process.memory.usage",
@@ -41,6 +42,7 @@ describe("summaryPlan", () => {
       "process.memory.usage",
       "go.memory.used",
       "go.memory.allocated",
+      "go.goroutine.count",
       "go.schedule.duration",
     ]);
   });
@@ -129,7 +131,6 @@ describe("runtime panels", () => {
       "jvm.gc.duration",
       "go.memory.gc.pause.duration",
       "go.memory.gc.goal",
-      "go.goroutine.count",
     ]) {
       expect(all).not.toContain(metric);
     }

@@ -28,6 +28,8 @@ All rules below are owner decisions.
   (ASP.NET Core, Kestrel, SignalR), system-specific pages (Cosmos DB, gRPC,
   Dubbo), container and Kubernetes limits, and deprecated metric names.
 - Messaging message counts are left out; GC pressure (allocated bytes) is in.
+- Go shows both the goroutine count and the scheduling delay: the count is
+  what most Go services report, the delay is the closer saturation signal.
 
 ## Metrics
 
@@ -68,7 +70,8 @@ The same reading of a duration histogram, per called system.
 | | `v8js.memory.heap.used` | |
 | | `dotnet.gc.last_collection.heap.size` | as of the last collection |
 | GC pressure | `go.memory.allocated`, `dotnet.gc.heap.total_allocated` | allocated bytes |
-| Concurrency | `go.schedule.duration` | time runnable goroutines wait to run |
+| Concurrency | `go.goroutine.count` | goroutines alive; semconv defines no limit for them |
+| | `go.schedule.duration` | time runnable goroutines wait to run |
 | | `jvm.thread.count` | platform threads; semconv defines no limit for them |
 | | `nodejs.eventloop.time` | `nodejs.eventloop.state` `active` |
 | | `dotnet.thread_pool.queue.length` | work items waiting for a thread-pool thread |
