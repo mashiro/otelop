@@ -121,18 +121,16 @@ export function useScope() {
         ? filters.map((filter) => (filter === existing ? { ...filter, enabled: true } : filter))
         : [...filters, newLogFilter(term)];
     });
-  // The open detail view belongs to the previous service, so the tab returns
-  // to its list; tab filters and the window stay. Other tabs do the same when
-  // opened: see tabDestination.
+  // The open detail view and the tab's filters describe the previous service,
+  // so the tab returns to its unfiltered list; the window and the scope
+  // filters stay. Other tabs do the same when opened: see tabDestination.
   const setService = (service: string) => {
     const tab = router.state.matches.at(-1)?.staticData.tab ?? "summary";
     return navigate({
       to: `/${tab}`,
       search: (previous) => ({
-        ...previous,
+        ...eventWindowSearch(eventWindowFromSearch(previous)),
         ...scopeSearch({ ...readScope(previous), service }),
-        spanTab: undefined,
-        link: undefined,
       }),
     });
   };

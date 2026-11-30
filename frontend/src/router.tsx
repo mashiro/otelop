@@ -46,9 +46,9 @@ function remember(context: RouterContext, tab: ServiceTab, destination: SignalDe
   if (tab !== "metrics") context.tabHistory.eventSearch = destination.search;
 }
 
-// Where a tab reopens. A remembered detail (a trace, a log, a metric) belongs
-// to the service it was opened under, so under another service the tab
-// returns to its list, keeping its filters.
+// Where a tab reopens. What it remembers (an open trace, log or metric, and
+// its filters) describes the service it was last open under, so under another
+// service the tab starts from its unfiltered list.
 export function tabDestination(
   { destinations }: RouterContext["tabHistory"],
   tab: ServiceTab,
@@ -56,7 +56,7 @@ export function tabDestination(
 ): SignalDestination {
   const remembered = destinations[tab];
   if (remembered && remembered.search.service === service) return remembered;
-  return { to: `/${tab}`, search: remembered?.search ?? {} };
+  return { to: `/${tab}`, search: {} };
 }
 
 // Lists and the summary are views of one service; without one, start from the

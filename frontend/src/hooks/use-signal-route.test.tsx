@@ -219,7 +219,7 @@ describe("useScope", () => {
     expect(result.current.query).toBe('service_name:"api" resource.env:prod');
   });
 
-  it("switching service leaves detail views and keeps the window and scope filters", async () => {
+  it("switching service leaves detail views and tab filters, keeping the window and scope filters", async () => {
     const { router, wrapper } = await setup(
       "/logs?service=api&range=6h&scope=resource.env%3Aprod&q=timeout",
     );
@@ -229,14 +229,10 @@ describe("useScope", () => {
       await result.current.setService("web");
     });
     expect(router.state.location.pathname).toBe("/traces");
-    expect(router.state.location.search).toMatchObject({
+    expect(router.state.location.search).toEqual({
       service: "web",
       range: "6h",
       scope: ["resource.env:prod"],
-    });
-    expect(router.options.context.tabHistory.destinations.logs).toMatchObject({ to: "/logs" });
-    expect(router.options.context.tabHistory.destinations.traces).toMatchObject({
-      to: "/traces",
     });
   });
 

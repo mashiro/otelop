@@ -135,8 +135,8 @@ describe("application routing", () => {
     await screen.findByText("Log route");
     expect(router.state.location.search).toMatchObject({ range: "6h" });
   });
-  it("carries the current service scope into every tab", async () => {
-    await show("/logs?service=web&q=timeout");
+  it("carries the current scope filters into every tab of the service", async () => {
+    await show("/logs?service=api&q=timeout");
     await screen.findByText("Log route");
     await act(async () => {
       await router.navigate({
@@ -158,17 +158,18 @@ describe("application routing", () => {
       scope: ["resource.env:prod"],
     });
   });
-  it("returns a tab to its list when its remembered detail belongs to another service", async () => {
-    await show("/traces/abc?service=api&q=checkout");
+  it("returns a tab to its unfiltered list when it was last open under another service", async () => {
+    await show("/traces/abc?service=api&range=6h&q=checkout&filter=status_code%3Aerror");
     await screen.findByText("Trace route");
     // Through the Services page, which does not pass by the service switcher.
     await act(() => router.navigate({ href: "/" }));
-    await act(() => router.navigate({ href: "/summary?service=web" }));
+    await act(() => router.navigate({ href: "/summary?service=web&range=6h" }));
     await screen.findByText("Summary route");
     fireEvent.click(screen.getByRole("tab", { name: "Traces" }));
     await screen.findByText("Trace route");
     expect(router.state.location.pathname).toBe("/traces");
-    expect(router.state.location.search).toMatchObject({ service: "web", q: "checkout" });
+    // Tab filters describe the previous service's data; the window carries over.
+    expect(router.state.location.search).toEqual({ service: "web", range: "6h" });
   });
   it("reopens a remembered detail of the same service", async () => {
     await show("/traces/abc?service=api");
