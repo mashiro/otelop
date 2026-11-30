@@ -196,6 +196,48 @@ describe("URL-backed signal state", () => {
     expect(router.state.location.search.from).toBe("2026-09-14T00:00:00Z");
   });
 
+  it("keeps the service scope when showing the logs around one", async () => {
+    const { router, wrapper } = await setup(
+      "/logs/focused-log?service=api&scope=resource.env%3Aprod&q=timeout",
+    );
+    const { result } = renderHook(() => useLogSelection(), { wrapper });
+    await act(async () => {
+      await result.current.showSurroundingLogs({
+        mode: "fixed",
+        from: "2026-09-14T00:00:00Z",
+        to: "2026-09-14T00:01:00Z",
+      });
+    });
+    expect(router.state.location.search).toEqual({
+      service: "api",
+      scope: ["resource.env:prod"],
+      from: "2026-09-14T00:00:00Z",
+      to: "2026-09-14T00:01:00Z",
+    });
+  });
+
+  it("opens related signals without the filters another service left on the tab", async () => {
+    const { router, wrapper } = await setup("/logs?service=api&filter=severity_text%3AERROR");
+    await router.navigate({ to: "/traces", search: { service: "api", q: "checkout" } });
+    await router.navigate({
+      to: "/logs/$logId",
+      params: { logId: "one" },
+      search: { service: "web" },
+    });
+    const { result } = renderHook(() => useRelatedSignals(), { wrapper });
+    await act(async () => {
+      await result.current.navigateToTrace("abc");
+    });
+    expect(router.state.location.search).toEqual({ service: "web" });
+    await act(async () => {
+      await result.current.navigateToLogs("abc");
+    });
+    expect(router.state.location.search).toEqual({
+      service: "web",
+      filter: ['trace_id:"abc"'],
+    });
+  });
+
   it("keeps the service scope when opening related signals", async () => {
     const { router, wrapper } = await setup("/traces/abc?service=api&scope=resource.env%3Aprod");
     const { result } = renderHook(() => useRelatedSignals(), { wrapper });

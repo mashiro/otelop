@@ -66,6 +66,16 @@ describe("ServiceHeader", () => {
     expect(screen.getByRole("link", { name: "Services" }).getAttribute("href")).toBe("/?range=6h");
   });
 
+  it("links back with the time window from Metrics, whose URL carries none", async () => {
+    const { router, wrapper } = await createTestRouter(
+      "/summary?service=checkout&range=6h",
+      createStore(),
+    );
+    await router.navigate({ to: "/metrics", search: { service: "checkout" } });
+    render(<ServiceHeader tab="metrics" />, { wrapper });
+    expect(screen.getByRole("link", { name: "Services" }).getAttribute("href")).toBe("/?range=6h");
+  });
+
   it("shows the time window on event tabs but not on Metrics", async () => {
     const { wrapper } = await createTestRouter("/traces?service=checkout", createStore());
     const view = render(<ServiceHeader tab="summary" />, { wrapper });

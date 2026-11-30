@@ -12,6 +12,7 @@ import {
 import { getDefaultStore } from "jotai";
 import type { ServiceTab } from "@/lib/service-tabs";
 import type { SignalSearch } from "@/lib/route-search";
+import type { SignalDestination, TabHistory } from "@/lib/tab-history";
 import { queryClient } from "@/lib/query-client";
 import {
   eventWindowFromSearch,
@@ -22,19 +23,9 @@ import {
 } from "@/lib/route-search";
 import { initialLoadOptions } from "@/hooks/use-initial-load";
 
-type SignalDestination = { search: SignalSearch } & (
-  | { to: "/summary" | "/traces" | "/logs" | "/metrics"; params?: never }
-  | { to: "/traces/$traceId"; params: { traceId: string } }
-  | { to: "/traces/$traceId/spans/$spanId"; params: { traceId: string; spanId: string } }
-  | { to: "/logs/$logId"; params: { logId: string } }
-  | { to: "/metrics/$serviceName/$name"; params: { serviceName: string; name: string } }
-);
 interface RouterContext {
   store: ReturnType<typeof getDefaultStore>;
-  tabHistory: {
-    destinations: Partial<Record<ServiceTab, SignalDestination>>;
-    eventSearch: SignalSearch;
-  };
+  tabHistory: TabHistory;
 }
 declare module "@tanstack/react-router" {
   interface StaticDataRouteOption {
@@ -44,19 +35,6 @@ declare module "@tanstack/react-router" {
 function remember(context: RouterContext, tab: ServiceTab, destination: SignalDestination) {
   context.tabHistory.destinations[tab] = destination;
   if (tab !== "metrics") context.tabHistory.eventSearch = destination.search;
-}
-
-// Where a tab reopens. What it remembers (an open trace, log or metric, and
-// its filters) describes the service it was last open under, so under another
-// service the tab starts from its unfiltered list.
-export function tabDestination(
-  { destinations }: RouterContext["tabHistory"],
-  tab: ServiceTab,
-  service: string | undefined,
-): SignalDestination {
-  const remembered = destinations[tab];
-  if (remembered && remembered.search.service === service) return remembered;
-  return { to: `/${tab}`, search: {} };
 }
 
 // Lists and the summary are views of one service; without one, start from the

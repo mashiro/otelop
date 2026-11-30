@@ -17,6 +17,8 @@ import type { EventTimeWindow } from "@/lib/event-time-window";
 import type { LogData, MetricData, TraceData } from "@/types/telemetry";
 import type { LogFilter } from "@/lib/log-query-state";
 import { readScope, scopeQuery, scopeSearch } from "@/lib/scope";
+import { tabDestination } from "@/lib/tab-history";
+import type { ServiceTab } from "@/lib/service-tabs";
 
 export function useTimeWindow() {
   const window = useSearch({
@@ -207,8 +209,16 @@ export function useLogSelection() {
       log
         ? navigate({ to: "/logs/$logId", params: { logId: log.id }, search: true })
         : navigate({ to: "/logs", search: true }),
+    // Drops the tab's filters, which would hide the neighbors, but stays
+    // inside the service scope.
     showSurroundingLogs: (window: EventTimeWindow) =>
-      navigate({ to: ".", search: eventWindowSearch(window) }),
+      navigate({
+        to: ".",
+        search: (previous) => ({
+          ...scopeSearch(readScope(previous)),
+          ...eventWindowSearch(window),
+        }),
+      }),
   };
 }
 export function useRelatedSignals() {
@@ -219,18 +229,21 @@ export function useRelatedSignals() {
     ...eventWindowSearch(eventWindowFromSearch(router.state.location.search)),
     ...scopeSearch(readScope(router.state.location.search)),
   });
+  const tabSearch = (tab: ServiceTab) =>
+    tabDestination(
+      router.options.context.tabHistory,
+      tab,
+      readScope(router.state.location.search).service,
+    ).search;
   return {
     navigateToTrace: (traceId: string) =>
       navigate({
         to: "/traces/$traceId",
         params: { traceId },
-        search: {
-          ...router.options.context.tabHistory.destinations.traces?.search,
-          ...windowSearch(),
-        },
+        search: { ...tabSearch("traces"), ...windowSearch() },
       }),
     navigateToLogs: (traceId: string) => {
-      const previous = router.options.context.tabHistory.destinations.logs?.search ?? {};
+      const previous = tabSearch("logs");
       const query = addQueryFilter(
         readFilterQuery(previous),
         draftTerm({ key: "trace_id", operator: "is", value: traceId }),

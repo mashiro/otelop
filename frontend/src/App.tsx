@@ -9,7 +9,7 @@ import { ServiceHeader } from "@/components/services/service-header";
 import { eventWindowFromSearch, eventWindowSearch } from "@/lib/route-search";
 import { SERVICE_TABS, type ServiceTab } from "@/lib/service-tabs";
 import { readScope, scopeSearch } from "@/lib/scope";
-import { tabDestination } from "@/router";
+import { tabDestination } from "@/lib/tab-history";
 
 function App() {
   const router = useRouter();

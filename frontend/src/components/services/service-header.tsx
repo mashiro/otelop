@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { useScope } from "@/hooks/use-signal-route";
 import { AddFilterPopover, FilterChips } from "@/components/filters/signal-filter-bar";
 import { EventWindowControls } from "@/components/common/event-window-controls";
@@ -13,12 +13,15 @@ const WINDOW_TONE = { summary: undefined, traces: "trace", logs: "log" } as cons
 // catalog spans all retained series, so it has none.
 export function ServiceHeader({ tab }: { tab: ServiceTab }) {
   const { scope, setService, setFilters, addFilter } = useScope();
+  const { tabHistory } = useRouter().options.context;
   return (
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
       <nav aria-label="Service scope" className="flex min-w-0 flex-wrap items-center gap-2">
         <Link
           to="/"
-          search={(previous) => eventWindowSearch(eventWindowFromSearch(previous))}
+          // From the tab history, read when the link resolves: the Metrics
+          // URL carries no window.
+          search={() => eventWindowSearch(eventWindowFromSearch(tabHistory.eventSearch))}
           className="rounded-md text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           Services
