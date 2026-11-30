@@ -158,6 +158,26 @@ describe("application routing", () => {
       scope: ["resource.env:prod"],
     });
   });
+  it("returns a tab to its list when its remembered detail belongs to another service", async () => {
+    await show("/traces/abc?service=api&q=checkout");
+    await screen.findByText("Trace route");
+    // Through the Services page, which does not pass by the service switcher.
+    await act(() => router.navigate({ href: "/" }));
+    await act(() => router.navigate({ href: "/summary?service=web" }));
+    await screen.findByText("Summary route");
+    fireEvent.click(screen.getByRole("tab", { name: "Traces" }));
+    await screen.findByText("Trace route");
+    expect(router.state.location.pathname).toBe("/traces");
+    expect(router.state.location.search).toMatchObject({ service: "web", q: "checkout" });
+  });
+  it("reopens a remembered detail of the same service", async () => {
+    await show("/traces/abc?service=api");
+    await screen.findByText("Trace route");
+    await act(() => router.navigate({ href: "/summary?service=api" }));
+    await screen.findByText("Summary route");
+    fireEvent.click(screen.getByRole("tab", { name: "Traces" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/traces/abc"));
+  });
   it.each(["/logs", "/traces", "/metrics", "/summary"])(
     "sends %s without a service to the Services page, keeping the window",
     async (path) => {

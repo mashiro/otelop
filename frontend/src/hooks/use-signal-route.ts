@@ -17,7 +17,6 @@ import type { EventTimeWindow } from "@/lib/event-time-window";
 import type { LogData, MetricData, TraceData } from "@/types/telemetry";
 import type { LogFilter } from "@/lib/log-query-state";
 import { readScope, scopeQuery, scopeSearch } from "@/lib/scope";
-import { SERVICE_TABS } from "@/lib/service-tabs";
 
 export function useTimeWindow() {
   const window = useSearch({
@@ -122,14 +121,10 @@ export function useScope() {
         ? filters.map((filter) => (filter === existing ? { ...filter, enabled: true } : filter))
         : [...filters, newLogFilter(term)];
     });
-  // Detail views and remembered tab destinations belong to the previous
-  // service, so every tab returns to its list; tab filters and the window stay.
+  // The open detail view belongs to the previous service, so the tab returns
+  // to its list; tab filters and the window stay. Other tabs do the same when
+  // opened: see tabDestination.
   const setService = (service: string) => {
-    const { destinations } = router.options.context.tabHistory;
-    for (const { key } of SERVICE_TABS) {
-      const destination = destinations[key];
-      if (destination) destinations[key] = { to: `/${key}`, search: destination.search };
-    }
     const tab = router.state.matches.at(-1)?.staticData.tab ?? "summary";
     return navigate({
       to: `/${tab}`,

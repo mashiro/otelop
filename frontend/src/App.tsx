@@ -9,6 +9,7 @@ import { ServiceHeader } from "@/components/services/service-header";
 import { eventWindowFromSearch, eventWindowSearch } from "@/lib/route-search";
 import { SERVICE_TABS, type ServiceTab } from "@/lib/service-tabs";
 import { readScope, scopeSearch } from "@/lib/scope";
+import { tabDestination } from "@/router";
 
 function App() {
   const router = useRouter();
@@ -28,15 +29,18 @@ function App() {
     select: (state) => state.matches.at(-1)?.staticData.tab,
   });
   const setActiveTab = (tab: ServiceTab) => {
-    const { destinations, eventSearch } = router.options.context.tabHistory;
-    const destination = destinations[tab] ?? { to: `/${tab}` as const, search: {} };
+    const { tabHistory } = router.options.context;
+    const scope = readScope(router.state.location.search);
+    const destination = tabDestination(tabHistory, tab, scope.service);
     void navigate({
       ...destination,
       search: {
         ...destination.search,
-        ...(tab === "metrics" ? {} : eventWindowSearch(eventWindowFromSearch(eventSearch))),
+        ...(tab === "metrics"
+          ? {}
+          : eventWindowSearch(eventWindowFromSearch(tabHistory.eventSearch))),
         // The scope is global: a remembered tab must not resurrect an old one.
-        ...scopeSearch(readScope(router.state.location.search)),
+        ...scopeSearch(scope),
       },
     });
   };

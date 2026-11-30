@@ -46,6 +46,19 @@ function remember(context: RouterContext, tab: ServiceTab, destination: SignalDe
   if (tab !== "metrics") context.tabHistory.eventSearch = destination.search;
 }
 
+// Where a tab reopens. A remembered detail (a trace, a log, a metric) belongs
+// to the service it was opened under, so under another service the tab
+// returns to its list, keeping its filters.
+export function tabDestination(
+  { destinations }: RouterContext["tabHistory"],
+  tab: ServiceTab,
+  service: string | undefined,
+): SignalDestination {
+  const remembered = destinations[tab];
+  if (remembered && remembered.search.service === service) return remembered;
+  return { to: `/${tab}`, search: remembered?.search ?? {} };
+}
+
 // Lists and the summary are views of one service; without one, start from the
 // Services page. Detail URLs (shared links, cross-signal jumps) open as-is.
 function requireService(search: SignalSearch, isLeaf: boolean) {
