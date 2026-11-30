@@ -13,6 +13,11 @@ const t0 = "2026-11-26T00:00:00Z";
 const t1 = "2026-11-26T00:01:00Z";
 const ms = (iso: string) => Date.parse(iso);
 
+const errorType = {
+  errorGroupBy: ["error.type"],
+  isError: ([type = ""]: readonly string[]) => type !== "",
+};
+
 describe("requestSeries", () => {
   it("sums error.type groups per bucket into a rate and an error ratio", () => {
     const { rate, errorRate } = requestSeries(
@@ -27,6 +32,7 @@ describe("requestSeries", () => {
         { groupValues: ["503"], points: [{ timestamp: t0, count: 6 }] },
       ],
       60,
+      errorType.isError,
     );
     expect(rate).toEqual([
       { t: ms(t0), v: 1 },
@@ -36,6 +42,43 @@ describe("requestSeries", () => {
     expect(errorRate).toEqual([
       { t: ms(t0), v: 0.1 },
       { t: ms(t1), v: null },
+    ]);
+  });
+});
+
+describe("a metric reported in milliseconds", () => {
+  it("draws its percentiles in seconds", () => {
+    const [p50, p95] = latencySeries([{ timestamp: t0, p50: 12, p95: 250, p99: null }], 0.001);
+    expect(p50.points).toEqual([{ t: ms(t0), v: 0.012 }]);
+    expect(p95.points).toEqual([{ t: ms(t0), v: 0.25 }]);
+  });
+
+  it("classifies rows by every error attribute and lists their percentiles in seconds", () => {
+    const rows = breakdownRows(
+      [{ groupValues: ["", "GET", "/a"], count: 10, p50: 4, p95: 80, p99: 900 }],
+      [
+        { groupValues: ["", "GET", "/a", "", "200"], count: 8 },
+        { groupValues: ["", "GET", "/a", "", "404"], count: 1 },
+        { groupValues: ["", "GET", "/a", "", "500"], count: 1 },
+      ],
+      10,
+      {
+        errorGroupBy: ["http.response.status_code", "http.status_code"],
+        isError: (values) => Number(values.find(Boolean)) >= 500,
+      },
+      0.001,
+    );
+    expect(rows).toEqual([
+      {
+        key: ["", "GET", "/a"],
+        count: 10,
+        rate: 1,
+        errorRate: 0.1,
+        share: 1,
+        p50: 0.004,
+        p95: 0.08,
+        p99: 0.9,
+      },
     ]);
   });
 });
@@ -159,6 +202,7 @@ describe("breakdownRows", () => {
         { groupValues: ["POST", "/b", "500"], count: 3 },
       ],
       10,
+      errorType,
     );
     expect(rows).toEqual([
       {

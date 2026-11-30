@@ -9,7 +9,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useSummaryBreakdown } from "@/hooks/use-service-summary";
-import type { DistributionSection } from "@/lib/apm-catalog";
+import type { DistributionSection, Resolved } from "@/lib/apm-catalog";
 import { breakdownRows } from "@/lib/apm-series";
 import { formatErrorRate, formatRequests, rateWindowSeconds } from "@/lib/apm-stats";
 import type { EventTimeWindow } from "@/lib/event-time-window";
@@ -39,7 +39,7 @@ export function BreakdownTable({
   description?: string;
   source?: string;
   service: string;
-  section: DistributionSection;
+  section: Resolved<DistributionSection>;
   window: EventTimeWindow;
   scope: string;
   // Headers for the key columns; a single header joins the key values.
@@ -53,7 +53,19 @@ export function BreakdownTable({
 }) {
   const data = useSummaryBreakdown(service, section, window, scope);
   const openTraces = useOpenTraces();
-  const rows = data ? breakdownRows(data.latency, data.errors, rateWindowSeconds(window)) : [];
+  const rows = data
+    ? breakdownRows(
+        data.latency,
+        data.errors,
+        rateWindowSeconds(window),
+        section,
+        section.secondsPerUnit,
+      )
+    : [];
+  const cells = (key: string[]) => {
+    const values = section.rowKey?.(key) ?? key;
+    return columns.length === 1 ? [values.filter(Boolean).join(" · ")] : values;
+  };
   const percentiles = showAllPercentiles ? (["p50", "p95", "p99"] as const) : (["p95"] as const);
   return (
     <SummarySection
@@ -87,17 +99,15 @@ export function BreakdownTable({
                     interactive
                     onClick={() => void openTraces(section.traceFilters(row.key))}
                   >
-                    {(columns.length === 1 ? [row.key.filter(Boolean).join(" · ")] : row.key).map(
-                      (value, index) => (
-                        <TableCell
-                          key={index}
-                          variant="mono"
-                          emphasis={index === 0 && columns.length > 1 ? "muted" : "default"}
-                        >
-                          {value || "—"}
-                        </TableCell>
-                      ),
-                    )}
+                    {cells(row.key).map((value, index) => (
+                      <TableCell
+                        key={index}
+                        variant="mono"
+                        emphasis={index === 0 && columns.length > 1 ? "muted" : "default"}
+                      >
+                        {value || "—"}
+                      </TableCell>
+                    ))}
                     <TableCell>
                       <span className="flex min-w-40 items-center gap-2.5">
                         <Progress

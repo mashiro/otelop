@@ -7,7 +7,22 @@ import {
   summarizeRequests,
 } from "./apm-stats";
 
+const errorTypeSet = ([type = ""]: readonly string[]) => type !== "";
+
 describe("summarizeRequests", () => {
+  it("classifies each group by the rule it is given", () => {
+    const summary = summarizeRequests(
+      [
+        { groupValues: ["200"], count: 8 },
+        { groupValues: ["404"], count: 1 },
+        { groupValues: ["503"], count: 1 },
+      ],
+      10,
+      ([status]) => Number(status) >= 500,
+    );
+    expect(summary).toMatchObject({ total: 10, errors: 1, errorRate: 0.1 });
+  });
+
   it("counts each error.type group once and derives the rate over the window", () => {
     const summary = summarizeRequests(
       [
@@ -16,16 +31,19 @@ describe("summarizeRequests", () => {
         { groupValues: ["timeout"], count: 4 },
       ],
       100,
+      errorTypeSet,
     );
     expect(summary).toEqual({ total: 100, errors: 10, rate: 1, errorRate: 0.1 });
   });
 
   it("has no rate for an unbounded window", () => {
-    expect(summarizeRequests([{ groupValues: [""], count: 5 }], null).rate).toBeNull();
+    expect(
+      summarizeRequests([{ groupValues: [""], count: 5 }], null, errorTypeSet).rate,
+    ).toBeNull();
   });
 
   it("has no error rate when nothing was received", () => {
-    expect(summarizeRequests([], 60)).toEqual({
+    expect(summarizeRequests([], 60, errorTypeSet)).toEqual({
       total: 0,
       errors: 0,
       rate: 0,

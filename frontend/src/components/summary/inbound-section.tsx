@@ -1,6 +1,6 @@
 import { useInboundStats } from "@/hooks/use-inbound-stats";
 import { useSummaryAggregate } from "@/hooks/use-service-summary";
-import { ERROR_GROUP_BY, type InboundSection as Inbound } from "@/lib/apm-catalog";
+import type { InboundSection as Inbound, Resolved } from "@/lib/apm-catalog";
 import { formatErrorRate, formatRate, formatRequests } from "@/lib/apm-stats";
 import { densify, latencySeries, requestSeries } from "@/lib/apm-series";
 import { formatDuration } from "@/lib/format";
@@ -22,28 +22,35 @@ export function InboundSection({
   scope,
 }: {
   service: string;
-  section: Inbound;
+  section: Resolved<Inbound>;
   window: EventTimeWindow;
   scope: string;
 }) {
   const { stats } = useInboundStats(service, window, scope, section);
   const [, setWindow] = useTimeWindow();
   const selectWindow = (next: EventTimeWindow) => void setWindow(next);
-  const statusSeries = useSummaryAggregate(service, section.metric, ERROR_GROUP_BY, window, scope);
+  const statusSeries = useSummaryAggregate(
+    service,
+    section.metric,
+    section.errorGroupBy,
+    window,
+    scope,
+  );
   const percentiles = useSummaryAggregate(service, section.metric, [], window, scope);
   const bucketSeconds = statusSeries.bucketSeconds;
-  const requests = requestSeries(statusSeries.series ?? [], bucketSeconds);
+  const requests = requestSeries(statusSeries.series ?? [], bucketSeconds, section.isError);
   const domain = chartDomain(window, requests.rate);
   const range = { fromMs: domain[0].getTime(), toMs: domain[1].getTime() };
   const rate = densify(requests.rate, range, bucketSeconds, 0);
   const errorRate = densify(requests.errorRate, range, bucketSeconds, null);
-  const latency: ChartLine[] = latencySeries(percentiles.series?.[0]?.points ?? []).map(
-    (series) => ({
-      label: series.label,
-      color: LATENCY_COLORS[series.label as keyof typeof LATENCY_COLORS],
-      points: densify(series.points, range, bucketSeconds, null),
-    }),
-  );
+  const latency: ChartLine[] = latencySeries(
+    percentiles.series?.[0]?.points ?? [],
+    section.secondsPerUnit,
+  ).map((series) => ({
+    label: series.label,
+    color: LATENCY_COLORS[series.label as keyof typeof LATENCY_COLORS],
+    points: densify(series.points, range, bucketSeconds, null),
+  }));
 
   return (
     <>
@@ -80,7 +87,7 @@ export function InboundSection({
           <StatCard
             prominent
             label="Errors"
-            action={<Hint>error.type set</Hint>}
+            action={<Hint>{section.errorRule}</Hint>}
             value={stats ? formatErrorRate(stats.errorRate) : "—"}
             note={stats ? `${stats.errors.toLocaleString()} errors` : undefined}
           >

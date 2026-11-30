@@ -26,7 +26,10 @@ All rules below are owner decisions.
   running out.
 - Niche additions are left out: GenAI, FaaS, DNS, single-framework pages
   (ASP.NET Core, Kestrel, SignalR), system-specific pages (Cosmos DB, gRPC,
-  Dubbo), container and Kubernetes limits, and deprecated metric names.
+  Dubbo), and container and Kubernetes limits.
+- A duration metric that semconv renamed is read under its earlier name when
+  the service does not report the current one (decided 2026-12-01). See
+  "Renamed metrics".
 - Messaging message counts are left out; GC pressure (allocated bytes) is in.
 - Go shows both the goroutine count and the scheduling delay: the count is
   what most Go services report, the delay is the closer saturation signal.
@@ -78,6 +81,40 @@ The same reading of a duration histogram, per called system.
 | Database connection pool | `db.client.connection.count` with `db.client.connection.limit` | `db.client.connection.state` `used` against the limit |
 
 Each row is shown only when the service sends the metric.
+
+## Renamed metrics
+
+Released instrumentation still sends some duration metrics under the name they
+had before semconv renamed them. A section falls back to that name only when
+the service does not report the current one, so a service that sends both is
+never counted twice.
+
+| Section | Current | Earlier name | Last defined in |
+| --- | --- | --- | --- |
+| Inbound HTTP | `http.server.request.duration` | `http.server.duration` | v1.21.0 |
+| Dependency HTTP | `http.client.request.duration` | `http.client.duration` | v1.21.0 |
+| Inbound RPC | `rpc.server.call.duration` | `rpc.server.duration` | v1.38.0 |
+| Dependency RPC | `rpc.client.call.duration` | `rpc.client.duration` | v1.38.0 |
+
+How an earlier name is read:
+
+- **Unit.** The metric's declared unit decides the conversion to seconds, not
+  its name: `http.server.duration` was milliseconds in v1.20.0 and seconds in
+  v1.21.0.
+- **Breakdown.** By the attributes of that version, shown the way the current
+  metric names them: `http.method` or `http.request.method`; `rpc.service` and
+  `rpc.method` joined as `service/method`; `net.peer.name` or `server.address`.
+- **Errors.** These metrics have no `error.type`, so the status code decides,
+  by the rule semconv gives for span status:
+  - HTTP server: 5xx. HTTP client: 4xx and 5xx.
+  - gRPC server: UNKNOWN, DEADLINE_EXCEEDED, UNIMPLEMENTED, INTERNAL,
+    UNAVAILABLE, DATA_LOSS. gRPC client: every code except OK.
+  - A request recorded without a status code is not counted as an error. This
+    undercounts client calls that got no response, and RPC systems other than
+    gRPC, which carry no `rpc.grpc.status_code`.
+
+Left out: metrics that were never semconv names, such as the `db.sql.*`
+connection metrics some database libraries send.
 
 ## Layout decisions
 

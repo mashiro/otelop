@@ -25,6 +25,8 @@ import { EmptyMatches } from "@/components/common/empty-state";
 import { useTimeWindow } from "@/hooks/use-signal-route";
 import { useServices } from "@/hooks/use-services";
 import { useBusiestInboundStats } from "@/hooks/use-inbound-stats";
+import { useReportedMetricsByService } from "@/hooks/use-service-summary";
+import type { ReportedMetrics } from "@/lib/apm-catalog";
 import { eventWindowSearch } from "@/lib/route-search";
 import { formatErrorRate, formatRequests } from "@/lib/apm-stats";
 import { formatDuration, formatRelativeTime } from "@/lib/format";
@@ -37,6 +39,7 @@ type ServiceSummary = ServicesQuery["services"][number];
 export function ServicesPage() {
   const [window] = useTimeWindow();
   const { services, loading, error } = useServices(window);
+  const reportedByService = useReportedMetricsByService(window);
   const [query, setQuery] = useState("");
   const visible = services.filter((service) =>
     service.name.toLowerCase().includes(query.trim().toLowerCase()),
@@ -97,7 +100,12 @@ export function ServicesPage() {
               </TableHeader>
               <TableBody>
                 {visible.map((service) => (
-                  <ServiceRow key={service.name} service={service} window={window} />
+                  <ServiceRow
+                    key={service.name}
+                    service={service}
+                    window={window}
+                    reported={reportedByService && (reportedByService.get(service.name) ?? NONE)}
+                  />
                 ))}
               </TableBody>
             </Table>
@@ -116,9 +124,20 @@ export function ServicesPage() {
   );
 }
 
-function ServiceRow({ service, window }: { service: ServiceSummary; window: EventTimeWindow }) {
+const NONE: ReportedMetrics = new Map();
+
+function ServiceRow({
+  service,
+  window,
+  reported,
+}: {
+  service: ServiceSummary;
+  window: EventTimeWindow;
+  // null until the reported metrics are known.
+  reported: ReportedMetrics | null;
+}) {
   const navigate = useNavigate();
-  const { stats } = useBusiestInboundStats(service.name, window);
+  const { stats } = useBusiestInboundStats(service.name, window, reported);
   const open = () =>
     navigate({
       to: "/summary",

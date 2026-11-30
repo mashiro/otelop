@@ -26,6 +26,14 @@ const services = [
     lastSeen: null,
   },
   {
+    name: "archive",
+    sdkLanguage: "java",
+    traceCount: 5,
+    logCount: 0,
+    metricCount: 12,
+    lastSeen: null,
+  },
+  {
     name: "claude-code",
     sdkLanguage: null,
     traceCount: 0,
@@ -52,19 +60,53 @@ const ledgerInbound: Record<string, unknown> = {
   },
 };
 
+let reportedMetrics: { serviceName: string; name: string; unit: string }[] = [];
+const reports = (serviceName: string, name: string, unit = "s") => ({ serviceName, name, unit });
+
+// Before the rename: milliseconds, and a status code in place of error.type.
+const archiveInbound = {
+  byStatus: [
+    { groupValues: ["0"], count: 1620 },
+    { groupValues: ["5"], count: 90 },
+    { groupValues: ["14"], count: 90 },
+  ],
+  overall: [{ count: 1800, p50: 8, p95: 64, p99: 120 }],
+};
+
 beforeEach(() => {
   queryClient.clear();
+  reportedMetrics = [
+    reports("checkout", "http.server.request.duration"),
+    reports("ledger", "http.server.request.duration"),
+    reports("ledger", "rpc.server.call.duration"),
+    reports("archive", "rpc.server.duration", "ms"),
+  ];
   requestMock.mockReset();
   requestMock.mockImplementation(async (_doc: unknown, vars: Record<string, unknown>) => {
-    if (!("serviceName" in vars)) return { services };
+    // The services list and the reported-metrics list share this shape.
+    if (!("serviceName" in vars)) {
+      // Two metrics per page, so the list has to follow the cursor.
+      const start = Number(vars.after ?? 0);
+      const end = start + 2;
+      return {
+        services,
+        metrics: {
+          items: reportedMetrics.slice(start, end),
+          hasNextPage: end < reportedMetrics.length,
+          endCursor: String(end),
+        },
+      };
+    }
     if (vars.serviceName === "ledger") return ledgerInbound[vars.name as string] ?? none;
+    if (vars.serviceName === "archive" && vars.name === "rpc.server.duration")
+      return archiveInbound;
     if (vars.serviceName === "checkout" && vars.name !== "http.server.request.duration")
       return none;
     if (vars.serviceName === "checkout")
       return {
         byStatus: [
-          { groupValues: ["200", ""], count: 3564 },
-          { groupValues: ["500", "500"], count: 36 },
+          { groupValues: [""], count: 3564 },
+          { groupValues: ["500"], count: 36 },
         ],
         overall: [{ count: 3600, p50: 0.02, p95: 0.118, p99: 0.3 }],
       };
@@ -104,6 +146,45 @@ describe("ServicesPage", () => {
     expect(await within(row).findByText("2/s")).toBeTruthy();
     expect(within(row).getByText("5%")).toBeTruthy();
     expect(within(row).getByText("45.0ms")).toBeTruthy();
+  });
+
+  it("reads a metric under its earlier name when the service reports only that", async () => {
+    await renderPage("/");
+    const row = (await screen.findByText("archive")).closest("tr")!;
+    // 1,800 calls over the hour; of the non-OK codes only UNAVAILABLE is the
+    // server's failure, and 64 is milliseconds.
+    expect(await within(row).findByText("0.5/s")).toBeTruthy();
+    expect(within(row).getByText("5%")).toBeTruthy();
+    expect(within(row).getByText("64.0ms")).toBeTruthy();
+  });
+
+  it("reads every page of reported metrics", async () => {
+    await renderPage("/");
+    // archive's metric sits on the second page.
+    const row = (await screen.findByText("archive")).closest("tr")!;
+    expect(await within(row).findByText("0.5/s")).toBeTruthy();
+    const cursors = requestMock.mock.calls
+      .map(([, vars]) => vars as Record<string, unknown>)
+      .filter((vars) => "after" in vars)
+      .map((vars) => vars.after);
+    expect(cursors).toEqual([null, "2"]);
+  });
+
+  it("asks only for the inbound metrics a service reports", async () => {
+    await renderPage("/");
+    const row = (await screen.findByText("checkout")).closest("tr")!;
+    await within(row).findByText("1/s");
+    const asked = requestMock.mock.calls
+      .map(([, vars]) => vars as Record<string, unknown>)
+      .filter((vars) => "serviceName" in vars)
+      .map((vars) => `${String(vars.serviceName)} ${String(vars.name)}`)
+      .sort();
+    expect(asked).toEqual([
+      "archive rpc.server.duration",
+      "checkout http.server.request.duration",
+      "ledger http.server.request.duration",
+      "ledger rpc.server.call.duration",
+    ]);
   });
 
   it("shows dashes for a service without inbound metrics", async () => {

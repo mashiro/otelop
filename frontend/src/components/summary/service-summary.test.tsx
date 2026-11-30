@@ -9,6 +9,7 @@ const { requestMock } = vi.hoisted(() => ({ requestMock: vi.fn() }));
 vi.mock("@/lib/graphql", () => ({ gqlClient: { request: requestMock } }));
 
 let reported: string[] = [];
+let units: Record<string, string> = {};
 let aggregates: Record<string, unknown[]> = {};
 const level = (value: number) => [
   { groupValues: [], points: [{ timestamp: new Date().toISOString(), value }] },
@@ -17,9 +18,19 @@ const level = (value: number) => [
 beforeEach(() => {
   queryClient.clear();
   aggregates = {};
+  units = {};
   requestMock.mockReset();
   requestMock.mockImplementation(async (_doc: unknown, vars: Record<string, unknown>) => {
-    if (!("serviceName" in vars)) return { metrics: { items: reported.map((name) => ({ name })) } };
+    if (!("serviceName" in vars))
+      return {
+        metrics: {
+          items: reported.map((name) => ({
+            name,
+            unit: units[name] ?? "s",
+            serviceName: "checkout",
+          })),
+        },
+      };
     if ("bucketSeconds" in vars) return { metricAggregate: aggregates[vars.name as string] ?? [] };
     if ("groupBy" in vars && vars.name === "http.client.request.duration")
       return {
@@ -30,6 +41,26 @@ beforeEach(() => {
           { groupValues: ["payments.example.com", ""], count: 96 },
           { groupValues: ["payments.example.com", "404"], count: 4 },
         ],
+      };
+    if ("groupBy" in vars && vars.name === "rpc.server.duration")
+      return {
+        latency: [
+          { groupValues: ["ledger.v1.Ledger", "Post"], count: 200, p50: 8, p95: 64, p99: 120 },
+        ],
+        errors: [
+          { groupValues: ["ledger.v1.Ledger", "Post", "0"], count: 180 },
+          { groupValues: ["ledger.v1.Ledger", "Post", "5"], count: 10 },
+          { groupValues: ["ledger.v1.Ledger", "Post", "14"], count: 10 },
+        ],
+      };
+    if (vars.name === "rpc.server.duration")
+      return {
+        byStatus: [
+          { groupValues: ["0"], count: 180 },
+          { groupValues: ["5"], count: 10 },
+          { groupValues: ["14"], count: 10 },
+        ],
+        overall: [{ count: 200, p50: 8, p95: 64, p99: 120 }],
       };
     if ("groupBy" in vars && vars.name === "db.client.operation.duration")
       return {
@@ -132,6 +163,23 @@ describe("ServiceSummary", () => {
         screen.getByRole("link", { name: `Open ${metric} in Metrics` }).getAttribute("href"),
       ).toContain(`/metrics/checkout/${metric}`);
     }
+  });
+
+  it("fills a section from the metric's earlier name, in seconds and by status code", async () => {
+    reported = ["rpc.server.duration"];
+    units = { "rpc.server.duration": "ms" };
+    await renderSummary("/summary?service=checkout");
+    const inbound = await screen.findByRole("region", { name: "Inbound · RPC" });
+    expect(within(inbound).getByText("rpc.server.duration")).toBeTruthy();
+    expect(within(inbound).getByText("server-side gRPC status")).toBeTruthy();
+    // 10 of 200 calls ended UNAVAILABLE; NOT_FOUND is the caller's mistake.
+    expect(await within(inbound).findByText("5%")).toBeTruthy();
+    expect(within(inbound).getAllByText("64.0ms").length).toBeGreaterThan(0);
+
+    const row = (await screen.findByText("ledger.v1.Ledger/Post")).closest("tr")!;
+    expect(within(row).getByText("5%")).toBeTruthy();
+    expect(within(row).getByText("64.0ms")).toBeTruthy();
+    expect(within(row).getByText("120.0ms")).toBeTruthy();
   });
 
   it("lists dependencies by peer, failing calls by error.type", async () => {

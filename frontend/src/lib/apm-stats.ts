@@ -1,4 +1,3 @@
-import { isErrorGroup } from "./apm-catalog";
 import { eventWindowWidthMs, type EventTimeWindow } from "./event-time-window";
 
 export interface GroupCount {
@@ -15,17 +14,18 @@ export interface RequestSummary {
   errorRate: number | null;
 }
 
-// groups come from a breakdown ending in ERROR_GROUP_BY, so each request sits
-// in exactly one group.
+// groups come from a breakdown by a section's errorGroupBy, so each request
+// sits in exactly one group; isError is that section's rule.
 export function summarizeRequests(
   groups: readonly GroupCount[],
   windowSeconds: number | null,
+  isError: (values: readonly string[]) => boolean,
 ): RequestSummary {
   let total = 0;
   let errors = 0;
   for (const group of groups) {
     total += group.count;
-    if (isErrorGroup(group.groupValues)) errors += group.count;
+    if (isError(group.groupValues)) errors += group.count;
   }
   return {
     total,

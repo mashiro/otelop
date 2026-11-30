@@ -1,4 +1,4 @@
-import type { DistributionSection } from "@/lib/apm-catalog";
+import type { DistributionSection, Resolved } from "@/lib/apm-catalog";
 import type { EventTimeWindow } from "@/lib/event-time-window";
 import { BreakdownTable } from "./breakdown-table";
 import { RuntimeGrid, type PlacedPanel } from "./runtime-section";
@@ -11,7 +11,7 @@ export function DependencySection({
   scope,
 }: {
   service: string;
-  section: DistributionSection;
+  section: Resolved<DistributionSection>;
   // Saturation of what the calls go through, such as the connection pool.
   panels: readonly PlacedPanel[];
   window: EventTimeWindow;

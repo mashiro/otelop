@@ -1,5 +1,5 @@
 import { Temporal } from "temporal-polyfill";
-import { isErrorGroup, type RuntimeKind, type SeriesMatch } from "./apm-catalog";
+import type { DistributionSource, RuntimeKind, SeriesMatch } from "./apm-catalog";
 import { summarizeRequests } from "./apm-stats";
 
 // v null is a gap: no data in that bucket, never a zero.
@@ -47,15 +47,16 @@ interface CountSeries {
   points: readonly { timestamp: string; count?: number | null }[];
 }
 
-// series come from metricAggregate grouped by ERROR_GROUP_BY, all on the
-// same explicit bucket.
+// series come from metricAggregate grouped by a section's errorGroupBy, all
+// on the same explicit bucket.
 export function requestSeries(
   series: readonly CountSeries[],
   bucketSeconds: number,
+  isError: (values: readonly string[]) => boolean,
 ): { rate: ChartPoint[]; errorRate: ChartPoint[] } {
   const buckets = new Map<number, { total: number; errors: number }>();
   for (const group of series) {
-    const failed = isErrorGroup(group.groupValues);
+    const failed = isError(group.groupValues);
     for (const point of group.points) {
       const t = epochMs(point.timestamp);
       const bucket = buckets.get(t) ?? { total: 0, errors: 0 };
@@ -75,6 +76,10 @@ export function requestSeries(
   };
 }
 
+export function scaled(value: number | null | undefined, factor: number): number | null {
+  return value == null ? null : value * factor;
+}
+
 interface PercentilePoint {
   timestamp: string;
   p50?: number | null;
@@ -82,10 +87,17 @@ interface PercentilePoint {
   p99?: number | null;
 }
 
-export function latencySeries(points: readonly PercentilePoint[]): ChartSeries[] {
+// Percentiles arrive in the metric's own unit and leave in seconds.
+export function latencySeries(
+  points: readonly PercentilePoint[],
+  secondsPerUnit = 1,
+): ChartSeries[] {
   return (["p50", "p95", "p99"] as const).map((label) => ({
     label,
-    points: points.map((point) => ({ t: epochMs(point.timestamp), v: point[label] ?? null })),
+    points: points.map((point) => ({
+      t: epochMs(point.timestamp),
+      v: scaled(point[label], secondsPerUnit),
+    })),
   }));
 }
 
@@ -156,16 +168,18 @@ interface LatencyGroup {
   p99?: number | null;
 }
 
-// latency is grouped by the section key; errors by key + ERROR_GROUP_BY, so
-// the trailing value classifies each error group.
+// latency is grouped by the section's groupBy; errors by groupBy +
+// errorGroupBy, so the trailing values classify each error group.
 export function breakdownRows(
   latency: readonly LatencyGroup[],
   errors: readonly { groupValues: readonly string[]; count: number }[],
   windowSeconds: number | null,
+  { errorGroupBy, isError }: Pick<DistributionSource, "errorGroupBy" | "isError">,
+  secondsPerUnit = 1,
 ): BreakdownRow[] {
   const errorGroups = new Map<string, { groupValues: string[]; count: number }[]>();
   for (const group of errors) {
-    const keyLength = group.groupValues.length - 1;
+    const keyLength = group.groupValues.length - errorGroupBy.length;
     const key = JSON.stringify(group.groupValues.slice(0, keyLength));
     const list = errorGroups.get(key) ?? [];
     list.push({ groupValues: group.groupValues.slice(keyLength), count: group.count });
@@ -177,6 +191,7 @@ export function breakdownRows(
       const summary = summarizeRequests(
         errorGroups.get(JSON.stringify(group.groupValues)) ?? [],
         windowSeconds,
+        isError,
       );
       return {
         key: [...group.groupValues],
@@ -184,9 +199,9 @@ export function breakdownRows(
         rate: windowSeconds ? group.count / windowSeconds : null,
         errorRate: summary.errorRate,
         share: busiest > 0 ? group.count / busiest : 0,
-        p50: group.p50 ?? null,
-        p95: group.p95 ?? null,
-        p99: group.p99 ?? null,
+        p50: scaled(group.p50, secondsPerUnit),
+        p95: scaled(group.p95, secondsPerUnit),
+        p99: scaled(group.p99, secondsPerUnit),
       };
     })
     .sort((a, b) => b.count - a.count);

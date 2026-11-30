@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { graphql } from "@/gql";
 import { gqlClient } from "@/lib/graphql";
 import { queryClient } from "@/lib/query-client";
-import { ERROR_GROUP_BY, type DistributionSection } from "@/lib/apm-catalog";
+import type { DistributionSource, ReportedMetrics } from "@/lib/apm-catalog";
 import {
   bucketSecondsForEventWindow,
   eventWindowBounds,
@@ -15,7 +15,22 @@ const ReportedMetricsQuery = graphql(`
     metrics(limit: 0, search: $search, from: $from, to: $to) {
       items {
         name
+        unit
       }
+    }
+  }
+`);
+
+const ReportedMetricsPageQuery = graphql(`
+  query ReportedMetricsPage($after: String, $from: Time, $to: Time) {
+    metrics(limit: 0, after: $after, from: $from, to: $to) {
+      items {
+        name
+        unit
+        serviceName
+      }
+      hasNextPage
+      endCursor
     }
   }
 `);
@@ -124,7 +139,7 @@ export function useReportedMetrics(scope: string, window: EventTimeWindow) {
           search: scope,
           ...eventWindowBounds(window),
         });
-        return new Set(result.metrics.items.map((metric) => metric.name));
+        return new Map(result.metrics.items.map((metric) => [metric.name, metric.unit]));
       },
       enabled: Boolean(scope),
       refetchInterval: refetchInterval(window),
@@ -132,6 +147,43 @@ export function useReportedMetrics(scope: string, window: EventTimeWindow) {
     queryClient,
   );
   return { reported: data ?? null, error: isError, retry: () => void refetch() };
+}
+
+async function reportedMetricsPage(after: string | null, window: EventTimeWindow) {
+  const result = await gqlClient.request(ReportedMetricsPageQuery, {
+    after,
+    ...eventWindowBounds(window),
+  });
+  return result.metrics;
+}
+
+// Every service's reported metrics in the window, from one request; null
+// while loading.
+export function useReportedMetricsByService(window: EventTimeWindow) {
+  const { data } = useQuery(
+    {
+      queryKey: ["summary-reported-by-service", eventWindowKey(window)],
+      queryFn: async () => {
+        const byService = new Map<string, Map<string, string>>();
+        // The server caps a page; a service past the cap would otherwise
+        // read as reporting nothing.
+        let after: string | null = null;
+        do {
+          const metrics = await reportedMetricsPage(after, window);
+          for (const metric of metrics.items) {
+            const reported = byService.get(metric.serviceName) ?? new Map<string, string>();
+            reported.set(metric.name, metric.unit);
+            byService.set(metric.serviceName, reported);
+          }
+          after = metrics.hasNextPage ? (metrics.endCursor ?? null) : null;
+        } while (after);
+        return byService as ReadonlyMap<string, ReportedMetrics>;
+      },
+      refetchInterval: refetchInterval(window),
+    },
+    queryClient,
+  );
+  return data ?? null;
 }
 
 export function useSummaryAggregate(
@@ -167,7 +219,7 @@ export function useSummaryAggregate(
 
 export function useSummaryBreakdown(
   serviceName: string,
-  section: DistributionSection,
+  section: DistributionSource,
   window: EventTimeWindow,
   scope: string,
 ) {
@@ -179,7 +231,7 @@ export function useSummaryBreakdown(
           serviceName,
           name: section.metric,
           groupBy: [...section.groupBy],
-          errorGroupBy: [...section.groupBy, ...ERROR_GROUP_BY],
+          errorGroupBy: [...section.groupBy, ...section.errorGroupBy],
           search: scope,
           ...eventWindowBounds(window),
         }),
