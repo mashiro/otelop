@@ -1,16 +1,9 @@
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { useSummaryAggregate } from "@/hooks/use-service-summary";
 import type { RuntimePanel, RuntimeSeries } from "@/lib/apm-catalog";
 import { densify, limitReading, runtimeSeries } from "@/lib/apm-series";
 import type { EventTimeWindow } from "@/lib/event-time-window";
 import { useTimeWindow } from "@/hooks/use-signal-route";
+import { StatCard } from "./stat-card";
 import { SummarySection } from "./summary-section";
 import { OpenInMetrics } from "./open-in-metrics";
 import { TimeSeriesChart, type ChartLine } from "./time-series-chart";
@@ -140,42 +133,27 @@ function RuntimeCard({
   const latest = raw.findLast((point) => point.v !== null)?.v;
   const format = (value: number) => formatRuntimeValue(value, panel.unit);
   return (
-    <Card size="sm">
-      <CardHeader>
-        <CardDescription>
-          <span className="flex flex-col gap-0.5">
-            <span>{panel.title}</span>
-            <code className="font-mono text-xs">{panel.metric}</code>
-          </span>
-        </CardDescription>
-        <CardTitle>
-          <span className="mt-1 flex items-baseline gap-2">
-            <span className="font-mono text-xl font-semibold">
-              {latest != null ? format(latest) : "—"}
-            </span>
-            {reading && (
-              <span className="text-xs font-normal text-muted-foreground">
-                of {format(reading.value)}
-              </span>
-            )}
-          </span>
-        </CardTitle>
-        <CardAction>
-          <OpenInMetrics service={service} metric={panel.metric} />
-        </CardAction>
-      </CardHeader>
-      <CardContent>
-        <TimeSeriesChart
-          label={`${panel.title} over the window`}
-          height={96}
-          loading={series === null}
-          onSelectWindow={(next) => void setWindow(next)}
-          domain={domain}
-          formatValue={format}
-          axisUnit={RUNTIME_AXIS_UNITS[panel.unit]}
-          lines={lines}
-        />
-      </CardContent>
-    </Card>
+    <StatCard
+      label={
+        <span className="flex flex-col gap-0.5">
+          <span>{panel.title}</span>
+          <code className="font-mono text-xs">{panel.metric}</code>
+        </span>
+      }
+      action={<OpenInMetrics service={service} metric={panel.metric} />}
+      value={latest != null ? format(latest) : "—"}
+      note={reading ? `of ${format(reading.value)}` : undefined}
+    >
+      <TimeSeriesChart
+        label={`${panel.title} over the window`}
+        height={96}
+        loading={series === null}
+        onSelectWindow={(next) => void setWindow(next)}
+        domain={domain}
+        formatValue={format}
+        axisUnit={RUNTIME_AXIS_UNITS[panel.unit]}
+        lines={lines}
+      />
+    </StatCard>
   );
 }

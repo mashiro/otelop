@@ -1,4 +1,3 @@
-import { Card, CardAction, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { useInboundStats } from "@/hooks/use-inbound-stats";
 import { useSummaryAggregate } from "@/hooks/use-service-summary";
 import { ERROR_GROUP_BY, type InboundSection as Inbound } from "@/lib/apm-catalog";
@@ -9,6 +8,7 @@ import type { EventTimeWindow } from "@/lib/event-time-window";
 import { useTimeWindow } from "@/hooks/use-signal-route";
 import { BreakdownTable } from "./breakdown-table";
 import { OpenInMetrics } from "./open-in-metrics";
+import { StatCard } from "./stat-card";
 import { SummarySection } from "./summary-section";
 import { TimeSeriesChart, type ChartLine } from "./time-series-chart";
 import { chartDomain, formatSeconds } from "./summary-format";
@@ -53,11 +53,12 @@ export function InboundSection({
         action={<OpenInMetrics service={service} metric={section.metric} />}
       >
         <div className="grid gap-3 md:grid-cols-3">
-          <KpiCard
-            title={section.countLabel}
-            hint={stats?.rate === null ? "in window" : "per second"}
+          <StatCard
+            prominent
+            label={section.countLabel}
+            action={<Hint>{stats?.rate === null ? "in window" : "per second"}</Hint>}
             value={stats ? formatRequests(stats) : "—"}
-            sub={stats?.rate != null ? `${stats.total.toLocaleString()} in window` : ""}
+            note={stats?.rate != null ? `${stats.total.toLocaleString()} in window` : undefined}
           >
             <TimeSeriesChart
               label={`${section.countLabel} per second`}
@@ -75,12 +76,13 @@ export function InboundSection({
                 },
               ]}
             />
-          </KpiCard>
-          <KpiCard
-            title="Errors"
-            hint="error.type set"
+          </StatCard>
+          <StatCard
+            prominent
+            label="Errors"
+            action={<Hint>error.type set</Hint>}
             value={stats ? formatErrorRate(stats.errorRate) : "—"}
-            sub={stats ? `${stats.errors.toLocaleString()} errors` : ""}
+            note={stats ? `${stats.errors.toLocaleString()} errors` : undefined}
           >
             <TimeSeriesChart
               label="Error rate"
@@ -98,12 +100,12 @@ export function InboundSection({
                 },
               ]}
             />
-          </KpiCard>
-          <KpiCard
-            title="Latency"
-            hint="p95"
+          </StatCard>
+          <StatCard
+            prominent
+            label="Latency"
+            action={<Hint>p95</Hint>}
             value={stats?.p95 != null ? formatDuration(Math.round(stats.p95 * 1e9)) : "—"}
-            sub=""
           >
             <TimeSeriesChart
               label="Latency percentiles"
@@ -133,7 +135,7 @@ export function InboundSection({
                 );
               })}
             </ul>
-          </KpiCard>
+          </StatCard>
         </div>
       </SummarySection>
       <BreakdownTable
@@ -152,36 +154,6 @@ export function InboundSection({
   );
 }
 
-function KpiCard({
-  title,
-  hint,
-  value,
-  sub,
-  children,
-}: {
-  title: string;
-  hint: string;
-  value: string;
-  sub: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <Card size="sm">
-      <CardHeader>
-        <CardDescription>{title}</CardDescription>
-        <CardAction>
-          <span className="text-xs text-muted-foreground">{hint}</span>
-        </CardAction>
-      </CardHeader>
-      <CardContent>
-        <div className="flex flex-col gap-2">
-          <div className="flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-semibold tracking-tight">{value}</span>
-            <span className="text-xs text-muted-foreground">{sub}</span>
-          </div>
-          {children}
-        </div>
-      </CardContent>
-    </Card>
-  );
+function Hint({ children }: { children: string }) {
+  return <span className="text-xs text-muted-foreground">{children}</span>;
 }
