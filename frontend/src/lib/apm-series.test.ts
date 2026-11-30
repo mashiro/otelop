@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { APM_CATALOG } from "./apm-catalog";
+import { Temporal } from "temporal-polyfill";
 import {
   breakdownRows,
   densify,
@@ -11,7 +12,7 @@ import {
 
 const t0 = "2026-11-26T00:00:00Z";
 const t1 = "2026-11-26T00:01:00Z";
-const ms = (iso: string) => Date.parse(iso);
+const ms = (iso: string) => Temporal.Instant.from(iso).epochMilliseconds;
 
 const errorType = {
   errorGroupBy: ["error.type"],

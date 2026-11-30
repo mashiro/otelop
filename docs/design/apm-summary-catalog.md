@@ -100,7 +100,9 @@ How an earlier name is read:
 
 - **Unit.** The metric's declared unit decides the conversion to seconds, not
   its name: `http.server.duration` was milliseconds in v1.20.0 and seconds in
-  v1.21.0.
+  v1.21.0. One conversion applies to the whole metric, so a service that
+  sends the same earlier name in both units within one window gets latency
+  figures that mix them.
 - **Breakdown.** By the attributes of that version, shown the way the current
   metric names them: `http.method` or `http.request.method`; `rpc.service` and
   `rpc.method` joined as `service/method`; `net.peer.name` or `server.address`.

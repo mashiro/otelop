@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { Temporal } from "temporal-polyfill";
 import { ChartHoverProvider, TimeSeriesChart, type ChartLine } from "./time-series-chart";
 import { axisMarginLeft } from "@/lib/chart-axis";
 
@@ -13,7 +14,7 @@ vi.mock("@visx/responsive", () => ({
 
 afterEach(cleanup);
 
-const t0 = Date.parse("2026-11-26T00:00:00Z");
+const t0 = Temporal.Instant.from("2026-11-26T00:00:00Z").epochMilliseconds;
 const minute = 60_000;
 const domain: [Date, Date] = [new Date(t0), new Date(t0 + 10 * minute)];
 // The left gutter fits the widest tick label ("100 ms"); the plot fills the
