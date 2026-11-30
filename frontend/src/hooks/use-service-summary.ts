@@ -101,8 +101,17 @@ function refetchInterval(window: EventTimeWindow) {
   return window.mode === "live" ? LIVE_REFRESH_MS : false;
 }
 
+// The OpenTelemetry SDK's periodic metric reader exports every 60s by default.
+// A narrower bucket holds an export only now and then: lines break into
+// isolated points, and a count landing in one bucket reads as a multiple of
+// its real rate.
+const DEFAULT_EXPORT_INTERVAL_SECONDS = 60;
+
 export function summaryBucketSeconds(window: EventTimeWindow): number {
-  return bucketSecondsForEventWindow(window) ?? ALL_RETAINED_BUCKET_SECONDS;
+  const seconds = bucketSecondsForEventWindow(window);
+  return seconds === null
+    ? ALL_RETAINED_BUCKET_SECONDS
+    : Math.max(DEFAULT_EXPORT_INTERVAL_SECONDS, seconds);
 }
 
 // Metric names the scope reports in the window; null while loading.
