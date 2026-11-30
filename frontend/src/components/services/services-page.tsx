@@ -87,7 +87,7 @@ export function ServicesPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Service</TableHead>
-                  <TableHead>Runtime</TableHead>
+                  <TableHead>SDK</TableHead>
                   <TableHead align="right">Requests</TableHead>
                   <TableHead align="right">Error</TableHead>
                   <TableHead align="right">p95</TableHead>

@@ -62,6 +62,13 @@ describe("ServicesPage", () => {
     expect(within(row).getByText("Go")).toBeTruthy();
   });
 
+  it("heads the telemetry.sdk.language column as SDK, not as a runtime", async () => {
+    await renderPage("/");
+    await screen.findByText("checkout");
+    expect(screen.getByRole("columnheader", { name: "SDK" })).toBeTruthy();
+    expect(screen.queryByRole("columnheader", { name: "Runtime" })).toBeNull();
+  });
+
   it("shows dashes for a service without inbound HTTP metrics", async () => {
     await renderPage("/");
     const row = (await screen.findByText("claude-code")).closest("tr")!;
