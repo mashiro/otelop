@@ -26,7 +26,11 @@ export function InboundSection({
   window: EventTimeWindow;
   scope: string;
 }) {
-  const { stats } = useInboundStats(service, window, scope, section);
+  const {
+    stats,
+    error: statsFailed,
+    retry: retryStats,
+  } = useInboundStats(service, window, scope, section);
   const [, setWindow] = useTimeWindow();
   const selectWindow = (next: EventTimeWindow) => void setWindow(next);
   const statusSeries = useSummaryAggregate(
@@ -37,6 +41,15 @@ export function InboundSection({
     scope,
   );
   const percentiles = useSummaryAggregate(service, section.metric, [], window, scope);
+  // A card's figure and its chart come from two requests; either failing
+  // fails the card, and one button asks for both again.
+  const retryOn = (series: { error: boolean; retry: () => void }) =>
+    series.error || statsFailed
+      ? () => {
+          retryStats();
+          series.retry();
+        }
+      : undefined;
   const bucketSeconds = statusSeries.bucketSeconds;
   const requests = requestSeries(statusSeries.series ?? [], bucketSeconds, section.isError);
   const domain = chartDomain(window, requests.rate);
@@ -71,6 +84,7 @@ export function InboundSection({
               label={`${section.countLabel} per second`}
               area
               loading={statusSeries.series === null}
+              onRetry={retryOn(statusSeries)}
               onSelectWindow={selectWindow}
               domain={domain}
               formatValue={formatRate}
@@ -95,6 +109,7 @@ export function InboundSection({
               label="Error rate"
               area
               loading={statusSeries.series === null}
+              onRetry={retryOn(statusSeries)}
               onSelectWindow={selectWindow}
               domain={domain}
               formatValue={(value) => formatErrorRate(value)}
@@ -117,6 +132,7 @@ export function InboundSection({
             <TimeSeriesChart
               label="Latency percentiles"
               loading={percentiles.series === null}
+              onRetry={retryOn(percentiles)}
               onSelectWindow={selectWindow}
               domain={domain}
               formatValue={formatSeconds}

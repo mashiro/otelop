@@ -96,21 +96,24 @@ function RuntimeCard({
   window: EventTimeWindow;
   scope: string;
 }) {
-  const { series, bucketSeconds } = useSummaryAggregate(
-    service,
-    panel.metric,
-    groupByFor(panel),
-    window,
-    scope,
-  );
-  const limitSeries = useSummaryAggregate(
+  const usage = useSummaryAggregate(service, panel.metric, groupByFor(panel), window, scope);
+  const { series, bucketSeconds } = usage;
+  const limitUsage = useSummaryAggregate(
     service,
     limit?.metric ?? "",
     groupByFor(limit),
     window,
     scope,
     limit !== undefined,
-  ).series;
+  );
+  const limitSeries = limitUsage.series;
+  const retry =
+    usage.error || limitUsage.error
+      ? () => {
+          usage.retry();
+          if (limit) limitUsage.retry();
+        }
+      : undefined;
   const [, setWindow] = useTimeWindow();
   const raw = runtimeSeries(series ?? [], panel, bucketSeconds);
   const domain = chartDomain(window, raw);
@@ -148,6 +151,7 @@ function RuntimeCard({
         label={`${panel.title} over the window`}
         height={96}
         loading={series === null}
+        onRetry={retry}
         onSelectWindow={(next) => void setWindow(next)}
         domain={domain}
         formatValue={format}

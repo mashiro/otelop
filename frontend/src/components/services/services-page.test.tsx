@@ -170,6 +170,19 @@ describe("ServicesPage", () => {
     expect(cursors).toEqual([null, "2"]);
   });
 
+  it("says so when the inbound figures cannot be loaded", async () => {
+    const answer = requestMock.getMockImplementation()!;
+    requestMock.mockImplementation(async (doc: unknown, vars: Record<string, unknown>) => {
+      if ("after" in vars) throw new Error("offline");
+      return answer(doc, vars);
+    });
+    await renderPage("/");
+    await screen.findByText("checkout");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Could not load inbound figures.",
+    );
+  });
+
   it("asks only for the inbound metrics a service reports", async () => {
     await renderPage("/");
     const row = (await screen.findByText("checkout")).closest("tr")!;

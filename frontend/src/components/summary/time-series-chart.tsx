@@ -6,6 +6,7 @@ import { AxisBottom, AxisLeft } from "@visx/axis";
 import { ParentSize } from "@visx/responsive";
 import { curveMonotoneX } from "@visx/curve";
 import { useTooltipInPortal } from "@visx/tooltip";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Item, ItemContent } from "@/components/ui/item";
 import { CHART_TOOLTIP_CLASSNAME, ChartTooltipBody } from "@/components/common/chart-tooltip";
@@ -72,6 +73,7 @@ export function TimeSeriesChart({
   height = 140,
   area = false,
   loading = false,
+  onRetry,
   label,
   onSelectWindow,
 }: {
@@ -83,6 +85,9 @@ export function TimeSeriesChart({
   height?: number;
   area?: boolean;
   loading?: boolean;
+  // Set when the chart's data failed to load; a failure is neither loading
+  // nor an empty window.
+  onRetry?: () => void;
   label: string;
   onSelectWindow?: (window: EventTimeWindow) => void;
 }) {
@@ -91,7 +96,18 @@ export function TimeSeriesChart({
     // them, as in the metric detail view.
     <Item variant="muted" size="xs">
       <ItemContent className="min-w-0">
-        {loading ? (
+        {onRetry ? (
+          <div
+            role="alert"
+            style={{ height }}
+            className="flex items-center justify-center gap-3 text-xs"
+          >
+            <span className="text-destructive">Could not load.</span>
+            <Button variant="outline" size="sm" onClick={onRetry}>
+              Retry
+            </Button>
+          </div>
+        ) : loading ? (
           <Skeleton aria-label={`${label} loading`} className="w-full" style={{ height }} />
         ) : !lines.some((line) => line.points.some((point) => point.v !== null)) ? (
           <div

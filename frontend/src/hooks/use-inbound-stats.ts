@@ -98,11 +98,11 @@ export function useInboundStats(
   search: string,
   section: Resolved<DistributionSection>,
 ) {
-  const { data, isPending } = useQuery(
+  const { data, isPending, isError, refetch } = useQuery(
     inboundStatsOptions(serviceName, window, search, section),
     queryClient,
   );
-  return { stats: data ?? null, loading: isPending };
+  return { stats: data ?? null, loading: isPending, error: isError, retry: () => void refetch() };
 }
 
 // One line of figures for a whole service: those of the inbound section that

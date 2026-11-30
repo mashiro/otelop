@@ -160,7 +160,7 @@ async function reportedMetricsPage(after: string | null, window: EventTimeWindow
 // Every service's reported metrics in the window, from one request; null
 // while loading.
 export function useReportedMetricsByService(window: EventTimeWindow) {
-  const { data } = useQuery(
+  const { data, isError } = useQuery(
     {
       queryKey: ["summary-reported-by-service", eventWindowKey(window)],
       queryFn: async () => {
@@ -183,7 +183,7 @@ export function useReportedMetricsByService(window: EventTimeWindow) {
     },
     queryClient,
   );
-  return data ?? null;
+  return { reportedByService: data ?? null, error: isError };
 }
 
 export function useSummaryAggregate(
@@ -195,7 +195,7 @@ export function useSummaryAggregate(
   enabled = true,
 ) {
   const bucketSeconds = summaryBucketSeconds(window);
-  const { data } = useQuery(
+  const { data, isError, refetch } = useQuery(
     {
       queryKey: ["summary-aggregate", serviceName, metric, groupBy, eventWindowKey(window), scope],
       queryFn: async () =>
@@ -214,7 +214,8 @@ export function useSummaryAggregate(
     },
     queryClient,
   );
-  return { series: data ?? null, bucketSeconds };
+  // series stays null on a failed request; error tells that apart from loading.
+  return { series: data ?? null, bucketSeconds, error: isError, retry: () => void refetch() };
 }
 
 export function useSummaryBreakdown(
@@ -223,7 +224,7 @@ export function useSummaryBreakdown(
   window: EventTimeWindow,
   scope: string,
 ) {
-  const { data } = useQuery(
+  const { data, isError, refetch } = useQuery(
     {
       queryKey: ["summary-breakdown", serviceName, section.metric, eventWindowKey(window), scope],
       queryFn: () =>
@@ -239,5 +240,5 @@ export function useSummaryBreakdown(
     },
     queryClient,
   );
-  return data ?? null;
+  return { data: data ?? null, error: isError, retry: () => void refetch() };
 }

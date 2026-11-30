@@ -39,7 +39,7 @@ type ServiceSummary = ServicesQuery["services"][number];
 export function ServicesPage() {
   const [window] = useTimeWindow();
   const { services, loading, error } = useServices(window);
-  const reportedByService = useReportedMetricsByService(window);
+  const { reportedByService, error: reportedError } = useReportedMetricsByService(window);
   const [query, setQuery] = useState("");
   const visible = services.filter((service) =>
     service.name.toLowerCase().includes(query.trim().toLowerCase()),
@@ -113,6 +113,11 @@ export function ServicesPage() {
           {error && (
             <p role="alert" className="p-4 text-sm text-destructive">
               Could not load services.
+            </p>
+          )}
+          {reportedError && !error && (
+            <p role="alert" className="p-4 text-sm text-destructive">
+              Could not load inbound figures.
             </p>
           )}
         </Card>

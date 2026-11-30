@@ -10,6 +10,8 @@ vi.mock("@/lib/graphql", () => ({ gqlClient: { request: requestMock } }));
 
 let reported: string[] = [];
 let units: Record<string, string> = {};
+// Decides which requests fail; reset to none before each test.
+let failing: (vars: Record<string, unknown>) => boolean = () => false;
 let aggregates: Record<string, unknown[]> = {};
 const level = (value: number) => [
   { groupValues: [], points: [{ timestamp: new Date().toISOString(), value }] },
@@ -19,16 +21,14 @@ beforeEach(() => {
   queryClient.clear();
   aggregates = {};
   units = {};
+  failing = () => false;
   requestMock.mockReset();
   requestMock.mockImplementation(async (_doc: unknown, vars: Record<string, unknown>) => {
+    if (failing(vars)) throw new Error("offline");
     if (!("serviceName" in vars))
       return {
         metrics: {
-          items: reported.map((name) => ({
-            name,
-            unit: units[name] ?? "s",
-            serviceName: "checkout",
-          })),
+          items: reported.map((name) => ({ name, unit: units[name] ?? "s" })),
         },
       };
     if ("bucketSeconds" in vars) return { metricAggregate: aggregates[vars.name as string] ?? [] };
@@ -237,6 +237,48 @@ describe("ServiceSummary", () => {
     for (const [, vars] of requestMock.mock.calls.slice(1)) {
       expect(vars).toMatchObject({ search: 'service_name:"checkout" resource.env:prod' });
     }
+  });
+
+  it("tells a chart that failed to load from one still loading, and retries it", async () => {
+    reported = ["go.memory.used"];
+    aggregates = { "go.memory.used": level(32e6) };
+    failing = (vars) => "bucketSeconds" in vars;
+    await renderSummary("/summary?service=checkout");
+    const runtime = await screen.findByRole("region", { name: "Runtime" });
+    const alert = await within(runtime).findByRole("alert");
+    expect(alert.textContent).toContain("Could not load.");
+    expect(within(runtime).queryByLabelText(/loading$/)).toBeNull();
+
+    failing = () => false;
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(await within(runtime).findByText("32.0 MB")).toBeTruthy();
+    expect(within(runtime).queryByRole("alert")).toBeNull();
+  });
+
+  it("tells a breakdown that failed to load from an empty one, and retries it", async () => {
+    reported = ["http.client.request.duration"];
+    failing = (vars) => "groupBy" in vars && !("bucketSeconds" in vars);
+    await renderSummary("/summary?service=checkout");
+    const http = await screen.findByRole("region", { name: "HTTP" });
+    const alert = await within(http).findByRole("alert");
+    expect(alert.textContent).toContain("Could not load http.");
+
+    failing = () => false;
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(await within(http).findByText("payments.example.com")).toBeTruthy();
+  });
+
+  it("fails an inbound card when its figure cannot be loaded", async () => {
+    reported = ["http.server.request.duration"];
+    failing = (vars) => "errorGroupBy" in vars && !("groupBy" in vars);
+    await renderSummary("/summary?service=checkout");
+    const inbound = await screen.findByRole("region", { name: "Inbound · HTTP" });
+    expect((await within(inbound).findAllByRole("alert")).length).toBe(3);
+
+    failing = () => false;
+    fireEvent.click(within(inbound).getAllByRole("button", { name: "Retry" })[0]);
+    expect((await within(inbound).findAllByText("118.0ms")).length).toBeGreaterThan(0);
+    expect(within(inbound).queryByRole("alert")).toBeNull();
   });
 
   it("offers a retry when the reported metrics cannot be loaded", async () => {
