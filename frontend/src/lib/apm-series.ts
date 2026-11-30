@@ -119,6 +119,22 @@ export function runtimeSeries(
     .map(([t, v]) => ({ t, v: v !== null && spec.kind === "rate" ? v / bucketSeconds : v }));
 }
 
+// A limit far above the usage would stretch the axis until the usage lies
+// flat along its floor, so it is drawn only once the peak reaches half of it.
+const LIMIT_REACH = 2;
+
+// The limit in force (its latest value) and whether the usage came near it.
+// null when no limit was reported in the window.
+export function limitReading(
+  usage: readonly ChartPoint[],
+  limit: readonly ChartPoint[],
+): { value: number; near: boolean } | null {
+  const value = limit.findLast((point) => point.v !== null)?.v;
+  if (value == null) return null;
+  const peak = Math.max(0, ...usage.map((point) => point.v ?? 0));
+  return { value, near: peak > 0 && value <= peak * LIMIT_REACH };
+}
+
 export interface BreakdownRow {
   key: string[];
   count: number;

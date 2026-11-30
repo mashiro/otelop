@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 import { APM_CATALOG } from "./apm-catalog";
-import { breakdownRows, densify, latencySeries, requestSeries, runtimeSeries } from "./apm-series";
+import {
+  breakdownRows,
+  densify,
+  latencySeries,
+  limitReading,
+  requestSeries,
+  runtimeSeries,
+} from "./apm-series";
 
 const t0 = "2026-11-26T00:00:00Z";
 const t1 = "2026-11-26T00:01:00Z";
@@ -53,6 +60,32 @@ describe("densify", () => {
     const grid = densify(points, { fromMs: 37_000 * 1000, toMs: 37_000 * 1000 + 80_000 }, 37, 0);
     expect(grid.map((point) => point.t - 37_000 * 1000)).toEqual([-30_000, 7_000, 44_000]);
     expect(grid.map((point) => point.v)).toEqual([0, 1, 0]);
+  });
+});
+
+describe("limitReading", () => {
+  const usage = (...values: (number | null)[]) => values.map((v, index) => ({ t: index, v }));
+
+  it("reports the latest limit and whether the peak usage came within reach of it", () => {
+    expect(limitReading(usage(3, 4.5, 4), usage(8, 8, 8))).toEqual({ value: 8, near: true });
+    expect(limitReading(usage(4, 4, 4), usage(8, 8))).toEqual({ value: 8, near: true });
+  });
+
+  it("is out of reach while the peak stays under half of the limit", () => {
+    expect(limitReading(usage(0.01, 0.03, 0.02), usage(8, 8, 8))).toEqual({
+      value: 8,
+      near: false,
+    });
+    expect(limitReading(usage(null, 0), usage(8))).toEqual({ value: 8, near: false });
+  });
+
+  it("follows a limit that changed during the window", () => {
+    expect(limitReading(usage(3), usage(4, 16, null))).toEqual({ value: 16, near: false });
+  });
+
+  it("is null when no limit was reported", () => {
+    expect(limitReading(usage(3), usage(null))).toBeNull();
+    expect(limitReading(usage(3), [])).toBeNull();
   });
 });
 

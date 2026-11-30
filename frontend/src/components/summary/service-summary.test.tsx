@@ -9,13 +9,18 @@ const { requestMock } = vi.hoisted(() => ({ requestMock: vi.fn() }));
 vi.mock("@/lib/graphql", () => ({ gqlClient: { request: requestMock } }));
 
 let reported: string[] = [];
+let aggregates: Record<string, unknown[]> = {};
+const level = (value: number) => [
+  { groupValues: [], points: [{ timestamp: new Date().toISOString(), value }] },
+];
 
 beforeEach(() => {
   queryClient.clear();
+  aggregates = {};
   requestMock.mockReset();
   requestMock.mockImplementation(async (_doc: unknown, vars: Record<string, unknown>) => {
     if (!("serviceName" in vars)) return { metrics: { items: reported.map((name) => ({ name })) } };
-    if ("bucketSeconds" in vars) return { metricAggregate: [] };
+    if ("bucketSeconds" in vars) return { metricAggregate: aggregates[vars.name as string] ?? [] };
     if ("groupBy" in vars && vars.name === "http.client.request.duration")
       return {
         latency: [
@@ -163,6 +168,15 @@ describe("ServiceSummary", () => {
     expect(asked).toContainEqual(
       expect.objectContaining({ name: "db.client.connection.limit", groupBy: [] }),
     );
+  });
+
+  it("states the limit beside the latest usage", async () => {
+    reported = ["go.memory.used", "go.memory.limit"];
+    aggregates = { "go.memory.used": level(32e6), "go.memory.limit": level(1e9) };
+    await renderSummary("/summary?service=checkout");
+    const runtime = await screen.findByRole("region", { name: "Runtime" });
+    expect(await within(runtime).findByText("32.0 MB")).toBeTruthy();
+    expect(await within(runtime).findByText("of 1.00 GB")).toBeTruthy();
   });
 
   it("asks the server with the service scope", async () => {

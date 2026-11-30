@@ -1,7 +1,7 @@
 import { Card, CardAction, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { useSummaryAggregate } from "@/hooks/use-service-summary";
 import type { RuntimePanel, RuntimeSeries } from "@/lib/apm-catalog";
-import { densify, runtimeSeries } from "@/lib/apm-series";
+import { densify, limitReading, runtimeSeries } from "@/lib/apm-series";
 import type { EventTimeWindow } from "@/lib/event-time-window";
 import { useTimeWindow } from "@/hooks/use-signal-route";
 import { SummarySection } from "./summary-section";
@@ -118,12 +118,15 @@ function RuntimeCard({
   const lines: ChartLine[] = [
     { label: panel.title, color, points: densify(raw, range, bucketSeconds, null) },
   ];
-  if (limit) {
-    const points = runtimeSeries(limitSeries ?? [], { ...limit, kind: "level" }, bucketSeconds);
+  const limitPoints = limit
+    ? runtimeSeries(limitSeries ?? [], { ...limit, kind: "level" }, bucketSeconds)
+    : [];
+  const reading = limitReading(raw, limitPoints);
+  if (reading?.near) {
     lines.push({
       label: "limit",
       color: "var(--muted-foreground)",
-      points: densify(points, range, bucketSeconds, null),
+      points: densify(limitPoints, range, bucketSeconds, null),
       dashed: true,
     });
   }
@@ -144,8 +147,13 @@ function RuntimeCard({
       </CardHeader>
       <CardContent>
         <div className="flex flex-col gap-2">
-          <span className="font-mono text-xl font-semibold">
-            {latest != null ? format(latest) : "—"}
+          <span className="flex items-baseline gap-2">
+            <span className="font-mono text-xl font-semibold">
+              {latest != null ? format(latest) : "—"}
+            </span>
+            {reading && (
+              <span className="text-xs text-muted-foreground">of {format(reading.value)}</span>
+            )}
           </span>
           <TimeSeriesChart
             label={`${panel.title} over the window`}

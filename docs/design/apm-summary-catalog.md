@@ -83,7 +83,10 @@ Each row is shown only when the service sends the metric.
 
 Owner decisions, 2026-11-26.
 
-- A limit is drawn as a dashed line on the chart of the usage it limits.
+- A limit is stated beside the latest usage ("of 8 cores"). It is also drawn
+  as a dashed line on the usage chart once the peak usage in the window
+  reaches half of it; a limit further away would stretch the axis until the
+  usage lies flat along its floor (decided 2026-12-01).
 - The database connection pool sits in the Database dependency section, next
   to the database operations it slows down.
 - `go.schedule.duration` is drawn as its p95, the default percentile of the
