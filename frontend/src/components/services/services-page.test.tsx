@@ -18,6 +18,14 @@ const services = [
     lastSeen: new Date().toISOString(),
   },
   {
+    name: "ledger",
+    sdkLanguage: "java",
+    traceCount: 10,
+    logCount: 0,
+    metricCount: 20,
+    lastSeen: null,
+  },
+  {
     name: "claude-code",
     sdkLanguage: null,
     traceCount: 0,
@@ -27,11 +35,31 @@ const services = [
   },
 ];
 
+const none = { byStatus: [], overall: [] };
+
+// Mostly gRPC, with a trickle of HTTP health checks.
+const ledgerInbound: Record<string, unknown> = {
+  "http.server.request.duration": {
+    byStatus: [{ groupValues: [""], count: 36 }],
+    overall: [{ count: 36, p50: 0.001, p95: 0.002, p99: 0.003 }],
+  },
+  "rpc.server.call.duration": {
+    byStatus: [
+      { groupValues: [""], count: 6840 },
+      { groupValues: ["UNAVAILABLE"], count: 360 },
+    ],
+    overall: [{ count: 7200, p50: 0.01, p95: 0.045, p99: 0.09 }],
+  },
+};
+
 beforeEach(() => {
   queryClient.clear();
   requestMock.mockReset();
   requestMock.mockImplementation(async (_doc: unknown, vars: Record<string, unknown>) => {
     if (!("serviceName" in vars)) return { services };
+    if (vars.serviceName === "ledger") return ledgerInbound[vars.name as string] ?? none;
+    if (vars.serviceName === "checkout" && vars.name !== "http.server.request.duration")
+      return none;
     if (vars.serviceName === "checkout")
       return {
         byStatus: [
@@ -40,7 +68,7 @@ beforeEach(() => {
         ],
         overall: [{ count: 3600, p50: 0.02, p95: 0.118, p99: 0.3 }],
       };
-    return { byStatus: [], overall: [] };
+    return none;
   });
 });
 afterEach(cleanup);
@@ -69,7 +97,16 @@ describe("ServicesPage", () => {
     expect(screen.queryByRole("columnheader", { name: "Runtime" })).toBeNull();
   });
 
-  it("shows dashes for a service without inbound HTTP metrics", async () => {
+  it("shows the busiest inbound protocol for a service that reports several", async () => {
+    await renderPage("/");
+    const row = (await screen.findByText("ledger")).closest("tr")!;
+    // 7,200 RPC calls over the one-hour window outweigh 36 HTTP requests.
+    expect(await within(row).findByText("2/s")).toBeTruthy();
+    expect(within(row).getByText("5%")).toBeTruthy();
+    expect(within(row).getByText("45.0ms")).toBeTruthy();
+  });
+
+  it("shows dashes for a service without inbound metrics", async () => {
     await renderPage("/");
     const row = (await screen.findByText("claude-code")).closest("tr")!;
     expect(within(row).getAllByText("—").length).toBeGreaterThanOrEqual(4);

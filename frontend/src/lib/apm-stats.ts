@@ -35,6 +35,16 @@ export function summarizeRequests(
   };
 }
 
+// The candidate with the most requests; the earlier one wins a tie. null
+// candidates are metrics the service does not report.
+export function busiest<T extends { total: number }>(candidates: readonly (T | null)[]): T | null {
+  let best: T | null = null;
+  for (const candidate of candidates) {
+    if (candidate && (best === null || candidate.total > best.total)) best = candidate;
+  }
+  return best;
+}
+
 export function formatRate(perSecond: number): string {
   if (perSecond === 0) return "0/s";
   if (perSecond < 0.01) return "<0.01/s";

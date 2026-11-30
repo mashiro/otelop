@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { formatErrorRate, formatRate, formatRequests, summarizeRequests } from "./apm-stats";
+import {
+  busiest,
+  formatErrorRate,
+  formatRate,
+  formatRequests,
+  summarizeRequests,
+} from "./apm-stats";
 
 describe("summarizeRequests", () => {
   it("counts each error.type group once and derives the rate over the window", () => {
@@ -25,6 +31,21 @@ describe("summarizeRequests", () => {
       rate: 0,
       errorRate: null,
     });
+  });
+});
+
+describe("busiest", () => {
+  it("picks the candidate with the most requests in the window", () => {
+    expect(busiest([{ total: 3 }, null, { total: 40 }])).toEqual({ total: 40 });
+  });
+
+  it("keeps the earlier candidate on a tie", () => {
+    const first = { total: 5, id: "first" };
+    expect(busiest([first, { total: 5, id: "second" }])).toBe(first);
+  });
+
+  it("is null when no candidate is reported", () => {
+    expect(busiest([null, null])).toBeNull();
   });
 });
 

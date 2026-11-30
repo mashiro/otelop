@@ -88,3 +88,14 @@ Owner decisions, 2026-11-26.
   to the database operations it slows down.
 - `go.schedule.duration` is drawn as its p95, the default percentile of the
   breakdown tables.
+
+## Services list
+
+Owner decision, 2026-12-01.
+
+- A service's row shows the requests, errors and p95 of one inbound metric:
+  the one that received the most requests in the window. This is how Datadog
+  picks a service's primary operation.
+- Inbound metrics are not added together. One request can be recorded by two
+  of them (an HTTP request carrying an RPC call), and percentiles of different
+  histograms cannot be merged.

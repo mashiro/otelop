@@ -24,7 +24,7 @@ import { EventWindowControls } from "@/components/common/event-window-controls";
 import { EmptyMatches } from "@/components/common/empty-state";
 import { useTimeWindow } from "@/hooks/use-signal-route";
 import { useServices } from "@/hooks/use-services";
-import { useInboundStats } from "@/hooks/use-inbound-stats";
+import { useBusiestInboundStats } from "@/hooks/use-inbound-stats";
 import { eventWindowSearch } from "@/lib/route-search";
 import { formatErrorRate, formatRequests } from "@/lib/apm-stats";
 import { formatDuration, formatRelativeTime } from "@/lib/format";
@@ -48,8 +48,8 @@ export function ServicesPage() {
         <div className="flex flex-col gap-1">
           <h1 className="text-xl font-semibold tracking-tight">Services</h1>
           <p className="text-sm text-muted-foreground">
-            Every service.name that sent traces, metrics, or logs. Inbound figures come from
-            http.server.request.duration.
+            Every service.name that sent traces, metrics, or logs. Requests, errors, and p95 are
+            those of the busiest inbound protocol: HTTP, RPC, or messaging.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -110,7 +110,7 @@ export function ServicesPage() {
         </Card>
       )}
       <p className="text-xs text-muted-foreground">
-        — : the service does not report http.server.request.duration in this window.
+        — : the service reports no inbound duration metric in this window.
       </p>
     </div>
   );
@@ -118,7 +118,7 @@ export function ServicesPage() {
 
 function ServiceRow({ service, window }: { service: ServiceSummary; window: EventTimeWindow }) {
   const navigate = useNavigate();
-  const { stats } = useInboundStats(service.name, window);
+  const { stats } = useBusiestInboundStats(service.name, window);
   const open = () =>
     navigate({
       to: "/summary",
