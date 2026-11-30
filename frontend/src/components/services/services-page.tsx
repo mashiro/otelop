@@ -48,8 +48,8 @@ export function ServicesPage() {
         <div className="flex flex-col gap-1">
           <h1 className="text-xl font-semibold tracking-tight">Services</h1>
           <p className="text-sm text-muted-foreground">
-            Every service.name that sent traces, metrics, or logs. Requests, errors, and p95 are
-            those of the busiest inbound protocol: HTTP, RPC, or messaging.
+            Every service.name that sent traces, metrics, or logs. Inbound figures cover its busiest
+            protocol: HTTP, RPC, or messaging.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
