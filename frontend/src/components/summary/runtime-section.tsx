@@ -1,4 +1,11 @@
-import { Card, CardAction, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { useSummaryAggregate } from "@/hooks/use-service-summary";
 import type { RuntimePanel, RuntimeSeries } from "@/lib/apm-catalog";
 import { densify, limitReading, runtimeSeries } from "@/lib/apm-series";
@@ -141,31 +148,33 @@ function RuntimeCard({
             <code className="font-mono text-xs">{panel.metric}</code>
           </span>
         </CardDescription>
+        <CardTitle>
+          <span className="mt-1 flex items-baseline gap-2">
+            <span className="font-mono text-xl font-semibold">
+              {latest != null ? format(latest) : "—"}
+            </span>
+            {reading && (
+              <span className="text-xs font-normal text-muted-foreground">
+                of {format(reading.value)}
+              </span>
+            )}
+          </span>
+        </CardTitle>
         <CardAction>
           <OpenInMetrics service={service} metric={panel.metric} />
         </CardAction>
       </CardHeader>
       <CardContent>
-        <div className="flex flex-col gap-2">
-          <span className="flex items-baseline gap-2">
-            <span className="font-mono text-xl font-semibold">
-              {latest != null ? format(latest) : "—"}
-            </span>
-            {reading && (
-              <span className="text-xs text-muted-foreground">of {format(reading.value)}</span>
-            )}
-          </span>
-          <TimeSeriesChart
-            label={`${panel.title} over the window`}
-            height={72}
-            loading={series === null}
-            onSelectWindow={(next) => void setWindow(next)}
-            domain={domain}
-            formatValue={format}
-            axisUnit={RUNTIME_AXIS_UNITS[panel.unit]}
-            lines={lines}
-          />
-        </div>
+        <TimeSeriesChart
+          label={`${panel.title} over the window`}
+          height={96}
+          loading={series === null}
+          onSelectWindow={(next) => void setWindow(next)}
+          domain={domain}
+          formatValue={format}
+          axisUnit={RUNTIME_AXIS_UNITS[panel.unit]}
+          lines={lines}
+        />
       </CardContent>
     </Card>
   );
