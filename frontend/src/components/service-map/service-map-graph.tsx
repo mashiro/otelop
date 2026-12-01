@@ -1,8 +1,9 @@
 import type { KeyboardEvent, ReactNode } from "react";
-import { curveBasis } from "@visx/curve";
+import { curveCatmullRom } from "@visx/curve";
 import { LinePath } from "@visx/shape";
 import { cn } from "@/lib/utils";
 import {
+  LABEL_CHAR_WIDTH,
   LABEL_HEIGHT,
   LABEL_WIDTH,
   NODE_LABEL_CHARS,
@@ -117,7 +118,7 @@ export function ServiceMapGraph({
             data={link.points}
             x={(point) => point.x}
             y={(point) => point.y}
-            curve={curveBasis}
+            curve={curveCatmullRom}
             fill="none"
             strokeWidth={tone === "selected" ? 2 : 1.5}
             strokeDasharray={link.edge.async ? "6 5" : undefined}
@@ -172,16 +173,18 @@ export function ServiceMapGraph({
       {layout.links.map((link) => {
         const selected = link.id === selectedLinkId;
         const text = linkLabel(link);
+        // Only as wide as its text, so the line shows up to the figure.
+        const width = Math.min(LABEL_WIDTH, text.length * LABEL_CHAR_WIDTH + 12);
         return (
           <Mark
             key={link.id}
-            transform={`translate(${link.labelX - LABEL_WIDTH / 2} ${link.labelY - LABEL_HEIGHT / 2})`}
+            transform={`translate(${link.labelX - width / 2} ${link.labelY - LABEL_HEIGHT / 2})`}
             label={`${names.get(link.source)} to ${names.get(link.target)}: ${text}`}
             pressed={selected}
             onPress={() => onSelectLink(selected ? null : link.id)}
           >
             <rect
-              width={LABEL_WIDTH}
+              width={width}
               height={LABEL_HEIGHT}
               rx={6}
               className={cn(
@@ -190,7 +193,7 @@ export function ServiceMapGraph({
               )}
             />
             <text
-              x={LABEL_WIDTH / 2}
+              x={width / 2}
               y={LABEL_HEIGHT / 2}
               textAnchor="middle"
               dominantBaseline="central"

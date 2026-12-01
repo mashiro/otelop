@@ -173,6 +173,30 @@ func TestServiceMapNamesRemoteSystemsOfUnansweredClientSpans(t *testing.T) {
 	})
 }
 
+func TestServiceMapReadsTheInnermostClientSpan(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	rpc := map[string]string{"rpc.system.name": "grpc", "server.address": "flagd.example.com"}
+	addMapSpans(s, mapStart,
+		// An RPC client span wraps the HTTP client span that carries it.
+		mapSpan{service: "cart", trace: 1, id: 1, name: "flagd/Resolve", kind: ptrace.SpanKindClient, duration: 9 * time.Millisecond, attrs: rpc},
+		mapSpan{service: "cart", trace: 1, id: 2, parent: 1, name: "POST", kind: ptrace.SpanKindClient, duration: 7 * time.Millisecond,
+			attrs: map[string]string{"server.address": "flagd.example.com"}},
+		mapSpan{service: "flagd", trace: 1, id: 3, parent: 2, name: "POST /resolve", kind: ptrace.SpanKindServer},
+		// The same wrapping around a system that sends no spans.
+		mapSpan{service: "cart", trace: 1, id: 4, name: "flagd/Resolve", kind: ptrace.SpanKindClient, duration: 9 * time.Millisecond, attrs: rpc},
+		mapSpan{service: "cart", trace: 1, id: 5, parent: 4, name: "POST", kind: ptrace.SpanKindClient, duration: 7 * time.Millisecond,
+			attrs: map[string]string{"server.address": "flagd.example.com"}},
+	)
+
+	post := ServiceMapOperation{Name: "POST", SpanService: "cart", SpanKind: "Client", ServiceMapStats: flatStats(1, 7)}
+	assertServiceMap(t, serviceMap(t, s, mapFrom, mapTo), []ServiceMapEdge{
+		{Source: "cart", TargetKind: ServiceMapTargetAddress, Target: "flagd.example.com", ServiceMapStats: flatStats(1, 7),
+			Operations: []ServiceMapOperation{post}},
+		{Source: "cart", TargetKind: ServiceMapTargetService, Target: "flagd", ServiceMapStats: flatStats(1, 7),
+			Operations: []ServiceMapOperation{post}},
+	})
+}
+
 func TestServiceMapFollowsSpanLinksAcrossTraces(t *testing.T) {
 	s := openTestStorage(t, Options{})
 	addMapSpans(s, mapStart,

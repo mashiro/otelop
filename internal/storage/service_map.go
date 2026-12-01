@@ -59,7 +59,9 @@ type ServiceMapEdge struct {
 //     span and linked service so a batch is one call. A link to the span's own
 //     parent is already a pair. The linked span may lie outside the window.
 //   - remote: a CLIENT or PRODUCER span with no child in another service,
-//     named by db.system.name, messaging.system.name, or server.address.
+//     named by db.system.name, messaging.system.name, or server.address. A
+//     span with a CLIENT or PRODUCER child is a wrapper (an RPC call around
+//     the HTTP request that carries it) and the child is the call.
 //
 // Spans without a service.name take no part: the UI has no node for them.
 // %s is the CTE selecting the traces to read.
@@ -107,6 +109,10 @@ remote AS (
 	FROM s c
 	WHERE c.call_attributes IS NOT NULL
 		AND NOT EXISTS (SELECT 1 FROM pairs p WHERE p.trace_id = c.trace_id AND p.caller_span_id = c.span_id)
+		AND NOT EXISTS (
+			SELECT 1 FROM s k
+			WHERE k.trace_id = c.trace_id AND k.parent_span_id = c.span_id AND k.call_attributes IS NOT NULL
+		)
 ),
 calls AS (
 	SELECT source, 'service' AS target_kind, target, '' AS target_detail, async, read FROM pairs

@@ -329,7 +329,11 @@ no part. A call is one of:
   may start outside the queried window.
 - A Client or Producer span with no child span in another service: a call to
   a remote system that sends no spans here, named by the span's attributes
-  (see ServiceMapTarget). A span with none of those attributes is not a call.
+  (see ServiceMapTarget). A span with none of those attributes is not a call,
+  nor is one with a Client or Producer child span: it wraps the call its
+  child makes (an RPC call around the HTTP request that carries it).
+  A callee whose spans were not received is such a remote system too, so a
+  service can also appear as an ADDRESS target of the same name.
 """
 type ServiceMapEdge {
   "service.name of the caller."

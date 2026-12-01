@@ -89,8 +89,9 @@ export interface ServiceMapLayout {
 
 export const NODE_WIDTH = 192;
 export const NODE_HEIGHT = 48;
-// Node names are set in the monospace face at 12px (7.2px a character), so
-// the fit is a character count rather than a measurement.
+// Names and figures are set in the monospace face at 12px, so a fit is a
+// character count rather than a measurement.
+export const LABEL_CHAR_WIDTH = 7.2;
 export const NODE_LABEL_CHARS = 23;
 export const LABEL_WIDTH = 96;
 export const LABEL_HEIGHT = 24;
