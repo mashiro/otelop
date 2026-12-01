@@ -101,9 +101,13 @@ export function layoutServiceMap(graph: ServiceMapGraph): ServiceMapLayout {
   // asynchronous edge.
   const dagre = new Graph({ multigraph: true });
   dagre.setGraph({ rankdir: "LR", nodesep: 28, ranksep: 56, marginx: 16, marginy: 16 });
-  for (const node of graph.nodes)
+  // Inserted in id order: dagre's result depends on it, and the edges arrive
+  // most-called first, so a poll would otherwise reshuffle the map.
+  const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  for (const node of graph.nodes.toSorted(byId)) {
     dagre.setNode(node.id, { width: NODE_WIDTH, height: NODE_HEIGHT });
-  for (const link of graph.links) {
+  }
+  for (const link of graph.links.toSorted(byId)) {
     dagre.setEdge(
       link.source,
       link.target,

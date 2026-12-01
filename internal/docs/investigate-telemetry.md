@@ -170,7 +170,8 @@ A target that sends no spans is named by the calling span's attributes,
 returned in `target.attributes`: `db.system.name` with `db.namespace`,
 otherwise `messaging.system.name` with `messaging.destination.name`, otherwise
 `server.address`. A calling span with none of them is not counted. Neither is
-one that has a `Client` or `Producer` child span: its child is the call.
+one whose child span is itself a call, such as an RPC span around the HTTP
+request that carries it: the child is the call.
 
 Read the map with these limits in mind:
 
@@ -188,8 +189,9 @@ attributes, so it can return more traces than `calls` counts: search cannot
 express which service a span's parent or child belongs to.
 
 `trace(traceId:) { serviceMap { ... } }` returns the same edges for one trace.
-A span that links to another trace adds that trace's service as a `source`,
-so a source can have no span in the trace itself.
+It follows span links in both directions: a span the trace links to adds its
+service as a `source`, and a span of another trace that links into this one
+adds its service as a `target`. Either can have no span in the trace itself.
 
 In the browser UI, the Services page shows this map under **Map**
 (`/?view=map`), and a trace's detail view has a **Map** tab.

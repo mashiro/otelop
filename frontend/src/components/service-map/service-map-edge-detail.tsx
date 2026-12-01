@@ -88,7 +88,9 @@ export function ServiceMapEdgeDetail({
                 interactive={!!onOpenOperation}
                 onClick={onOpenOperation && (() => onOpenOperation(operation))}
               >
-                <TableCell variant="mono">{operation.name}</TableCell>
+                <TableCell variant="mono" truncate className="max-w-40" title={operation.name}>
+                  {operation.name}
+                </TableCell>
                 <TableCell variant="mono" align="right">
                   {formatCalls(operation.calls)}
                 </TableCell>

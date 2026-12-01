@@ -105,4 +105,13 @@ describe("TraceServiceMap", () => {
     );
     expect(onSelectSpan).toHaveBeenCalledWith(expect.objectContaining({ spanId: "db" }));
   });
+
+  it("stays on the map when an operation's span is not loaded", async () => {
+    const { map, onSelectSpan } = await renderMap();
+    fireEvent.click(within(map).getByRole("button", { name: /^orders to frontend/ }));
+    fireEvent.click(
+      within(screen.getByRole("region", { name: "Selected call" })).getByText("process"),
+    );
+    expect(onSelectSpan).not.toHaveBeenCalled();
+  });
 });

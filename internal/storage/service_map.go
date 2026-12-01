@@ -60,38 +60,64 @@ type ServiceMapEdge struct {
 //     parent is already a pair. The linked span may lie outside the window.
 //   - remote: a CLIENT or PRODUCER span with no child in another service,
 //     named by db.system.name, messaging.system.name, or server.address. A
-//     span with a CLIENT or PRODUCER child is a wrapper (an RPC call around
-//     the HTTP request that carries it) and the child is the call.
+//     span whose child is itself such a call, or a caller in pairs, is a
+//     wrapper (an RPC call around the HTTP request that carries it) and the
+//     child is the call.
 //
 // Spans without a service.name take no part: the UI has no node for them.
-// %s is the CTE selecting the traces to read.
+// The first %s selects the traces to read, the second the spans whose links
+// are followed.
 const serviceMapQuery = `
 WITH scope_traces AS (%s),
-s AS (
+projected AS (
 	SELECT
 		sp.trace_id, sp.span_id, coalesce(sp.parent_span_id, '') AS parent_span_id, sp.name, coalesce(sp.kind, '') AS kind,
 		(epoch_ns(sp.end_ts) - epoch_ns(sp.start_ts)) / 1000000.0 AS duration_ms,
 		coalesce(sp.status_code = 'Error', false) AS failed,
 		r.service_name AS service,
-		CASE WHEN sp.kind IN ('Client', 'Producer') THEN sp.attributes END AS call_attributes
+		sp.kind IN ('Client', 'Producer') AS calls_out,
+		sp.attributes
 	FROM spans sp
-	JOIN scope_traces w ON w.trace_id = sp.trace_id
 	JOIN resources r ON r.resource_hash = sp.resource_hash
 	WHERE r.service_name <> ''
 ),
+-- Materialized: every later step reads it, and the attribute lookups are the
+-- expensive part of the query.
+s AS MATERIALIZED (
+	SELECT
+		q.* EXCLUDE (named),
+		nullif(named[1], '') AS db_system, nullif(named[2], '') AS messaging_system, nullif(named[3], '') AS address,
+		coalesce(named[4], '') AS db_namespace, coalesce(named[5], '') AS messaging_destination
+	FROM (
+		SELECT
+			p.* EXCLUDE (attributes),
+			-- One pass over the attributes for every name a call can carry.
+			CASE WHEN calls_out THEN json_extract_string(p.attributes, [
+				'/db.system.name', '/messaging.system.name', '/server.address', '/db.namespace', '/messaging.destination.name'
+			]) END AS named
+		FROM projected p JOIN scope_traces w ON w.trace_id = p.trace_id
+	) q
+),
+holders AS (%s),
 pairs AS (
 	SELECT
-		p.trace_id, p.span_id AS caller_span_id,
+		p.trace_id, p.span_id AS caller_span_id, p.parent_span_id AS caller_parent_span_id,
 		p.service AS source, c.service AS target,
 		(p.kind = 'Producer' OR c.kind = 'Consumer') AS async,
-		CASE WHEN p.kind IN ('Client', 'Producer') THEN p ELSE c END AS read
+		CASE WHEN p.calls_out THEN p.name ELSE c.name END AS op_name,
+		CASE WHEN p.calls_out THEN p.service ELSE c.service END AS op_service,
+		CASE WHEN p.calls_out THEN p.kind ELSE c.kind END AS op_kind,
+		CASE WHEN p.calls_out THEN p.duration_ms ELSE c.duration_ms END AS duration_ms,
+		CASE WHEN p.calls_out THEN p.failed ELSE c.failed END AS failed
 	FROM s c
 	JOIN s p ON p.trace_id = c.trace_id AND p.span_id = c.parent_span_id
 	WHERE c.service <> p.service
 ),
 links AS (
-	SELECT DISTINCT h.trace_id, h.span_id, t.service_name AS source, h AS read
-	FROM s h
+	SELECT DISTINCT
+		h.trace_id, h.span_id, t.service_name AS source, h.service AS target,
+		h.name AS op_name, h.kind AS op_kind, h.duration_ms, h.failed
+	FROM holders h
 	JOIN span_links l ON l.source_trace_id = h.trace_id AND l.source_span_id = h.span_id
 	JOIN (
 		SELECT sp.trace_id, sp.span_id, r.service_name
@@ -100,49 +126,43 @@ links AS (
 	WHERE t.service_name <> '' AND t.service_name <> h.service
 		AND NOT (l.trace_id = h.trace_id AND l.span_id = h.parent_span_id)
 ),
+-- Parents of a call: read off the rows already at hand rather than joined.
+wrappers AS (
+	SELECT trace_id, caller_parent_span_id AS span_id FROM pairs
+	UNION ALL
+	SELECT trace_id, parent_span_id FROM s WHERE coalesce(db_system, messaging_system, address) IS NOT NULL
+),
 remote AS (
-	SELECT
-		c.service AS source, c AS read,
-		nullif(json_extract_string(c.call_attributes, '/db.system.name'), '') AS db_system,
-		nullif(json_extract_string(c.call_attributes, '/messaging.system.name'), '') AS messaging_system,
-		nullif(json_extract_string(c.call_attributes, '/server.address'), '') AS address
+	SELECT c.service, c.name, c.kind, c.duration_ms, c.failed, c.db_system, c.messaging_system, c.address, c.db_namespace, c.messaging_destination
 	FROM s c
-	WHERE c.call_attributes IS NOT NULL
-		AND NOT EXISTS (SELECT 1 FROM pairs p WHERE p.trace_id = c.trace_id AND p.caller_span_id = c.span_id)
-		AND NOT EXISTS (
-			SELECT 1 FROM s k
-			WHERE k.trace_id = c.trace_id AND k.parent_span_id = c.span_id AND k.call_attributes IS NOT NULL
-		)
+	ANTI JOIN pairs p ON p.trace_id = c.trace_id AND p.caller_span_id = c.span_id
+	ANTI JOIN wrappers w ON w.trace_id = c.trace_id AND w.span_id = c.span_id
+	WHERE coalesce(c.db_system, c.messaging_system, c.address) IS NOT NULL
 ),
 calls AS (
-	SELECT source, 'service' AS target_kind, target, '' AS target_detail, async, read FROM pairs
+	SELECT source, 'service' AS target_kind, target, '' AS target_detail, async, op_name, op_service, op_kind, duration_ms, failed FROM pairs
 	UNION ALL
-	SELECT source, 'service', read.service, '', true, read FROM links
+	SELECT source, 'service', target, '', true, op_name, target, op_kind, duration_ms, failed FROM links
 	UNION ALL
 	SELECT
-		source,
+		service,
 		CASE WHEN db_system IS NOT NULL THEN 'database' WHEN messaging_system IS NOT NULL THEN 'messaging' ELSE 'address' END,
 		coalesce(db_system, messaging_system, address),
-		CASE
-			WHEN db_system IS NOT NULL THEN coalesce(json_extract_string(read.call_attributes, '/db.namespace'), '')
-			WHEN messaging_system IS NOT NULL THEN coalesce(json_extract_string(read.call_attributes, '/messaging.destination.name'), '')
-			ELSE ''
-		END,
-		false, read
+		CASE WHEN db_system IS NOT NULL THEN db_namespace WHEN messaging_system IS NOT NULL THEN messaging_destination ELSE '' END,
+		false, name, service, kind, duration_ms, failed
 	FROM remote
-	WHERE coalesce(db_system, messaging_system, address) IS NOT NULL
 )
 SELECT
 	source, target_kind, target, target_detail, async,
-	GROUPING(read.name) = 0 AS is_operation,
-	coalesce(read.name, ''), coalesce(read.service, ''), coalesce(read.kind, ''),
-	count(*), count(*) FILTER (WHERE read.failed),
-	quantile_cont(read.duration_ms, 0.5), quantile_cont(read.duration_ms, 0.95), quantile_cont(read.duration_ms, 0.99)
+	GROUPING(op_name) = 0 AS is_operation,
+	coalesce(op_name, ''), coalesce(op_service, ''), coalesce(op_kind, ''),
+	count(*), count(*) FILTER (WHERE failed),
+	quantile_cont(duration_ms, 0.5), quantile_cont(duration_ms, 0.95), quantile_cont(duration_ms, 0.99)
 FROM calls
 WHERE ? = '' OR source = ? OR (target_kind = 'service' AND target = ?)
 GROUP BY GROUPING SETS (
 	(source, target_kind, target, target_detail, async),
-	(source, target_kind, target, target_detail, async, read.name, read.service, read.kind)
+	(source, target_kind, target, target_detail, async, op_name, op_service, op_kind)
 )
 ORDER BY is_operation, count(*) DESC, source, target_kind, target, target_detail, async, 7, 8, 9
 `
@@ -150,6 +170,18 @@ ORDER BY is_operation, count(*) DESC, source, target_kind, target, target_detail
 const (
 	serviceMapWindowTraces = `SELECT trace_id FROM trace_summaries WHERE start_ts >= make_timestamp_ns(?) AND start_ts < make_timestamp_ns(?)`
 	serviceMapOneTrace     = `SELECT ?::VARCHAR AS trace_id`
+
+	// A window attributes a linked call to the linking span's trace, so each
+	// call falls in exactly one window.
+	serviceMapScopeHolders = `SELECT * FROM s`
+	// One trace also shows who linked to it: a producer's trace would
+	// otherwise never show its consumers.
+	serviceMapLinkedHolders = `
+	SELECT * FROM s
+	UNION
+	SELECT p.* EXCLUDE (attributes), NULL, NULL, NULL, NULL, NULL FROM projected p
+	JOIN span_links l ON l.source_trace_id = p.trace_id AND l.source_span_id = p.span_id
+	JOIN scope_traces w ON w.trace_id = l.trace_id`
 )
 
 // ServiceMap aggregates the calls recorded by traces that start in
@@ -160,17 +192,18 @@ func (s *Storage) ServiceMap(ctx context.Context, from, to time.Time, service st
 	defer func() { endStorageSpan(span, err) }()
 	started := time.Now()
 	defer func() { s.recordQuery(ctx, "query_service_map", started, err) }()
-	return s.serviceMap(ctx, serviceMapWindowTraces, []any{timestampNanos(from), timestampNanos(to)}, service)
+	return s.serviceMap(ctx, serviceMapWindowTraces, serviceMapScopeHolders, []any{timestampNanos(from), timestampNanos(to)}, service)
 }
 
-// TraceServiceMap aggregates the calls recorded by one trace. A linked span
-// of another trace contributes its service as the caller.
+// TraceServiceMap aggregates the calls recorded by one trace, following span
+// links to and from other traces: a span this trace links to contributes its
+// service as a caller, and a span that links into this trace as a callee.
 func (s *Storage) TraceServiceMap(ctx context.Context, traceID string) (edges []ServiceMapEdge, err error) {
 	ctx, span := startStorageSpan(ctx, "storage.TraceServiceMap")
 	defer func() { endStorageSpan(span, err) }()
 	started := time.Now()
 	defer func() { s.recordQuery(ctx, "query_trace_service_map", started, err) }()
-	return s.serviceMap(ctx, serviceMapOneTrace, []any{traceID}, "")
+	return s.serviceMap(ctx, serviceMapOneTrace, serviceMapLinkedHolders, []any{traceID}, "")
 }
 
 type serviceMapEdgeKey struct {
@@ -178,9 +211,9 @@ type serviceMapEdgeKey struct {
 	async                        bool
 }
 
-func (s *Storage) serviceMap(ctx context.Context, scope string, scopeArgs []any, service string) ([]ServiceMapEdge, error) {
+func (s *Storage) serviceMap(ctx context.Context, scope, holders string, scopeArgs []any, service string) ([]ServiceMapEdge, error) {
 	args := append(scopeArgs, service, service, service)
-	rows, err := s.DB().QueryContext(ctx, fmt.Sprintf(serviceMapQuery, scope), args...)
+	rows, err := s.DB().QueryContext(ctx, fmt.Sprintf(serviceMapQuery, scope, holders), args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: service map: %w", err)
 	}

@@ -308,9 +308,11 @@ type Trace {
   "Log records whose TraceID matches this trace — correlation join."
   logs: [Log!]!
   """
-  The calls this trace's retained spans record, as in the serviceMap query.
-  A span that links to a span of another trace adds that span's service as a
-  caller, so a source may be a service with no span in this trace.
+  The calls this trace's retained spans record, as in the serviceMap query,
+  with span links followed in both directions: a span this trace links to
+  adds its service as a source, and a span of another trace that links into
+  this one adds its service as a target. Either may have no span in this
+  trace.
   """
   serviceMap: [ServiceMapEdge!]!
 }
@@ -330,8 +332,8 @@ no part. A call is one of:
 - A Client or Producer span with no child span in another service: a call to
   a remote system that sends no spans here, named by the span's attributes
   (see ServiceMapTarget). A span with none of those attributes is not a call,
-  nor is one with a Client or Producer child span: it wraps the call its
-  child makes (an RPC call around the HTTP request that carries it).
+  nor is one whose child span is itself a call: it wraps the call its child
+  makes (an RPC call around the HTTP request that carries it).
   A callee whose spans were not received is such a remote system too, so a
   service can also appear as an ADDRESS target of the same name.
 """

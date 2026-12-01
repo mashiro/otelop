@@ -115,6 +115,18 @@ describe("layoutServiceMap", () => {
     expect(layout.links[0].points.length).toBeGreaterThanOrEqual(2);
   });
 
+  it("does not move nodes when the edges arrive in another order", () => {
+    const edges = [edge("frontend", { name: "checkout" }), edge("frontend", database)];
+    const place = (order: ServiceMapEdge[]) =>
+      Object.fromEntries(
+        layoutServiceMap(buildServiceMap(order, [])).nodes.map((node) => [
+          node.id,
+          [node.x, node.y],
+        ]),
+      );
+    expect(place(edges.toReversed())).toEqual(place(edges));
+  });
+
   it("lays out a cycle and a self-contained service", () => {
     const layout = layoutServiceMap(
       buildServiceMap([edge("a", { name: "b" }), edge("b", { name: "a" })], ["alone"]),

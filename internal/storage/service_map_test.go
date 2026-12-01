@@ -188,10 +188,20 @@ func TestServiceMapReadsTheInnermostClientSpan(t *testing.T) {
 			attrs: map[string]string{"server.address": "flagd.example.com"}},
 	)
 
+	addMapSpans(s, mapStart,
+		// A client child that names nothing (a DNS lookup, a connect) is not
+		// the call; its parent still is.
+		mapSpan{service: "cart", trace: 2, id: 1, name: "GET", kind: ptrace.SpanKindClient, duration: 7 * time.Millisecond,
+			attrs: map[string]string{"server.address": "pay.example.com"}},
+		mapSpan{service: "cart", trace: 2, id: 2, parent: 1, name: "dns.lookup", kind: ptrace.SpanKindClient},
+	)
+
 	post := ServiceMapOperation{Name: "POST", SpanService: "cart", SpanKind: "Client", ServiceMapStats: flatStats(1, 7)}
 	assertServiceMap(t, serviceMap(t, s, mapFrom, mapTo), []ServiceMapEdge{
 		{Source: "cart", TargetKind: ServiceMapTargetAddress, Target: "flagd.example.com", ServiceMapStats: flatStats(1, 7),
 			Operations: []ServiceMapOperation{post}},
+		{Source: "cart", TargetKind: ServiceMapTargetAddress, Target: "pay.example.com", ServiceMapStats: flatStats(1, 7),
+			Operations: []ServiceMapOperation{{Name: "GET", SpanService: "cart", SpanKind: "Client", ServiceMapStats: flatStats(1, 7)}}},
 		{Source: "cart", TargetKind: ServiceMapTargetService, Target: "flagd", ServiceMapStats: flatStats(1, 7),
 			Operations: []ServiceMapOperation{post}},
 	})
@@ -326,6 +336,29 @@ func TestTraceServiceMapCoversOneTrace(t *testing.T) {
 		t.Fatal(err)
 	}
 	stats := flatStats(1, 1)
+	assertServiceMap(t, got, []ServiceMapEdge{{
+		Source: "orders", TargetKind: ServiceMapTargetService, Target: "shipping", Async: true, ServiceMapStats: stats,
+		Operations: []ServiceMapOperation{{Name: "process orders", SpanService: "shipping", SpanKind: "Consumer", ServiceMapStats: stats}},
+	}})
+}
+
+func TestTraceServiceMapShowsWhoLinkedToTheTrace(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	addMapSpans(s, mapStart,
+		mapSpan{service: "orders", trace: 1, id: 1, name: "send orders", kind: ptrace.SpanKindProducer},
+		mapSpan{service: "shipping", trace: 3, id: 1, name: "process orders", kind: ptrace.SpanKindConsumer, duration: 4 * time.Millisecond,
+			links: [][2]byte{{1, 1}}},
+		// Calls of the linking trace itself stay out of the producer's map.
+		mapSpan{service: "shipping", trace: 3, id: 2, parent: 1, name: "GET", kind: ptrace.SpanKindClient,
+			attrs: map[string]string{"server.address": "pay.example.com"}},
+	)
+	s.Sync()
+
+	got, err := s.TraceServiceMap(context.Background(), traceIDHex(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats := flatStats(1, 4)
 	assertServiceMap(t, got, []ServiceMapEdge{{
 		Source: "orders", TargetKind: ServiceMapTargetService, Target: "shipping", Async: true, ServiceMapStats: stats,
 		Operations: []ServiceMapOperation{{Name: "process orders", SpanService: "shipping", SpanKind: "Consumer", ServiceMapStats: stats}},

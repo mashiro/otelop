@@ -139,11 +139,13 @@ export function ServiceMapGraph({
               height={node.height}
               rx={8}
               strokeDasharray={node.kind === "SERVICE" ? undefined : "5 4"}
+              // A service is a raised surface in both themes; a system that
+              // sends no spans is an outline, so the services lead.
               className={cn(
                 node.kind === "SERVICE"
-                  ? "fill-background stroke-border"
-                  : "fill-muted stroke-muted-foreground",
-                open && "group-hover:fill-muted group-focus-visible:stroke-ring",
+                  ? "fill-muted stroke-border"
+                  : "fill-card stroke-muted-foreground",
+                open && "group-hover:stroke-muted-foreground group-focus-visible:stroke-ring",
               )}
             />
             <text x={12} y={20} className="fill-foreground font-mono text-xs font-semibold">
@@ -212,16 +214,13 @@ export function ServiceMapLegend({ remote, async }: { remote: boolean; async: bo
   return (
     <ul className="flex flex-wrap gap-x-5 gap-y-1 border-t border-border px-4 py-2 text-xs text-muted-foreground">
       <li className="flex items-center gap-2">
-        <span
-          className="h-3 w-5 rounded-sm border border-border bg-background"
-          aria-hidden="true"
-        />
+        <span className="h-3 w-5 rounded-sm border border-border bg-muted" aria-hidden="true" />
         Service
       </li>
       {remote && (
         <li className="flex items-center gap-2">
           <span
-            className="h-3 w-5 rounded-sm border border-dashed border-muted-foreground bg-muted"
+            className="h-3 w-5 rounded-sm border border-dashed border-muted-foreground bg-card"
             aria-hidden="true"
           />
           Called system that sends no spans
