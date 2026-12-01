@@ -44,7 +44,7 @@ describe("ServiceMapGraph", () => {
     const whole = width();
     expect(whole).toBeGreaterThanOrEqual(layout.width);
     expect(button("Zoom out").disabled).toBe(true);
-    expect(button("Show the whole map").disabled).toBe(true);
+    expect(button("Reset zoom").disabled).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
     expect(width()).toBeLessThan(whole);
@@ -52,7 +52,7 @@ describe("ServiceMapGraph", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
     expect(width()).toBeLessThan(whole);
 
-    fireEvent.click(screen.getByRole("button", { name: "Show the whole map" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reset zoom" }));
     expect(width()).toBe(whole);
   });
 

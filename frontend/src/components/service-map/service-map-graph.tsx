@@ -8,7 +8,7 @@ import {
 } from "react";
 import { curveCatmullRom } from "@visx/curve";
 import { LinePath } from "@visx/shape";
-import { Maximize, ZoomIn, ZoomOut } from "lucide-react";
+import { RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { cn } from "@/lib/utils";
@@ -332,11 +332,11 @@ export function ServiceMapGraph({
         <Button
           variant="outline"
           size="icon-sm"
-          aria-label="Show the whole map"
+          aria-label="Reset zoom"
           disabled={!zoomed}
           onClick={reset}
         >
-          <Maximize />
+          <RotateCcw />
         </Button>
       </ButtonGroup>
     </div>
