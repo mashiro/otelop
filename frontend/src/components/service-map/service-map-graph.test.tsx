@@ -44,7 +44,6 @@ describe("ServiceMapGraph", () => {
     const whole = width();
     expect(whole).toBeGreaterThanOrEqual(layout.width);
     expect(button("Zoom out").disabled).toBe(true);
-    expect(button("Fit to view").disabled).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
     expect(width()).toBeLessThan(whole);
@@ -54,6 +53,13 @@ describe("ServiceMapGraph", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Fit to view" }));
     expect(width()).toBe(whole);
+  });
+
+  it("names a control on hover", async () => {
+    const { button } = renderGraph();
+    fireEvent.mouseEnter(button("Fit to view"));
+    fireEvent.mouseMove(button("Fit to view"));
+    expect(await screen.findByText("Fit to view")).toBeTruthy();
   });
 
   it("zooms with the wheel", () => {

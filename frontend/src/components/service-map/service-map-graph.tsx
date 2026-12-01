@@ -11,6 +11,7 @@ import { LinePath } from "@visx/shape";
 import { Fullscreen, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import {
   LABEL_CHAR_WIDTH,
@@ -170,6 +171,39 @@ function useMapView(frame: MapBox) {
   };
 }
 
+// An icon alone does not say what it does, so each control names itself on
+// hover and focus.
+function MapControl({
+  label,
+  disabled,
+  onPress,
+  children,
+}: {
+  label: string;
+  disabled?: boolean;
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label={label}
+            disabled={disabled}
+            onClick={onPress}
+          />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 export function ServiceMapGraph({
   layout,
   label,
@@ -317,27 +351,15 @@ export function ServiceMapGraph({
         })}
       </svg>
       <ButtonGroup className="absolute top-2 right-2">
-        <Button variant="outline" size="icon-sm" aria-label="Zoom in" onClick={zoomIn}>
+        <MapControl label="Zoom in" onPress={zoomIn}>
           <ZoomIn />
-        </Button>
-        <Button
-          variant="outline"
-          size="icon-sm"
-          aria-label="Zoom out"
-          disabled={!zoomed}
-          onClick={zoomOut}
-        >
+        </MapControl>
+        <MapControl label="Zoom out" disabled={!zoomed} onPress={zoomOut}>
           <ZoomOut />
-        </Button>
-        <Button
-          variant="outline"
-          size="icon-sm"
-          aria-label="Fit to view"
-          disabled={!zoomed}
-          onClick={reset}
-        >
+        </MapControl>
+        <MapControl label="Fit to view" onPress={reset}>
           <Fullscreen />
-        </Button>
+        </MapControl>
       </ButtonGroup>
     </div>
   );
