@@ -13,6 +13,8 @@ export interface SignalSearch {
   service?: string;
   scope?: string[];
   disabled_scope?: string[];
+  // The services page's alternative to its list.
+  view?: "map";
 }
 
 const LIST_KEYS = new Set(["filter", "disabled_filter", "scope", "disabled_scope"]);
@@ -59,6 +61,7 @@ export function validateSearch(search: Record<string, unknown>): SignalSearch {
     service: text("service") || undefined,
     scope: filters("scope"),
     disabled_scope: filters("disabled_scope"),
+    view: text("view") === "map" ? "map" : undefined,
   };
 }
 

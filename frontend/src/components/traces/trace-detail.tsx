@@ -21,6 +21,7 @@ import { DetailFields, Field, Section } from "@/components/common/detail-field";
 import type { SpanData, TraceData } from "@/types/telemetry";
 import { SpanLinks } from "./span-links";
 import { TraceOverview } from "./trace-overview";
+import { TraceServiceMap } from "./trace-service-map";
 import { traceTimeline, type TimelineRange } from "./trace-timeline";
 import { useState } from "react";
 
@@ -48,6 +49,7 @@ function TraceDetailView({ trace, onClose }: { trace: TraceData; onClose: () => 
   const selectedSpan = trace.spans.find((span) => span.spanId === selectedSpanId) ?? null;
 
   const [range, setRange] = useState<TimelineRange>([0, 100]);
+  const [view, setView] = useState<"waterfall" | "map">("waterfall");
 
   return (
     <DetailPanel
@@ -101,30 +103,53 @@ function TraceDetailView({ trace, onClose }: { trace: TraceData; onClose: () => 
         </>
       }
     >
-      <TraceOverview trace={trace} range={range} onRangeChange={setRange} />
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden xl:flex-row">
-        <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
-          <SpanWaterfall
+      <Tabs
+        value={view}
+        onValueChange={(value) => setView(value === "map" ? "map" : "waterfall")}
+        className="min-h-0 flex-1 gap-0"
+      >
+        <div className="shrink-0 border-b border-border px-4 pb-1">
+          <TabsList variant="line" aria-label="Trace view">
+            <TabsTrigger value="waterfall">Waterfall</TabsTrigger>
+            <TabsTrigger value="map">Map</TabsTrigger>
+          </TabsList>
+        </div>
+        <TabsContent value="waterfall" className="flex min-h-0 flex-col">
+          <TraceOverview trace={trace} range={range} onRangeChange={setRange} />
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden xl:flex-row">
+            <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
+              <SpanWaterfall
+                trace={trace}
+                onSelectSpan={(span) => {
+                  void setSelectedSpanId(span.spanId);
+                }}
+                onOpenLinks={(span) => {
+                  void setSelectedSpanId(span.spanId, "links");
+                }}
+                selectedSpan={selectedSpan}
+                range={range}
+              />
+            </div>
+            {selectedSpan && (
+              <SpanInspector
+                key={`${selectedSpan.traceId}/${selectedSpan.spanId}`}
+                span={selectedSpan}
+                traceStart={traceTimeline(trace).start}
+                onClose={() => setSelectedSpanId(null)}
+              />
+            )}
+          </div>
+        </TabsContent>
+        <TabsContent value="map" className="flex min-h-0 flex-col">
+          <TraceServiceMap
             trace={trace}
             onSelectSpan={(span) => {
+              setView("waterfall");
               void setSelectedSpanId(span.spanId);
             }}
-            onOpenLinks={(span) => {
-              void setSelectedSpanId(span.spanId, "links");
-            }}
-            selectedSpan={selectedSpan}
-            range={range}
           />
-        </div>
-        {selectedSpan && (
-          <SpanInspector
-            key={`${selectedSpan.traceId}/${selectedSpan.spanId}`}
-            span={selectedSpan}
-            traceStart={traceTimeline(trace).start}
-            onClose={() => setSelectedSpanId(null)}
-          />
-        )}
-      </div>
+        </TabsContent>
+      </Tabs>
     </DetailPanel>
   );
 }

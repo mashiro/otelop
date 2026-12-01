@@ -17,6 +17,10 @@ vi.mock("@/hooks/use-span-links", () => ({
 
 vi.mock("@/hooks/use-trace-spans", () => ({ useTraceSpans: () => {} }));
 
+vi.mock("@/hooks/use-service-map", () => ({
+  useTraceServiceMap: () => ({ edges: [], loading: false, error: false, retry: () => {} }),
+}));
+
 beforeEach(() => {
   vi.mocked(useSpanLinks).mockReturnValue({
     data: { pages: [{ items: [] }] },
@@ -37,6 +41,18 @@ async function setup(path: string) {
   render(<TraceDetail />, { wrapper });
   return router;
 }
+
+describe("trace views", () => {
+  it("switches to the service map and back to the waterfall with a service's span selected", async () => {
+    const router = await setup("/traces/t1");
+    fireEvent.click(screen.getByRole("tab", { name: "Map" }));
+    fireEvent.click(await screen.findByRole("button", { name: "frontend, 1 span" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/traces/t1/spans/s1"));
+    expect(screen.getByRole("tab", { name: "Waterfall" }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
+  });
+});
 
 describe("span detail navigation", () => {
   it("opens links from their owning waterfall row without nesting another detail view", async () => {
