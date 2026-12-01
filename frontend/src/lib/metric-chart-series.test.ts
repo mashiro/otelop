@@ -26,7 +26,7 @@ describe("metric chart series", () => {
       makeDataPoint({ id: "b", timestamp: "2024-01-01T00:00:07.800Z", value: 5 }),
     ];
 
-    expect(bucketRawMetricPoints(points, "Sum", fixedWindow)).toEqual([
+    expect(bucketRawMetricPoints(points, { type: "Sum" }, fixedWindow)).toEqual([
       { time: new Date(fixedWindow.from), value: 6 },
     ]);
   });
@@ -37,7 +37,19 @@ describe("metric chart series", () => {
       makeDataPoint({ id: "b", timestamp: "2024-01-01T00:00:10Z", value: 100 }),
     ];
 
-    expect(bucketRawMetricPoints(points, "Gauge", fixedWindow)[0]?.value).toBe(50);
+    expect(bucketRawMetricPoints(points, { type: "Gauge" }, fixedWindow)[0]?.value).toBe(50);
+  });
+
+  // An UpDownCounter is a level: several exports in one bucket must not add up.
+  it("averages a cumulative non-monotonic Sum like the server", () => {
+    const points = [
+      makeDataPoint({ id: "a", timestamp: "2024-01-01T00:00:08Z", value: 60 }),
+      makeDataPoint({ id: "b", timestamp: "2024-01-01T00:00:10Z", value: 70 }),
+    ];
+    const level = { type: "Sum", temporality: "cumulative", isMonotonic: false };
+    expect(bucketRawMetricPoints(points, level, fixedWindow)[0]?.value).toBe(65);
+    const deltaChanges = { type: "Sum", temporality: "delta", isMonotonic: false };
+    expect(bucketRawMetricPoints(points, deltaChanges, fixedWindow)[0]?.value).toBe(130);
   });
 
   it("averages each independent Gauge series before summing them in All", () => {
@@ -48,7 +60,7 @@ describe("metric chart series", () => {
     ];
 
     // worker-1 mean 50 + worker-2 mean 20, matching MetricAggregate.
-    expect(bucketRawMetricPoints(points, "Gauge", fixedWindow)[0]?.value).toBe(70);
+    expect(bucketRawMetricPoints(points, { type: "Gauge" }, fixedWindow)[0]?.value).toBe(70);
   });
 });
 
@@ -63,7 +75,7 @@ describe("buildRawGroupedSeries", () => {
       makeDataPoint({ id: "c", attributes: { region: "us" }, value: 3 }),
     ];
 
-    const series = buildRawGroupedSeries(points, "Sum", liveWindow);
+    const series = buildRawGroupedSeries(points, { type: "Sum" }, liveWindow);
 
     expect(series.map((s) => s.key).sort()).toEqual(['region="eu"', 'region="us"']);
   });
@@ -71,7 +83,7 @@ describe("buildRawGroupedSeries", () => {
   it("labels the no-attributes group explicitly", () => {
     const points = [makeDataPoint({ id: "a", attributes: {}, value: 1 })];
 
-    const series = buildRawGroupedSeries(points, "Sum", liveWindow);
+    const series = buildRawGroupedSeries(points, { type: "Sum" }, liveWindow);
 
     expect(series).toHaveLength(1);
     expect(series[0]?.label).toBe("(no attributes)");
@@ -88,7 +100,7 @@ describe("buildRawGroupedSeries", () => {
       makeDataPoint({ id: "b2", attributes: { g: "b" }, timestamp: "2024-01-01T00:00:05Z" }),
     ];
 
-    const series = buildRawGroupedSeries(points, "Sum", liveWindow);
+    const series = buildRawGroupedSeries(points, { type: "Sum" }, liveWindow);
     const byLabel = new Map(series.map((s) => [s.label, s]));
 
     // Both groups' points collapse into the same coarse bucket boundaries
@@ -106,7 +118,7 @@ describe("buildRawGroupedSeries", () => {
       makeDataPoint({ id: "b", attributes: { region: "eu" } }),
     ];
 
-    const series = buildRawGroupedSeries(points, "Sum", liveWindow);
+    const series = buildRawGroupedSeries(points, { type: "Sum" }, liveWindow);
 
     expect(series.every((s) => typeof s.color === "string" && s.color.length > 0)).toBe(true);
     // Colors are unique per distinct group (see seriesColorIndexes).

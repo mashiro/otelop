@@ -1,5 +1,6 @@
 import { useLiveTraceSearch } from "./use-live-trace-search";
 import { useCallback } from "react";
+import { combineSearch } from "@/lib/scope";
 import { useSetAtom, useStore } from "jotai";
 import { graphql } from "@/gql";
 import type { TracesPageQuery as TracesPageQueryType } from "@/gql/graphql";
@@ -76,8 +77,15 @@ function toTraceData({
 // components/traces/trace-list.tsx; base-ui's Tabs unmounts an inactive tab's
 // panel (see App.tsx), so switching tabs and back naturally resets pagination
 // the same way a range change does.
-export function useTraceListPage(window: EventTimeWindow, search: string): SignalListPage {
-  useLiveTraceSearch(window, search);
+// `scope` (the service scope) is sent with every request, but only the user's
+// own `search` switches the list out of browsing mode.
+export function useTraceListPage(
+  window: EventTimeWindow,
+  search: string,
+  scope = "",
+): SignalListPage {
+  const query = combineSearch(scope, search);
+  useLiveTraceSearch(window, query);
   const replaceTracePage = useSetAtom(replaceTracePageAtom);
   const appendTraces = useSetAtom(appendTracesAtom);
   const appendSearchResults = useSetAtom(appendTraceSearchResultsAtom);
@@ -91,23 +99,26 @@ export function useTraceListPage(window: EventTimeWindow, search: string): Signa
       endCursor: data.traces.endCursor ?? null,
     };
   }, []);
-  const hasTracesBefore = useCallback(async (before: string) => {
-    const data = await gqlClient.request(TracesPageQuery, {
-      from: undefined,
-      to: before,
-      after: null,
-      limit: 1,
-      search: "",
-    });
-    return data.traces.items.length > 0;
-  }, []);
+  const hasTracesBefore = useCallback(
+    async (before: string) => {
+      const data = await gqlClient.request(TracesPageQuery, {
+        from: undefined,
+        to: before,
+        after: null,
+        limit: 1,
+        search: scope,
+      });
+      return data.traces.items.length > 0;
+    },
+    [scope],
+  );
   const getCurrentIds = useCallback(
     () => new Set(store.get(tracesAtom).map((trace) => trace.traceId)),
     [store],
   );
   const replacePage = useCallback(
-    (page: ReplacementPage<TraceData>) => replaceTracePage(page),
-    [replaceTracePage],
+    (page: ReplacementPage<TraceData>) => replaceTracePage({ ...page, scope }),
+    [replaceTracePage, scope],
   );
   const appendPage = useCallback(
     (items: TraceData[]) => {
@@ -120,7 +131,7 @@ export function useTraceListPage(window: EventTimeWindow, search: string): Signa
   return useSignalListPage({
     queryScope: ["traces"],
     window,
-    search,
+    search: query,
     fetchPage,
     getCurrentIds,
     replacePage,

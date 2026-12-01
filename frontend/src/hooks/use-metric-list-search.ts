@@ -16,6 +16,8 @@ const MetricsListQuery = graphql(`
         description
         unit
         type
+        temporality
+        isMonotonic
         serviceName
         resource
         receivedAt

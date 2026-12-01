@@ -810,7 +810,7 @@ func TestMetricPointsWithPredecessors_AcceptsUnboundedWindow(t *testing.T) {
 			}
 		})
 	}
-	series, err := s.MetricAggregate(ctx, "svc", "requests.total", []string{"missing"}, time.Hour, from, to)
+	series, err := s.MetricAggregate(ctx, "svc", "requests.total", []string{"missing"}, time.Hour, from, to, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -887,5 +887,38 @@ func TestMetricsPage_PointCountSkipsOnlyUnresolvedBaselines(t *testing.T) {
 	}
 	if counts["requests.total"] != 5 || counts["requests.delta"] != 2 {
 		t.Fatalf("point counts = %v, want requests.total 5 and requests.delta 2", counts)
+	}
+}
+
+// Clients bucket raw points themselves, so they need the same level-versus-
+// interval classification storage.MetricAggregate applies.
+func TestMetricsPage_ReportsSumTemporalityAndMonotonicity(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	ctx := context.Background()
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	s.AddMetrics(ctx, buildSumWithAttrs("goroutines", "svc", 5, t0, pmetric.AggregationTemporalityCumulative, false, nil))
+	s.AddMetrics(ctx, buildSumWithAttrs("requests", "svc", 5, t0, pmetric.AggregationTemporalityDelta, true, nil))
+	s.AddMetrics(ctx, buildGaugeWithAttrs("temperature", "svc", 5, t0, nil))
+	s.Sync()
+
+	// The metrics list windows by ingestion time, not point time.
+	now := time.Now()
+	items, _, err := s.MetricsPage(ctx, now.Add(-time.Hour), now.Add(time.Hour), nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][2]any{}
+	for _, item := range items {
+		got[item.MetricName] = [2]any{item.Temporality, item.IsMonotonic}
+	}
+	want := map[string][2]any{
+		"goroutines":  {"cumulative", false},
+		"requests":    {"delta", true},
+		"temperature": {"", false},
+	}
+	for name, w := range want {
+		if got[name] != w {
+			t.Errorf("%s = %v, want %v", name, got[name], w)
+		}
 	}
 }

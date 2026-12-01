@@ -44,6 +44,32 @@ describe("MetricChart", () => {
     });
   });
 
+  it("labels the y axis with numbers that fit, leaving annotation units to the header", () => {
+    const metric = makeMetric({
+      name: "go.goroutine.count",
+      unit: "{goroutine}",
+      type: "Gauge",
+      dataPoints: [
+        makeDataPoint({ id: "a", timestamp: "2024-01-01T00:00:00Z", value: 110 }),
+        makeDataPoint({ id: "b", timestamp: "2024-01-01T00:01:00Z", value: 180 }),
+      ],
+    });
+    const { container } = render(
+      <MetricChart
+        metric={metric}
+        facet={null}
+        window={{ mode: "live", range: "all" }}
+        aggregatedSeries={null}
+        onWindowChange={() => {}}
+      />,
+    );
+    const labels = [...container.querySelectorAll(".visx-axis-left text")].map(
+      (label) => label.textContent ?? "",
+    );
+    expect(labels.length).toBeGreaterThan(0);
+    for (const label of labels) expect(label).toMatch(/^-?[\d.]+K?$/);
+  });
+
   it("renders with raw range points and no facet", () => {
     const metric = makeMetric({
       dataPoints: [makeDataPoint({ id: "dp-1", timestamp: "2024-01-01T00:00:00Z", value: 1 })],

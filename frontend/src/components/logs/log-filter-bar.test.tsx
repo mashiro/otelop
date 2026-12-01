@@ -89,7 +89,10 @@ describe("Key / Operator / Value filters", () => {
 
 it("replaces a standard field with an attribute without retaining its old field mapping", async () => {
   const store = createStore();
-  const { router, wrapper } = await createTestRouter("/logs?filter=trace_id%3A%22abc%22", store);
+  const { router, wrapper } = await createTestRouter(
+    "/logs?service=api&filter=trace_id%3A%22abc%22",
+    store,
+  );
   render(
     <>
       <LogAddFilter />

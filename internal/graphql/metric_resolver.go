@@ -25,10 +25,24 @@ type MetricResolver struct {
 	err    error
 }
 
-func (r *MetricResolver) Name() string         { return r.m.MetricName }
-func (r *MetricResolver) Description() string  { return r.m.Description }
-func (r *MetricResolver) Unit() string         { return r.m.Unit }
-func (r *MetricResolver) Type() string         { return r.m.Type }
+func (r *MetricResolver) Name() string        { return r.m.MetricName }
+func (r *MetricResolver) Description() string { return r.m.Description }
+func (r *MetricResolver) Unit() string        { return r.m.Unit }
+func (r *MetricResolver) Type() string        { return r.m.Type }
+
+func (r *MetricResolver) Temporality() *string {
+	if r.m.Type != "Sum" || r.m.Temporality == "" {
+		return nil
+	}
+	return &r.m.Temporality
+}
+
+func (r *MetricResolver) IsMonotonic() *bool {
+	if r.m.Type != "Sum" {
+		return nil
+	}
+	return &r.m.IsMonotonic
+}
 func (r *MetricResolver) ServiceName() string  { return r.m.ServiceName }
 func (r *MetricResolver) ReceivedAt() gql.Time { return gql.Time{Time: r.m.LastSeen} }
 
@@ -120,6 +134,9 @@ func (r *AggregatePointResolver) Count() *float64     { return r.p.Count }
 func (r *AggregatePointResolver) Sum() *float64       { return r.p.Sum }
 func (r *AggregatePointResolver) Min() *float64       { return r.p.Min }
 func (r *AggregatePointResolver) Max() *float64       { return r.p.Max }
+func (r *AggregatePointResolver) P50() *float64       { return r.p.P50 }
+func (r *AggregatePointResolver) P95() *float64       { return r.p.P95 }
+func (r *AggregatePointResolver) P99() *float64       { return r.p.P99 }
 
 type DistributionSeriesResolver struct {
 	series storage.DistributionStatsSeries

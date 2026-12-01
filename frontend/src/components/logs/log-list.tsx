@@ -1,5 +1,6 @@
 import { HelpTooltip } from "@/components/common/help-tooltip";
 import {
+  useScope,
   useSignalQuery,
   useTimeWindow,
   useLogSelection,
@@ -36,11 +37,12 @@ export function LogList() {
   const allLogs = useAtomValue(logsAtom);
   const logCount = useAtomValue(logCountAtom);
   const { state, search, setText } = useSignalQuery("logs");
-  const logs = useAtomValue(useMemo(() => createFilteredLogsAtom(search), [search]));
+  const { query: scope } = useScope();
+  const logs = useAtomValue(useMemo(() => createFilteredLogsAtom(search, scope), [search, scope]));
   const { navigateToTrace } = useRelatedSignals();
   const { log: selectedLog, selectLog: setSelectedLog, showSurroundingLogs } = useLogSelection();
   const [window] = useTimeWindow();
-  const page = useLogListPage(window, search);
+  const page = useLogListPage(window, search, { scope });
   const renderWindowMax = useAtomValue(renderWindowMaxAtom);
   const renderWindow = useRenderWindow({
     items: logs,
@@ -69,7 +71,6 @@ export function LogList() {
           onSearchSubmit={setText}
           searchPlaceholder="Search logs…"
           addFilter={<LogAddFilter />}
-          tone="log"
         />
       }
     >

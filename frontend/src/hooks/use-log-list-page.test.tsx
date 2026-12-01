@@ -4,7 +4,7 @@ import { createStore, Provider } from "jotai";
 import { Temporal } from "temporal-polyfill";
 import type { ReactNode } from "react";
 import { useLogListPage } from "./use-log-list-page";
-import { logsAtom } from "@/stores/telemetry";
+import { logListScopeAtom, logsAtom } from "@/stores/telemetry";
 import { makeLog } from "@/test/factories";
 import type { LogsPageQuery, LogsPageQueryVariables } from "@/gql/graphql";
 import type { ChartTimeRange } from "@/lib/chart-time-range";
@@ -198,9 +198,12 @@ describe("useLogListPage", () => {
       <Provider store={store}>{children}</Provider>
     );
 
-    renderHook(() => useLogListPage({ mode: "live", range: "1m" }, "timeout", "trace-a"), {
-      wrapper,
-    });
+    renderHook(
+      () => useLogListPage({ mode: "live", range: "1m" }, "timeout", { traceId: "trace-a" }),
+      {
+        wrapper,
+      },
+    );
 
     await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(1));
     expect(requestMock.mock.calls[0]?.[1]).toMatchObject({
@@ -292,5 +295,34 @@ describe("useLogListPage", () => {
       }),
     );
     expect(store.get(logsAtom).map((log) => log.id)).toEqual(["new-search"]);
+  });
+});
+
+describe("useLogListPage with a service scope", () => {
+  it("sends the scope with every request but keeps browsing beyond the window", async () => {
+    requestMock.mockResolvedValueOnce({
+      logs: { items: [makeLog({ id: "recent" })], hasNextPage: false, endCursor: "c" },
+    });
+    requestMock.mockResolvedValueOnce({
+      logs: { items: [makeLog({ id: "older" })], hasNextPage: false, endCursor: null },
+    });
+    const store = createStore();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <Provider store={store}>{children}</Provider>
+    );
+    const { result } = renderHook(
+      () => useLogListPage({ mode: "live", range: "5m" }, "", { scope: 'service_name:"api"' }),
+      { wrapper },
+    );
+
+    await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(2));
+    expect(requestMock.mock.calls[0]?.[1].search).toBe('service_name:"api"');
+    expect(requestMock.mock.calls[1]?.[1]).toMatchObject({
+      from: undefined,
+      limit: 1,
+      search: 'service_name:"api"',
+    });
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    expect(store.get(logListScopeAtom)).toBe('service_name:"api"');
   });
 });

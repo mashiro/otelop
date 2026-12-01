@@ -310,18 +310,6 @@ describe("LogList render window (bounded sliding)", () => {
     ).toHaveLength(1);
   });
 
-  it("keeps the time range controls available during text and attribute search", async () => {
-    const store = getDefaultStore();
-    store.set(logsAtom, makeLogs(1));
-    await routing.router.navigate({
-      to: ".",
-      search: { q: "frontend attributes.http.method:GET" },
-    });
-    render(<LogList />);
-    expect(screen.getByRole("combobox", { name: "Time range" })).toBeTruthy();
-    expect(screen.queryByText("All retained data")).toBeNull();
-  });
-
   it("resets the render window to the head when the search changes", async () => {
     const store = getDefaultStore();
     requestMock.mockImplementation(() => new Promise(() => {}));
@@ -415,7 +403,7 @@ describe("LogList render window (bounded sliding)", () => {
 it("keeps search controls available when no logs exist and a filter is active", async () => {
   getDefaultStore().set(totalLogCountAtom, 0);
   getDefaultStore().set(newLogCountAtom, 0);
-  routing = await createTestRouter("/logs?filter=service_name%3A%22missing%22");
+  routing = await createTestRouter("/logs?service=api&filter=service_name%3A%22missing%22");
   render(<LogList />);
   expect(screen.getByRole("textbox", { name: "Search logs…" })).toBeDefined();
   expect(screen.getByRole("button", { name: "Add filter" })).toBeDefined();

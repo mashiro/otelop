@@ -23,7 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { newLogFilter } from "@/lib/log-query-state";
+import { newLogFilter, type LogFilter } from "@/lib/log-query-state";
 import { cn } from "@/lib/utils";
 import {
   logFilterOperators,
@@ -34,39 +34,74 @@ import {
 } from "@/lib/log-filter";
 import { type LogSearchTerm } from "@/lib/log-search";
 
+type FilterSignal = "logs" | "traces" | "metrics";
+
+// What a filter editor may produce and where it draws suggestions from. The
+// service scope edits resource keys only, suggested from every signal.
+export type FilterEditorConfig = {
+  fields: readonly string[];
+  numericFields: readonly string[];
+  signals: readonly FilterSignal[];
+  resourceOnly?: boolean;
+};
+
 type SignalFilterProps = {
   fields: readonly string[];
   numericFields: readonly string[];
-  signal: "logs" | "traces" | "metrics";
+  signal: FilterSignal;
   label: string;
   description?: string;
 };
 
-export function SignalAddFilter({ fields, numericFields, signal, description }: SignalFilterProps) {
-  const { setState } = useSignalQuery(signal);
+function signalConfig({ fields, numericFields, signal }: SignalFilterProps): FilterEditorConfig {
+  return { fields, numericFields, signals: [signal] };
+}
+
+export function SignalAddFilter(props: SignalFilterProps) {
+  const { setState } = useSignalQuery(props.signal);
+  return (
+    <AddFilterPopover
+      config={signalConfig(props)}
+      description={props.description}
+      onAdd={(term) =>
+        void setState((current) => ({
+          ...current,
+          filters: [...current.filters, newLogFilter(term)],
+        }))
+      }
+    />
+  );
+}
+
+export function AddFilterPopover({
+  config,
+  description,
+  onAdd,
+  triggerLabel = "Add filter",
+}: {
+  config: FilterEditorConfig;
+  description?: string;
+  onAdd: (term: LogSearchTerm) => void;
+  triggerLabel?: string;
+}) {
   const [adding, setAdding] = useState(false);
   return (
     <Popover open={adding} onOpenChange={setAdding}>
       <PopoverTrigger render={<Button variant="outline" size="sm" />}>
-        <Plus data-icon="inline-start" /> Add filter
+        <Plus data-icon="inline-start" /> {triggerLabel}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-96 max-w-[calc(100vw-2rem)]">
         <PopoverHeader>
-          <PopoverTitle>Add filter</PopoverTitle>
+          <PopoverTitle>{triggerLabel}</PopoverTitle>
           <PopoverDescription>
             {description ?? "Choose a key, an operator, and a value."}
           </PopoverDescription>
         </PopoverHeader>
         <FilterEditor
-          signal={signal}
-          fields={fields}
-          numericFields={numericFields}
+          config={config}
           onCancel={() => setAdding(false)}
           onApply={(term) => {
-            void setState((current) => ({
-              ...current,
-              filters: [...current.filters, newLogFilter(term)],
-            }));
+            onAdd(term);
             setAdding(false);
           }}
         />
@@ -75,15 +110,38 @@ export function SignalAddFilter({ fields, numericFields, signal, description }: 
   );
 }
 
-export function SignalFilterBar({ fields, numericFields, signal, label }: SignalFilterProps) {
-  const { state, setState } = useSignalQuery(signal);
+export function SignalFilterBar(props: SignalFilterProps) {
+  const { state, setState } = useSignalQuery(props.signal);
+  return (
+    <FilterChips
+      filters={state.filters}
+      onChange={(update) =>
+        void setState((current) => ({ ...current, filters: update(current.filters) }))
+      }
+      label={props.label}
+      config={signalConfig(props)}
+    />
+  );
+}
+
+export function FilterChips({
+  filters,
+  onChange,
+  label,
+  config,
+}: {
+  filters: readonly LogFilter[];
+  onChange: (update: (filters: LogFilter[]) => LogFilter[]) => void;
+  label: string;
+  config: FilterEditorConfig;
+}) {
   const [editing, setEditing] = useState<string | null>(null);
-  if (state.filters.length === 0) return null;
+  if (filters.length === 0) return null;
 
   return (
     <div className="flex flex-wrap items-center gap-2" aria-label={label}>
-      {state.filters.length > 1 && <span className="text-xs text-muted-foreground">Match all</span>}
-      {state.filters.map((filter) => {
+      {filters.length > 1 && <span className="text-xs text-muted-foreground">Match all</span>}
+      {filters.map((filter) => {
         const draft = filterDraft(filter);
         const operatorLabel = logFilterOperators.find(
           (operator) => operator.value === draft.operator,
@@ -127,19 +185,16 @@ export function SignalFilterBar({ fields, numericFields, signal, label }: Signal
                 </PopoverHeader>
                 <FilterEditor
                   initial={filter}
-                  signal={signal}
-                  fields={fields}
-                  numericFields={numericFields}
+                  config={config}
                   onCancel={() => setEditing(null)}
                   onApply={(term) => {
-                    void setState((current) => ({
-                      ...current,
-                      filters: current.filters.map((item) =>
+                    onChange((current) =>
+                      current.map((item) =>
                         item.id === filter.id
                           ? { ...term, id: item.id, enabled: item.enabled }
                           : item,
                       ),
-                    }));
+                    );
                     setEditing(null);
                   }}
                 />
@@ -152,12 +207,11 @@ export function SignalFilterBar({ fields, numericFields, signal, label }: Signal
                 aria-label={`${filter.enabled ? "Disable" : "Enable"} filter ${draft.key}`}
                 aria-pressed={filter.enabled}
                 onClick={() =>
-                  void setState((current) => ({
-                    ...current,
-                    filters: current.filters.map((item) =>
+                  onChange((current) =>
+                    current.map((item) =>
                       item.id === filter.id ? { ...item, enabled: !item.enabled } : item,
                     ),
-                  }))
+                  )
                 }
               >
                 {filter.enabled ? <Pause /> : <Play />}
@@ -169,10 +223,7 @@ export function SignalFilterBar({ fields, numericFields, signal, label }: Signal
                 size="icon-sm"
                 aria-label={`Remove filter ${draft.key}`}
                 onClick={() =>
-                  void setState((current) => ({
-                    ...current,
-                    filters: current.filters.filter((item) => item.id !== filter.id),
-                  }))
+                  onChange((current) => current.filter((item) => item.id !== filter.id))
                 }
               >
                 <X />
@@ -181,48 +232,66 @@ export function SignalFilterBar({ fields, numericFields, signal, label }: Signal
           </ButtonGroup>
         );
       })}
-      {state.filters.length > 0 && (
-        <Button
-          variant="ghost-muted"
-          size="sm"
-          onClick={() => setState((current) => ({ ...current, filters: [] }))}
-        >
-          <FilterX data-icon="inline-start" /> Clear filters
-        </Button>
-      )}
+      <Button variant="ghost-muted" size="sm" onClick={() => onChange(() => [])}>
+        <FilterX data-icon="inline-start" /> Clear filters
+      </Button>
     </div>
   );
 }
 
+// Hook count stays fixed; signals outside the config are simply disabled.
+function useMergedFilterSuggestions(
+  signals: readonly FilterSignal[],
+  key: string | undefined,
+  input: string,
+  enabled = true,
+) {
+  const [window] = useTimeWindow();
+  const results = [
+    useFilterSuggestions("traces", key, input, window, enabled && signals.includes("traces")),
+    useFilterSuggestions("logs", key, input, window, enabled && signals.includes("logs")),
+    useFilterSuggestions("metrics", key, input, window, enabled && signals.includes("metrics")),
+  ];
+  return {
+    items: [...new Set(results.flatMap((result) => result.items))].sort(),
+    loading: results.some((result) => result.loading),
+    error: results.some((result) => result.error),
+  };
+}
+
 function FilterEditor({
   initial,
-  signal,
-  fields,
-  numericFields,
+  config,
   onApply,
   onCancel,
 }: {
   initial?: LogSearchTerm;
-  signal: "logs" | "traces" | "metrics";
-  fields: readonly string[];
-  numericFields: readonly string[];
+  config: FilterEditorConfig;
   onApply: (term: LogSearchTerm) => void;
   onCancel: () => void;
 }) {
+  const { fields, numericFields, signals, resourceOnly } = config;
   const [draft, setDraft] = useState(() => filterDraft(initial));
   const [submitted, setSubmitted] = useState(false);
   const id = useId();
-  const error = filterDraftError(draft, fields, numericFields);
+  const error =
+    resourceOnly && !/^resource\.[^\s:"]+$/.test(draft.key.trim())
+      ? "Choose a resource.key."
+      : filterDraftError(draft, fields, numericFields);
   const noValue = draft.operator === "exists" || draft.operator === "not_exists";
-  const [window] = useTimeWindow();
-  const keySuggestions = useFilterSuggestions(signal, undefined, draft.key, window);
+  const allKeySuggestions = useMergedFilterSuggestions(signals, undefined, draft.key);
+  const keySuggestions = resourceOnly
+    ? {
+        ...allKeySuggestions,
+        items: allKeySuggestions.items.filter((key) => key.startsWith("resource.")),
+      }
+    : allKeySuggestions;
   const validKey =
     fields.includes(draft.key.trim()) || /^(attributes|resource)\.[^\s:"]+$/.test(draft.key.trim());
-  const valueSuggestions = useFilterSuggestions(
-    signal,
+  const valueSuggestions = useMergedFilterSuggestions(
+    signals,
     draft.key.trim(),
     draft.value,
-    window,
     validKey && !noValue,
   );
   const keys = keySuggestions.items;
@@ -243,7 +312,9 @@ function FilterEditor({
             id={`${id}-key`}
             list={`${id}-keys`}
             value={draft.key}
-            placeholder="attributes.http.status_code"
+            placeholder={
+              resourceOnly ? "resource.deployment.environment.name" : "attributes.http.status_code"
+            }
             className="font-mono"
             onChange={(event) => setDraft({ ...draft, key: event.target.value })}
             autoComplete="off"
@@ -302,9 +373,11 @@ function FilterEditor({
             ? "Loading suggestions…"
             : keySuggestions.items.length >= 1000
               ? "Showing 1,000 keys. Type to narrow suggestions."
-              : signal === "metrics"
-                ? "Up to 1,000 keys and 20 values from retained metrics. Type to narrow suggestions."
-                : "Up to 1,000 keys and 20 values from the selected time window. Type to narrow suggestions."}
+              : signals.length > 1
+                ? "Up to 1,000 keys and 20 values per signal. Type to narrow suggestions."
+                : signals[0] === "metrics"
+                  ? "Up to 1,000 keys and 20 values from retained metrics. Type to narrow suggestions."
+                  : "Up to 1,000 keys and 20 values from the selected time window. Type to narrow suggestions."}
       </p>
       {submitted && error && (
         <p role="alert" className="text-xs text-destructive">

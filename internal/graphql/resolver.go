@@ -298,6 +298,38 @@ func (r *Resolver) FilterSuggestions(ctx context.Context, args struct {
 	return r.storage.FilterSuggestions(ctx, args.Signal, stringArg(args.Key), args.Input, from, to)
 }
 
+func (r *Resolver) Services(ctx context.Context, args struct {
+	From *gql.Time
+	To   *gql.Time
+}) ([]*ServiceSummaryResolver, error) {
+	from, to := r.resolveWindow(args.From, args.To)
+	items, err := r.storage.Services(ctx, from, to)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*ServiceSummaryResolver, len(items))
+	for i := range items {
+		out[i] = &ServiceSummaryResolver{s: items[i]}
+	}
+	return out, nil
+}
+
+type ServiceSummaryResolver struct {
+	s storage.ServiceSummary
+}
+
+func (r *ServiceSummaryResolver) Name() string         { return r.s.Name }
+func (r *ServiceSummaryResolver) SdkLanguage() *string { return r.s.SDKLanguage }
+func (r *ServiceSummaryResolver) TraceCount() int32    { return int32(r.s.TraceCount) }
+func (r *ServiceSummaryResolver) LogCount() int32      { return int32(r.s.LogCount) }
+func (r *ServiceSummaryResolver) MetricCount() int32   { return int32(r.s.MetricCount) }
+func (r *ServiceSummaryResolver) LastSeen() *gql.Time {
+	if r.s.LastSeen == nil {
+		return nil
+	}
+	return &gql.Time{Time: *r.s.LastSeen}
+}
+
 type TracesArgs struct {
 	Limit  int32
 	After  *string
@@ -406,6 +438,7 @@ type MetricAggregateArgs struct {
 	BucketSeconds *int32
 	From          *gql.Time
 	To            *gql.Time
+	Search        *string
 }
 
 func (r *Resolver) MetricAggregate(ctx context.Context, args MetricAggregateArgs) ([]*AggregateSeriesResolver, error) {
@@ -417,8 +450,12 @@ func (r *Resolver) MetricAggregate(ctx context.Context, args MetricAggregateArgs
 	if args.BucketSeconds != nil {
 		bucket = time.Duration(*args.BucketSeconds) * time.Second
 	}
+	// Percentiles cost a second pass over histogram points; skip it for the
+	// charts that never select them.
+	percentiles := gql.HasSelectedField(ctx, "points.p50") || gql.HasSelectedField(ctx, "points.p95") ||
+		gql.HasSelectedField(ctx, "points.p99")
 	series, err := r.storage.MetricAggregate(ctx, args.ServiceName, args.Name, args.GroupBy,
-		bucket, from, to)
+		bucket, from, to, stringArg(args.Search), percentiles)
 	if err != nil {
 		return nil, err
 	}
@@ -461,6 +498,7 @@ type MetricDistributionStatsArgs struct {
 	GroupBy     *[]string
 	From        *gql.Time
 	To          *gql.Time
+	Search      *string
 }
 
 func (r *Resolver) MetricDistributionStats(ctx context.Context, args MetricDistributionStatsArgs) ([]*DistributionSeriesResolver, error) {
@@ -469,7 +507,7 @@ func (r *Resolver) MetricDistributionStats(ctx context.Context, args MetricDistr
 	if args.GroupBy != nil {
 		groupBy = *args.GroupBy
 	}
-	series, err := r.storage.MetricDistributionStats(ctx, args.ServiceName, args.Name, groupBy, from, to)
+	series, err := r.storage.MetricDistributionStats(ctx, args.ServiceName, args.Name, groupBy, from, to, stringArg(args.Search))
 	if err != nil {
 		return nil, err
 	}

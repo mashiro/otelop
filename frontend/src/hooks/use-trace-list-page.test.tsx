@@ -4,7 +4,12 @@ import { createStore, Provider } from "jotai";
 import { Temporal } from "temporal-polyfill";
 import type { ReactNode } from "react";
 import { useTraceListPage } from "./use-trace-list-page";
-import { addTraceAtom, tracesAtom, serverMatchedTraceIdsAtom } from "@/stores/telemetry";
+import {
+  addTraceAtom,
+  tracesAtom,
+  serverMatchedTraceIdsAtom,
+  traceListScopeAtom,
+} from "@/stores/telemetry";
 import { makeTrace } from "@/test/factories";
 import type { TracesPageQuery, TracesPageQueryVariables } from "@/gql/graphql";
 import type { ChartTimeRange } from "@/lib/chart-time-range";
@@ -374,5 +379,48 @@ describe("useTraceListPage", () => {
     });
     rerender({ range: "1h", search: "narrower" });
     await waitFor(() => expect(store.get(serverMatchedTraceIdsAtom)).toEqual(new Set(["c"])));
+  });
+});
+
+describe("useTraceListPage with a service scope", () => {
+  it("sends the scope with every request but keeps browsing beyond the window", async () => {
+    requestMock.mockResolvedValueOnce({
+      traces: { items: [queryTrace("recent")], hasNextPage: false, endCursor: "recent-cursor" },
+    });
+    requestMock.mockResolvedValueOnce({
+      traces: { items: [queryTrace("older")], hasNextPage: false, endCursor: null },
+    });
+    const store = createStore();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <Provider store={store}>{children}</Provider>
+    );
+    const { result } = renderHook(
+      () => useTraceListPage({ mode: "live", range: "5m" }, "", 'service_name:"api"'),
+      { wrapper },
+    );
+
+    await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(2));
+    expect(requestMock.mock.calls[0]?.[1].search).toBe('service_name:"api"');
+    expect(requestMock.mock.calls[1]?.[1]).toMatchObject({
+      from: undefined,
+      limit: 1,
+      search: 'service_name:"api"',
+    });
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    expect(store.get(traceListScopeAtom)).toBe('service_name:"api"');
+  });
+
+  it("combines the scope with the user's search", async () => {
+    requestMock.mockResolvedValue({ traces: { items: [], hasNextPage: false, endCursor: null } });
+    const store = createStore();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <Provider store={store}>{children}</Provider>
+    );
+    renderHook(
+      () => useTraceListPage({ mode: "live", range: "5m" }, "error", 'service_name:"api"'),
+      { wrapper },
+    );
+    await waitFor(() => expect(requestMock).toHaveBeenCalled());
+    expect(requestMock.mock.calls[0]?.[1].search).toBe('service_name:"api" error');
   });
 });

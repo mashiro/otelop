@@ -10,15 +10,20 @@ export interface SignalSearch {
   to?: string;
   filter?: string[];
   disabled_filter?: string[];
+  service?: string;
+  scope?: string[];
+  disabled_scope?: string[];
 }
 
-// Keep shared URLs compatible with repeated filter= / disabled_filter= keys.
+const LIST_KEYS = new Set(["filter", "disabled_filter", "scope", "disabled_scope"]);
+
+// Keep shared URLs compatible with repeated filter= / scope= keys.
 export function parseSearch(search: string): Record<string, unknown> {
   const params = new URLSearchParams(search);
   return Object.fromEntries(
     [...new Set(params.keys())].map((key) => [
       key,
-      key === "filter" || key === "disabled_filter" ? params.getAll(key) : params.get(key),
+      LIST_KEYS.has(key) ? params.getAll(key) : params.get(key),
     ]),
   );
 }
@@ -51,6 +56,9 @@ export function validateSearch(search: Record<string, unknown>): SignalSearch {
     to: text("to"),
     filter: filters("filter"),
     disabled_filter: filters("disabled_filter"),
+    service: text("service") || undefined,
+    scope: filters("scope"),
+    disabled_scope: filters("disabled_scope"),
   };
 }
 

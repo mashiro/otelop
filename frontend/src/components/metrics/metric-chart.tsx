@@ -11,6 +11,8 @@ import { curveMonotoneX } from "@visx/curve";
 import { useTooltip, TooltipWithBounds } from "@visx/tooltip";
 import type { MetricData } from "@/types/telemetry";
 import { formatMetricValue } from "@/lib/format-metric";
+import { CHART_TOOLTIP_CLASSNAME, ChartTooltipBody } from "@/components/common/chart-tooltip";
+import { axisMarginLeft, axisTickCount, formatAxisTicks } from "@/lib/chart-axis";
 import { resolveMetricUnit, type MetricFacet } from "@/lib/metric-catalog";
 import { filterPointsInDomain } from "@/lib/chart-time-range";
 import { eventWindowDomain, type EventTimeWindow } from "@/lib/event-time-window";
@@ -22,7 +24,8 @@ import {
   type MetricSeries,
 } from "@/lib/metric-chart-series";
 
-const MARGIN = { top: 10, right: 20, bottom: 40, left: 72 };
+// The left margin is sized from the y tick labels (see axisMarginLeft).
+const MARGIN = { top: 10, right: 20, bottom: 40 };
 
 function formatTick(d: Date): string {
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -156,7 +159,7 @@ function ChartInner({
     ? aggregatedSeries
       ? buildAggregatedFacetSeries(aggregatedSeries, facet, window)
       : []
-    : buildRawGroupedSeries(metric.dataPoints, metric.type, window);
+    : buildRawGroupedSeries(metric.dataPoints, metric, window);
 
   // Kept unfiltered: the "No data points" branch reflects the raw metric,
   // not the current time-range window.
@@ -178,12 +181,7 @@ function ChartInner({
   const showLegend = series.length > 0;
   const svgHeight = showLegend ? height - 52 : height;
 
-  const innerWidth = width - MARGIN.left - MARGIN.right;
   const innerHeight = svgHeight - MARGIN.top - MARGIN.bottom;
-
-  const xScale = domain
-    ? scaleTime({ domain, range: [0, innerWidth] })
-    : scaleTime({ domain: [new Date(), new Date()], range: [0, innerWidth] });
 
   let yMin = 0;
   let yMax = 1;
@@ -196,6 +194,14 @@ function ChartInner({
     domain: [yMin - yPadding, yMax + yPadding],
     range: [innerHeight, 0],
   });
+  const yTicks = yScale.ticks(axisTickCount(innerHeight));
+  const yLabels = formatAxisTicks(yTicks, unit);
+  const marginLeft = axisMarginLeft(yLabels);
+  const innerWidth = width - marginLeft - MARGIN.right;
+
+  const xScale = domain
+    ? scaleTime({ domain, range: [0, innerWidth] })
+    : scaleTime({ domain: [new Date(), new Date()], range: [0, innerWidth] });
 
   const { showTooltip, hideTooltip, tooltipData, tooltipLeft, tooltipTop, tooltipOpen } =
     useTooltip<TooltipData>();
@@ -203,7 +209,7 @@ function ChartInner({
   function plotX(clientX: number): number | null {
     const svg = svgRef.current;
     if (!svg) return null;
-    return clientX - svg.getBoundingClientRect().left - MARGIN.left;
+    return clientX - svg.getBoundingClientRect().left - marginLeft;
   }
 
   function handlePointerDown(event: React.PointerEvent<SVGRectElement>) {
@@ -250,7 +256,7 @@ function ChartInner({
     const svg = svgRef.current;
     if (!svg) return;
     const rect = svg.getBoundingClientRect();
-    const x = event.clientX - rect.left - MARGIN.left;
+    const x = event.clientX - rect.left - marginLeft;
     const mouseTime = xScale.invert(x).getTime();
 
     // Find the globally closest point, then collect all series at that timestamp.
@@ -278,7 +284,7 @@ function ChartInner({
     if (rows.length > 0) {
       showTooltip({
         tooltipData: { time: new Date(nearestMs), rows },
-        tooltipLeft: xScale(new Date(nearestMs)) + MARGIN.left,
+        tooltipLeft: xScale(new Date(nearestMs)) + marginLeft,
         tooltipTop: event.clientY - rect.top,
       });
     }
@@ -297,9 +303,9 @@ function ChartInner({
   return (
     <div className="relative flex h-full flex-col">
       <svg ref={svgRef} width={width} height={svgHeight}>
-        <Group left={MARGIN.left} top={MARGIN.top}>
+        <Group left={marginLeft} top={MARGIN.top}>
           {/* Grid lines */}
-          {yScale.ticks(5).map((tick) => (
+          {yTicks.map((tick) => (
             <line
               key={tick}
               x1={0}
@@ -314,8 +320,8 @@ function ChartInner({
 
           <AxisLeft
             scale={yScale}
-            numTicks={5}
-            tickFormat={(v) => formatMetricValue(v as number, unit)}
+            tickValues={yTicks}
+            tickFormat={(_, index) => yLabels[index] ?? ""}
             tickLabelProps={{
               fontSize: 10,
               fontFamily: "var(--font-mono)",
@@ -451,27 +457,16 @@ function ChartInner({
           top={tooltipTop}
           unstyled
           applyPositionStyle
-          className="pointer-events-none z-50 max-w-80 rounded-lg border border-border bg-card px-3 py-2 shadow-sm backdrop-blur-md"
+          className={CHART_TOOLTIP_CLASSNAME}
         >
-          <div className="mb-1.5 font-mono text-3xs text-muted-foreground">
-            {tooltipData.time.toLocaleTimeString()}
-          </div>
-          <div className="space-y-1">
-            {tooltipData.rows.map((row) => (
-              <div key={row.label} className="flex items-start gap-2 text-xs">
-                <span
-                  className="mt-1 inline-block h-2 w-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: row.color }}
-                />
-                <span className="min-w-0 flex-1 break-words font-mono text-3xs leading-tight text-muted-foreground">
-                  {row.label}
-                </span>
-                <span className="shrink-0 font-mono font-semibold" style={{ color: row.color }}>
-                  {formatMetricValue(row.value, unit)}
-                </span>
-              </div>
-            ))}
-          </div>
+          <ChartTooltipBody
+            time={tooltipData.time.toLocaleTimeString()}
+            rows={tooltipData.rows.map((row) => ({
+              label: row.label,
+              color: row.color,
+              value: formatMetricValue(row.value, unit),
+            }))}
+          />
         </TooltipWithBounds>
       )}
 

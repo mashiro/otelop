@@ -1,4 +1,6 @@
-import { parseMetricSearch } from "@/lib/metric-search";
+import { isMetricGroupKeyTerm, metricTermValue, parseMetricSearch } from "@/lib/metric-search";
+import { createTermMatcher } from "@/lib/log-search";
+import { combineSearch } from "@/lib/scope";
 import { createTraceSearchMatcher } from "@/lib/trace-search";
 import { createLogSearchMatcher } from "@/lib/log-search";
 import { atom } from "jotai";
@@ -39,7 +41,11 @@ function inEventWindow(epochNs: bigint, fromNs: bigint | undefined, toNs: bigint
   return (fromNs === undefined || epochNs >= fromNs) && epochNs < toNs;
 }
 
-export function createFilteredTracesAtom(search: string) {
+// `scope` (the service scope) narrows rows like `search` does, but it is the
+// base dataset rather than a user search: explicitly loaded browsing history
+// stays visible under a scope and is only dropped by the user's own search.
+export function createFilteredTracesAtom(search: string, scope = "") {
+  const query = combineSearch(scope, search);
   const rangeFilteredTracesAtom = atom((get) => {
     const window = get(traceListWindowAtom);
     const traces = get(tracesAtom);
@@ -65,14 +71,14 @@ export function createFilteredTracesAtom(search: string) {
   });
 
   const searchedTracesAtom = atom((get) => {
-    const matches = createTraceSearchMatcher(search.trim());
+    const matches = createTraceSearchMatcher(query);
     const serverIds = get(serverMatchedTraceIdsAtom);
     return get(rangeFilteredTracesAtom).filter(
       (trace) => serverIds.has(trace.traceId) || matches(trace),
     );
   });
 
-  const rowsAtom = search.trim() ? searchedTracesAtom : rangeFilteredTracesAtom;
+  const rowsAtom = query ? searchedTracesAtom : rangeFilteredTracesAtom;
   return selectAtom(
     rowsAtom,
     (rows) => rows,
@@ -82,7 +88,8 @@ export function createFilteredTracesAtom(search: string) {
 }
 
 // See rangeFilteredTracesAtom above — same live-tail rolling-window rationale.
-export function createFilteredLogsAtom(search: string) {
+export function createFilteredLogsAtom(search: string, scope = "") {
+  const query = combineSearch(scope, search);
   const rangeFilteredLogsAtom = atom((get) => {
     const window = get(logListWindowAtom);
     const logs = get(logsAtom);
@@ -104,22 +111,23 @@ export function createFilteredLogsAtom(search: string) {
 
   // Server results already match; apply the same grammar to live arrivals.
   const searchedLogsAtom = atom((get) => {
-    const matches = createLogSearchMatcher(search.trim());
+    const matches = createLogSearchMatcher(query);
     const serverIds = get(serverMatchedLogIdsAtom);
     return get(rangeFilteredLogsAtom).filter((log) => serverIds.has(log.id) || matches(log));
   });
 
-  return atom<LogData[]>((get) =>
-    search.trim() ? get(searchedLogsAtom) : get(rangeFilteredLogsAtom),
-  );
+  return atom<LogData[]>((get) => (query ? get(searchedLogsAtom) : get(rangeFilteredLogsAtom)));
 }
 
-export function createFilteredMetricsAtom(search: string) {
+export function createFilteredMetricsAtom(userSearch: string, scope = "") {
+  const search = combineSearch(scope, userSearch);
+  const { plain, terms } = parseMetricSearch(search);
+  const q = plain.toLowerCase();
+  const matchers = terms.map((term) => createTermMatcher(term));
   return atom<MetricData[]>((get) => {
     const buffered = get(metricsAtom);
     if (!search) return buffered;
 
-    const q = search.toLowerCase();
     const result = get(metricSearchResultAtom);
     const serverItems = result.search === search ? result.items : [];
     const bufferedByKey = new Map(buffered.map((metric) => [metricKeyToString(metric), metric]));
@@ -133,14 +141,19 @@ export function createFilteredMetricsAtom(search: string) {
       return bufferedByKey.get(key) ?? metric;
     });
 
-    // Summaries omit series attributes and retain only one resource. Only the
-    // server can establish whether all structured conditions match one series.
-    if (parseMetricSearch(search).terms.length > 0) return matches;
+    // Summaries omit series attributes, retain only one resource, and show one
+    // series' type/unit/description. Only the group key (service_name, name)
+    // is exact here, which keeps live groups appearing under a service scope.
+    if (terms.some((term) => !isMetricGroupKeyTerm(term))) return matches;
 
     for (const metric of buffered) {
       const key = metricKeyToString(metric);
       if (included.has(key)) continue;
-      if (metric.name.toLowerCase().includes(q)) matches.push(metric);
+      if (
+        metric.name.toLowerCase().includes(q) &&
+        matchers.every((match, index) => match(metricTermValue(metric, terms[index])))
+      )
+        matches.push(metric);
     }
     return matches;
   });

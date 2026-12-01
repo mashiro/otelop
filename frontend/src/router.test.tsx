@@ -15,6 +15,12 @@ vi.mock("@/hooks/use-theme", () => ({ useThemeSync: () => {} }));
 vi.mock("./components/traces/trace-list", () => ({ TraceList: () => <p>Trace route</p> }));
 vi.mock("./components/logs/log-list", () => ({ LogList: () => <p>Log route</p> }));
 vi.mock("./components/metrics/metric-list", () => ({ MetricList: () => <p>Metric route</p> }));
+vi.mock("./components/services/services-page", () => ({
+  ServicesPage: () => <p>Services route</p>,
+}));
+vi.mock("./components/summary/service-summary", () => ({
+  ServiceSummary: () => <p>Summary route</p>,
+}));
 let router: ReturnType<typeof createAppRouter>;
 beforeEach(async () => {
   router = createAppRouter(createMemoryHistory({ initialEntries: ["/"] }), createStore());
@@ -50,7 +56,7 @@ describe("application routing", () => {
     await waitFor(() => expect(router.state.location.href).toBe("/"));
   });
   it("remembers each tab's destination, including encoded metric params and search", async () => {
-    await show("/metrics/api%2Fworker/cpu.usage?range=24h&q=cpu");
+    await show("/metrics/api%2Fworker/cpu.usage?service=api&range=24h&q=cpu");
     expect(await screen.findByText("Metric route")).toBeDefined();
     expect(router.state.matches.at(-1)?.params).toEqual({
       serviceName: "api/worker",
@@ -65,30 +71,37 @@ describe("application routing", () => {
     expect(router.state.location.search).toMatchObject({ q: "cpu", range: "24h" });
   });
   it("shares the event window between traces and logs without sharing their filters", async () => {
-    await show("/traces?range=6h&q=checkout");
+    await show("/traces?service=api&range=6h&q=checkout");
     await screen.findByText("Trace route");
     fireEvent.click(screen.getByRole("tab", { name: "Logs" }));
     await screen.findByText("Log route");
-    expect(router.state.location.search).toEqual({ range: "6h" });
+    expect(router.state.location.search).toEqual({ service: "api", range: "6h" });
     await act(async () => {
-      await router.navigate({ to: ".", search: { range: "30m", q: "failed" } });
+      await router.navigate({ to: ".", search: { service: "api", range: "30m", q: "failed" } });
     });
     fireEvent.click(screen.getByRole("tab", { name: "Traces" }));
     await screen.findByText("Trace route");
     expect(router.state.location.search).toMatchObject({ range: "30m", q: "checkout" });
   });
-  it("remembers home as the traces destination when switching tabs", async () => {
-    await show("/?q=checkout");
+  it("opens the service summary from its tab with the shared window and scope", async () => {
+    await show("/traces?service=api&range=6h&scope=resource.env%3Aprod");
     await screen.findByText("Trace route");
-    fireEvent.click(screen.getByRole("tab", { name: "Metrics" }));
-    await screen.findByText("Metric route");
-    fireEvent.click(screen.getByRole("tab", { name: "Traces" }));
-    await screen.findByText("Trace route");
-    expect(router.state.location.pathname).toBe("/");
-    expect(router.state.location.search).toMatchObject({ q: "checkout" });
+    fireEvent.click(screen.getByRole("tab", { name: "Summary" }));
+    await screen.findByText("Summary route");
+    expect(router.state.location.pathname).toBe("/summary");
+    expect(router.state.location.search).toMatchObject({
+      service: "api",
+      range: "6h",
+      scope: ["resource.env:prod"],
+    });
+  });
+  it("shows the Services page at the root without service tabs", async () => {
+    await show("/");
+    expect(await screen.findByText("Services route")).toBeDefined();
+    expect(screen.queryByRole("tab", { name: "Traces" })).toBeNull();
   });
   it("remembers a span destination when switching tabs", async () => {
-    await show("/traces/abc/spans/span1?q=checkout");
+    await show("/traces/abc/spans/span1?service=api&q=checkout");
     await screen.findByText("Trace route");
     fireEvent.click(screen.getByRole("tab", { name: "Logs" }));
     await screen.findByText("Log route");
@@ -98,7 +111,7 @@ describe("application routing", () => {
     expect(router.state.location.search).toMatchObject({ q: "checkout" });
   });
   it("remembers a log destination when switching tabs", async () => {
-    await show("/logs/log1?q=checkout");
+    await show("/logs/log1?service=api&q=checkout");
     await screen.findByText("Log route");
     fireEvent.click(screen.getByRole("tab", { name: "Traces" }));
     await screen.findByText("Trace route");
@@ -108,19 +121,77 @@ describe("application routing", () => {
     expect(router.state.location.search).toMatchObject({ q: "checkout" });
   });
   it("keeps the shared event window unaffected by metrics searches", async () => {
-    await show("/traces?range=6h&q=checkout");
+    await show("/traces?service=api&range=6h&q=checkout");
     await screen.findByText("Trace route");
     await act(async () => {
       await router.navigate({
         to: "/metrics/$serviceName/$name",
         params: { serviceName: "api/worker", name: "cpu.usage" },
-        search: { range: "24h", q: "cpu" },
+        search: { service: "api", range: "24h", q: "cpu" },
       });
     });
     await screen.findByText("Metric route");
     fireEvent.click(screen.getByRole("tab", { name: "Logs" }));
     await screen.findByText("Log route");
     expect(router.state.location.search).toMatchObject({ range: "6h" });
+  });
+  it("carries the current scope filters into every tab of the service", async () => {
+    await show("/logs?service=api&q=timeout");
+    await screen.findByText("Log route");
+    await act(async () => {
+      await router.navigate({
+        to: "/traces",
+        search: { service: "api", scope: ["resource.env:prod"] },
+      });
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "Logs" }));
+    await screen.findByText("Log route");
+    expect(router.state.location.search).toMatchObject({
+      q: "timeout",
+      service: "api",
+      scope: ["resource.env:prod"],
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "Metrics" }));
+    await screen.findByText("Metric route");
+    expect(router.state.location.search).toMatchObject({
+      service: "api",
+      scope: ["resource.env:prod"],
+    });
+  });
+  it("returns a tab to its unfiltered list when it was last open under another service", async () => {
+    await show("/traces/abc?service=api&range=6h&q=checkout&filter=status_code%3Aerror");
+    await screen.findByText("Trace route");
+    // Through the Services page, which does not pass by the service switcher.
+    await act(() => router.navigate({ href: "/" }));
+    await act(() => router.navigate({ href: "/summary?service=web&range=6h" }));
+    await screen.findByText("Summary route");
+    fireEvent.click(screen.getByRole("tab", { name: "Traces" }));
+    await screen.findByText("Trace route");
+    expect(router.state.location.pathname).toBe("/traces");
+    // Tab filters describe the previous service's data; the window carries over.
+    expect(router.state.location.search).toEqual({ service: "web", range: "6h" });
+  });
+  it("reopens a remembered detail of the same service", async () => {
+    await show("/traces/abc?service=api");
+    await screen.findByText("Trace route");
+    await act(() => router.navigate({ href: "/summary?service=api" }));
+    await screen.findByText("Summary route");
+    fireEvent.click(screen.getByRole("tab", { name: "Traces" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/traces/abc"));
+  });
+  it.each(["/logs", "/traces", "/metrics", "/summary"])(
+    "sends %s without a service to the Services page, keeping the window",
+    async (path) => {
+      await show(`${path}?range=6h&q=timeout`);
+      expect(await screen.findByText("Services route")).toBeDefined();
+      expect(router.state.location.pathname).toBe("/");
+      expect(router.state.location.search).toEqual({ range: "6h" });
+    },
+  );
+  it("opens detail links without a service", async () => {
+    await show("/traces/abc");
+    expect(await screen.findByText("Trace route")).toBeDefined();
+    expect(router.state.location.pathname).toBe("/traces/abc");
   });
   it("leaves modifier-click behavior to Link", async () => {
     await show("/traces/abc?q=checkout");
@@ -136,7 +207,7 @@ describe("application routing", () => {
     expect(router.options.context.tabHistory.destinations.logs).toBeUndefined();
   });
   it("closes an oversized trace removed by the backend while preserving its search", async () => {
-    await show("/traces/oversized?q=checkout");
+    await show("/traces/oversized?service=api&q=checkout");
     await screen.findByText("Trace route");
     const onTraceRemoved = vi.mocked(useWebSocket).mock.calls.at(-1)?.[0];
     expect(onTraceRemoved).toBeDefined();

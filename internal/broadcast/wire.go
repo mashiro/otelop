@@ -99,10 +99,14 @@ type SpanEvent struct {
 
 // MetricData represents a single metric with its data points.
 type MetricData struct {
-	Name        string         `json:"name"`
-	Description string         `json:"description"`
-	Unit        string         `json:"unit"`
-	Type        string         `json:"type"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Unit        string `json:"unit"`
+	Type        string `json:"type"`
+	// Set only for Sum: clients bucketing raw points average cumulative
+	// non-monotonic Sums (levels) and add the others, like MetricAggregate.
+	Temporality string         `json:"temporality,omitempty"`
+	IsMonotonic *bool          `json:"isMonotonic,omitempty"`
 	ServiceName string         `json:"serviceName"`
 	Resource    map[string]any `json:"resource"`
 	DataPoints  []DataPoint    `json:"dataPoints"`

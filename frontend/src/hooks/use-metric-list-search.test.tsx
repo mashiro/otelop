@@ -29,9 +29,10 @@ function renderWithStore(search: string) {
   return { store, ...view };
 }
 
+// A server summary carries every queried field, including the Sum-only ones.
 function queryMetric(overrides = {}) {
   const { dataPoints: _dataPoints, ...metric } = makeMetric(overrides);
-  return metric;
+  return { temporality: null, isMonotonic: null, ...metric };
 }
 
 describe("useMetricListSearch", () => {
@@ -62,7 +63,13 @@ describe("useMetricListSearch", () => {
     await waitFor(() => expect(store.get(metricSearchResultAtom).items).toHaveLength(1));
     expect(store.get(metricSearchResultAtom)).toEqual({
       search: "http",
-      items: [makeMetric({ name: "retained.metric", serviceName: "backend" })],
+      items: [
+        {
+          ...makeMetric({ name: "retained.metric", serviceName: "backend" }),
+          temporality: null,
+          isMonotonic: null,
+        },
+      ],
     });
     expect(store.get(metricsAtom)).toBe(original);
   });

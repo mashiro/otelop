@@ -73,9 +73,10 @@ beforeEach(async () => {
 });
 afterEach(cleanup);
 
+// A server summary carries every queried field, including the Sum-only ones.
 function queryMetric(overrides = {}) {
   const { dataPoints: _dataPoints, ...metric } = makeMetric(overrides);
-  return metric;
+  return { temporality: null, isMonotonic: null, ...metric };
 }
 
 // The metrics list's initial load stopped selecting dataPoints (issue #162);
@@ -414,7 +415,9 @@ describe("MetricList render window (bounded sliding)", () => {
 it("keeps fixed metric conditions while searching, disabling, and restoring the URL", async () => {
   const store = getDefaultStore();
   store.set(metricsAtom, [makeMetric()]);
-  routing = await createTestRouter("/metrics?filter=service_name%3A%22frontend%22");
+  routing = await createTestRouter(
+    "/metrics?service=frontend&filter=service_name%3A%22frontend%22",
+  );
   render(<MetricList />);
   expect(screen.getByRole("button", { name: "Edit filter service_name" })).toBeTruthy();
   const input = screen.getByPlaceholderText("Search metric names…");
@@ -435,7 +438,7 @@ it("keeps fixed metric conditions while searching, disabling, and restoring the 
 });
 
 it("keeps disabled filters accessible when there are no metrics", async () => {
-  routing = await createTestRouter("/metrics?disabled_filter=name%3Ahttp.*");
+  routing = await createTestRouter("/metrics?service=frontend&disabled_filter=name%3Ahttp.*");
   render(<MetricList />);
   expect(screen.getByRole("button", { name: "Enable filter name" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Add filter" })).toBeTruthy();
@@ -490,4 +493,16 @@ it("clears the failure state when the search is removed", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.queryByRole("status")).toBeNull();
   expect(screen.getByText("http.requests")).toBeTruthy();
+});
+
+// Opening the list under a service scope always runs a server search; rows
+// already buffered for the service must not be pushed down by a status line
+// that disappears once the search settles.
+it("keeps buffered rows in place while the scoped search is in flight", async () => {
+  getDefaultStore().set(metricsAtom, [makeMetric({ serviceName: "api", name: "http.requests" })]);
+  await routing.router.navigate({ to: ".", search: { service: "api" } });
+  requestMock.mockImplementationOnce(() => new Promise(() => {}));
+  render(<MetricList />);
+  expect(screen.getByText("http.requests")).toBeTruthy();
+  expect(screen.queryByRole("status")).toBeNull();
 });

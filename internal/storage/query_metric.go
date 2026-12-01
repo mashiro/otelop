@@ -24,6 +24,11 @@ type MetricSummary struct {
 	ServiceName string
 	MetricName  string
 	Type        string
+	// Temporality ("cumulative", "delta", or "" for Gauge) and IsMonotonic
+	// follow the most recently seen series, like Type. Clients bucketing raw
+	// points need them to average levels the way MetricAggregate does.
+	Temporality string
+	IsMonotonic bool
 	Unit        string
 	Description string
 	LastSeen    time.Time
@@ -136,6 +141,8 @@ SELECT
 	service_name,
 	metric_name,
 	arg_max(metric_type, last_seen)   AS metric_type,
+	arg_max(COALESCE(temporality, ''), last_seen) AS temporality,
+	arg_max(COALESCE(is_monotonic, FALSE), last_seen) AS is_monotonic,
 	arg_max(unit, last_seen)          AS unit,
 	arg_max(description, last_seen)   AS description,
 	max(last_seen)                    AS last_seen,
@@ -188,7 +195,7 @@ func (s *Storage) MetricsPageSearch(ctx context.Context, from, to time.Time, aft
 			seriesKeys  any
 			resourceRaw *string
 		)
-		if err := rows.Scan(&m.ServiceName, &m.MetricName, &m.Type, &m.Unit, &m.Description, &m.LastSeen, &seriesKeys, &resourceRaw); err != nil {
+		if err := rows.Scan(&m.ServiceName, &m.MetricName, &m.Type, &m.Temporality, &m.IsMonotonic, &m.Unit, &m.Description, &m.LastSeen, &seriesKeys, &resourceRaw); err != nil {
 			return nil, false, fmt.Errorf("storage: scan metric summary: %w", err)
 		}
 		m.SeriesKeys = decodeSeriesKeys(seriesKeys)
@@ -440,7 +447,7 @@ func decodeSeriesKeys(raw any) []uint64 {
 const metricDerivedFormula = `
 derived AS (
 	SELECT
-		request_index, id, series_key, ts, attrs_json, metric_type,
+		request_index, id, series_key, ts, attrs_json, metric_type, temporality, is_monotonic,
 		CASE
 			WHEN metric_type = 'Sum' AND temporality = 'cumulative' AND is_monotonic THEN
 				CASE WHEN lag(value) OVER w IS NULL THEN NULL
@@ -551,8 +558,10 @@ const predecessorAggregateSQL = `arg_max({
 // metricPointsWithPredecessorsCTE derives one or more metric groups, adding
 // the immediately preceding point only for represented cumulative source
 // series whose delta derivation uses lag(). Gauge, delta, and cumulative
-// non-monotonic Sum series stay window-only. Placeholders: the %s VALUES
-// rows built by predecessorWindowArgs, then the scan bounds it appends.
+// non-monotonic Sum series stay window-only. Placeholders: the first %s takes
+// the VALUES rows built by predecessorWindowArgs, the second an optional
+// target-series filter (metricSeriesScopeSQL, or "" for none); the filter's
+// arguments and then the scan bounds follow, as predecessorWindowArgs orders them.
 const metricPointsWithPredecessorsCTE = `
 WITH requested(request_index, service_name, metric_name, from_ns, to_ns) AS (VALUES %s),
 target_series AS (
@@ -561,6 +570,7 @@ target_series AS (
 		s.attributes::VARCHAR AS attrs_json
 	FROM requested r
 	JOIN metric_series s USING (service_name, metric_name)
+	WHERE TRUE%s
 ),
 window_points AS (
 	SELECT
@@ -635,10 +645,11 @@ ORDER BY request_index, ts
 // because DuckDB prunes row groups only for constant filters, not for the
 // per-request bounds joined in from target_series. A series missing from
 // recent_predecessors has no observation at or after the lookback start, so
-// the older probe can stop there.
-func predecessorWindowArgs(windows []MetricPointWindow) (string, []any) {
+// the older probe can stop there. scopeArgs bind the optional target-series
+// filter, which sits between the VALUES rows and the scan bounds.
+func predecessorWindowArgs(windows []MetricPointWindow, scopeArgs ...any) (string, []any) {
 	values := make([]string, len(windows))
-	args := make([]any, 0, len(windows)*5+5)
+	args := make([]any, 0, len(windows)*5+len(scopeArgs)+5)
 	minFrom, maxFrom, maxTo := windows[0].From, windows[0].From, windows[0].To
 	for i, window := range windows {
 		values[i] = "(?, ?, ?, ?, ?)"
@@ -654,6 +665,7 @@ func predecessorWindowArgs(windows []MetricPointWindow) (string, []any) {
 		}
 	}
 	lookbackFrom := timestampNanos(minFrom.Add(-metricPredecessorLookback))
+	args = append(args, scopeArgs...)
 	args = append(args,
 		timestampNanos(minFrom), timestampNanos(maxTo),
 		lookbackFrom, timestampNanos(maxFrom),
@@ -734,7 +746,7 @@ func (s *Storage) MetricPointsWithPredecessorsBatch(ctx context.Context, windows
 
 func (s *Storage) queryMetricPointsWithPredecessors(ctx context.Context, windows []MetricPointWindow) ([][]DerivedPoint, error) {
 	values, args := predecessorWindowArgs(windows)
-	rows, err := s.DB().QueryContext(ctx, fmt.Sprintf(metricPointsWithPredecessorsQuery, values), args...)
+	rows, err := s.DB().QueryContext(ctx, fmt.Sprintf(metricPointsWithPredecessorsQuery, values, ""), args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: query metric points batch: %w", err)
 	}

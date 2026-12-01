@@ -7,36 +7,42 @@ import {
   createRoute,
   createRouter,
   lazyRouteComponent,
+  redirect,
 } from "@tanstack/react-router";
 import { getDefaultStore } from "jotai";
-import type { SignalKey } from "@/lib/signals";
+import type { ServiceTab } from "@/lib/service-tabs";
 import type { SignalSearch } from "@/lib/route-search";
+import type { SignalDestination, TabHistory } from "@/lib/tab-history";
 import { queryClient } from "@/lib/query-client";
-import { parseSearch, stringifySearch, validateSearch } from "@/lib/route-search";
+import {
+  eventWindowFromSearch,
+  eventWindowSearch,
+  parseSearch,
+  stringifySearch,
+  validateSearch,
+} from "@/lib/route-search";
 import { initialLoadOptions } from "@/hooks/use-initial-load";
 
-type SignalDestination = { search: SignalSearch } & (
-  | { to: "/" | "/traces" | "/logs" | "/metrics"; params?: never }
-  | { to: "/traces/$traceId"; params: { traceId: string } }
-  | { to: "/traces/$traceId/spans/$spanId"; params: { traceId: string; spanId: string } }
-  | { to: "/logs/$logId"; params: { logId: string } }
-  | { to: "/metrics/$serviceName/$name"; params: { serviceName: string; name: string } }
-);
 interface RouterContext {
   store: ReturnType<typeof getDefaultStore>;
-  tabHistory: {
-    destinations: Partial<Record<SignalKey, SignalDestination>>;
-    eventSearch: SignalSearch;
-  };
+  tabHistory: TabHistory;
 }
 declare module "@tanstack/react-router" {
   interface StaticDataRouteOption {
-    signal?: SignalKey;
+    tab?: ServiceTab;
   }
 }
-function remember(context: RouterContext, signal: SignalKey, destination: SignalDestination) {
-  context.tabHistory.destinations[signal] = destination;
-  if (signal !== "metrics") context.tabHistory.eventSearch = destination.search;
+function remember(context: RouterContext, tab: ServiceTab, destination: SignalDestination) {
+  context.tabHistory.destinations[tab] = destination;
+  if (tab !== "metrics") context.tabHistory.eventSearch = destination.search;
+}
+
+// Lists and the summary are views of one service; without one, start from the
+// Services page. Detail URLs (shared links, cross-signal jumps) open as-is.
+function requireService(search: SignalSearch, isLeaf: boolean) {
+  if (isLeaf && !search.service) {
+    throw redirect({ to: "/", search: eventWindowSearch(eventWindowFromSearch(search)) });
+  }
 }
 
 export function createAppRouter(history?: RouterHistory, store = getDefaultStore()) {
@@ -53,28 +59,43 @@ export function createAppRouter(history?: RouterHistory, store = getDefaultStore
     () => import("./components/metrics/metric-list"),
     "MetricList",
   );
+  const ServicesPage = lazyRouteComponent(
+    () => import("./components/services/services-page"),
+    "ServicesPage",
+  );
+  const ServiceSummary = lazyRouteComponent(
+    () => import("./components/summary/service-summary"),
+    "ServiceSummary",
+  );
 
-  const homeRoute = createRoute({
-    staticData: { signal: "traces" },
+  const servicesRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: "/",
-    component: TraceList,
+    component: ServicesPage,
+  });
+  const summaryRoute = createRoute({
+    staticData: { tab: "summary" },
+    getParentRoute: () => rootRoute,
+    path: "/summary",
+    component: ServiceSummary,
     beforeLoad: ({ context, search, preload }) => {
-      if (!preload) remember(context, "traces", { to: "/", search });
+      requireService(search, true);
+      if (!preload) remember(context, "summary", { to: "/summary", search });
     },
   });
   const tracesRoute = createRoute({
-    staticData: { signal: "traces" },
+    staticData: { tab: "traces" },
     getParentRoute: () => rootRoute,
     path: "/traces",
     component: TraceList,
     beforeLoad: ({ context, search, preload, matches }) => {
-      if (!preload && matches.at(-1)?.routeId === "/traces")
-        remember(context, "traces", { to: "/traces", search });
+      const isLeaf = matches.at(-1)?.routeId === "/traces";
+      requireService(search, isLeaf);
+      if (!preload && isLeaf) remember(context, "traces", { to: "/traces", search });
     },
   });
   const traceRoute = createRoute({
-    staticData: { signal: "traces" },
+    staticData: { tab: "traces" },
     getParentRoute: () => tracesRoute,
     path: "$traceId",
     beforeLoad: ({ context, params, search, preload, matches }) => {
@@ -88,7 +109,7 @@ export function createAppRouter(history?: RouterHistory, store = getDefaultStore
     },
   });
   const spanRoute = createRoute({
-    staticData: { signal: "traces" },
+    staticData: { tab: "traces" },
     getParentRoute: () => traceRoute,
     path: "spans/$spanId",
     validateSearch: (
@@ -106,17 +127,18 @@ export function createAppRouter(history?: RouterHistory, store = getDefaultStore
     },
   });
   const logsRoute = createRoute({
-    staticData: { signal: "logs" },
+    staticData: { tab: "logs" },
     getParentRoute: () => rootRoute,
     path: "/logs",
     component: LogList,
     beforeLoad: ({ context, search, preload, matches }) => {
-      if (!preload && matches.at(-1)?.routeId === "/logs")
-        remember(context, "logs", { to: "/logs", search });
+      const isLeaf = matches.at(-1)?.routeId === "/logs";
+      requireService(search, isLeaf);
+      if (!preload && isLeaf) remember(context, "logs", { to: "/logs", search });
     },
   });
   const logRoute = createRoute({
-    staticData: { signal: "logs" },
+    staticData: { tab: "logs" },
     getParentRoute: () => logsRoute,
     path: "$logId",
     beforeLoad: ({ context, params, search, preload }) => {
@@ -124,17 +146,18 @@ export function createAppRouter(history?: RouterHistory, store = getDefaultStore
     },
   });
   const metricsRoute = createRoute({
-    staticData: { signal: "metrics" },
+    staticData: { tab: "metrics" },
     getParentRoute: () => rootRoute,
     path: "/metrics",
     component: MetricList,
     beforeLoad: ({ context, search, preload, matches }) => {
-      if (!preload && matches.at(-1)?.routeId === "/metrics")
-        remember(context, "metrics", { to: "/metrics", search });
+      const isLeaf = matches.at(-1)?.routeId === "/metrics";
+      requireService(search, isLeaf);
+      if (!preload && isLeaf) remember(context, "metrics", { to: "/metrics", search });
     },
   });
   const metricRoute = createRoute({
-    staticData: { signal: "metrics" },
+    staticData: { tab: "metrics" },
     getParentRoute: () => metricsRoute,
     path: "$serviceName/$name",
     beforeLoad: ({ context, params, search, preload }) => {
@@ -143,7 +166,8 @@ export function createAppRouter(history?: RouterHistory, store = getDefaultStore
     },
   });
   const routeTree = rootRoute.addChildren([
-    homeRoute,
+    servicesRoute,
+    summaryRoute,
     tracesRoute.addChildren([traceRoute.addChildren([spanRoute])]),
     logsRoute.addChildren([logRoute]),
     metricsRoute.addChildren([metricRoute]),

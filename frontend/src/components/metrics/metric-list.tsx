@@ -1,4 +1,5 @@
-import { useSignalQuery, useMetricSelection } from "@/hooks/use-signal-route";
+import { useScope, useSignalQuery, useMetricSelection } from "@/hooks/use-signal-route";
+import { combineSearch } from "@/lib/scope";
 import { useMemo } from "react";
 import { useAtomValue } from "jotai";
 import { metricsAtom, renderWindowMaxAtom } from "@/stores/telemetry";
@@ -30,8 +31,11 @@ function metricRowId(metric: MetricData): string {
 export function MetricList() {
   const allMetrics = useAtomValue(metricsAtom);
   const { state, search, setText } = useSignalQuery("metrics");
-  const searchRequest = useMetricListSearch(search);
-  const filtered = useAtomValue(useMemo(() => createFilteredMetricsAtom(search), [search]));
+  const { query: scope } = useScope();
+  const searchRequest = useMetricListSearch(combineSearch(scope, search));
+  const filtered = useAtomValue(
+    useMemo(() => createFilteredMetricsAtom(search, scope), [search, scope]),
+  );
   const metrics = useMemo(
     () => [...filtered].sort((a, b) => a.name.localeCompare(b.name)),
     [filtered],
@@ -47,7 +51,7 @@ export function MetricList() {
     getId: metricRowId,
     max: renderWindowMax,
     pageSize: SIGNAL_PAGE_SIZE,
-    resetKey: search,
+    resetKey: combineSearch(scope, search),
   });
   const handleSlide = () => renderWindow.slideOlder(metrics);
 
@@ -83,7 +87,10 @@ export function MetricList() {
         </div>
       }
     >
-      {searchRequest.isSearching ? (
+      {/* Only an empty list reports the search: a status line above buffered
+          rows would push them down and back once the search settles, which a
+          service scope triggers on every open. */}
+      {searchRequest.isSearching && metrics.length === 0 ? (
         <p role="status" className="p-4 text-sm text-muted-foreground">
           Searching metrics…
         </p>
