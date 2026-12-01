@@ -95,12 +95,23 @@ export const LABEL_CHAR_WIDTH = 7.2;
 export const NODE_LABEL_CHARS = 23;
 export const LABEL_WIDTH = 96;
 export const LABEL_HEIGHT = 24;
+// What the layout sets aside for a label. Less than the label can take: most
+// figures are short, and a rank of labels as wide as the widest would spread
+// the map until its text is too small to read.
+const LABEL_SLOT = { width: 64, height: 16 };
 
 export function layoutServiceMap(graph: ServiceMapGraph): ServiceMapLayout {
   // A multigraph: one pair of services can have both a synchronous and an
   // asynchronous edge.
   const dagre = new Graph({ multigraph: true });
-  dagre.setGraph({ rankdir: "LR", nodesep: 28, ranksep: 56, marginx: 16, marginy: 16 });
+  dagre.setGraph({
+    rankdir: "LR",
+    nodesep: 12,
+    edgesep: 4,
+    ranksep: 56,
+    marginx: 16,
+    marginy: 16,
+  });
   // Inserted in id order: dagre's result depends on it, and the edges arrive
   // most-called first, so a poll would otherwise reshuffle the map.
   const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -108,12 +119,7 @@ export function layoutServiceMap(graph: ServiceMapGraph): ServiceMapLayout {
     dagre.setNode(node.id, { width: NODE_WIDTH, height: NODE_HEIGHT });
   }
   for (const link of graph.links.toSorted(byId)) {
-    dagre.setEdge(
-      link.source,
-      link.target,
-      { width: LABEL_WIDTH, height: LABEL_HEIGHT, labelpos: "c" },
-      link.id,
-    );
+    dagre.setEdge(link.source, link.target, { ...LABEL_SLOT, labelpos: "c" }, link.id);
   }
   layout(dagre);
   const size = dagre.graph();
@@ -135,6 +141,83 @@ export function layoutServiceMap(graph: ServiceMapGraph): ServiceMapLayout {
       return { ...link, points: placed.points ?? [], labelX: placed.x ?? 0, labelY: placed.y ?? 0 };
     }),
   };
+}
+
+export interface MapBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+// Where the canvas looks: how far in, and the point at its center.
+export interface MapView {
+  zoom: number;
+  x: number;
+  y: number;
+}
+
+// A map smaller than this is shown at its own size rather than enlarged to
+// fill the canvas.
+const MIN_FRAME = { width: 960, height: 480 };
+const MAX_ZOOM = 8;
+
+// The area the canvas shows when nothing is zoomed: the map, centered.
+export function mapFrame(layout: Pick<ServiceMapLayout, "width" | "height">): MapBox {
+  const width = Math.max(layout.width, MIN_FRAME.width);
+  const height = Math.max(layout.height, MIN_FRAME.height);
+  return { x: (layout.width - width) / 2, y: (layout.height - height) / 2, width, height };
+}
+
+function clampMapView(view: MapView, frame: MapBox): MapView {
+  const zoom = Math.min(MAX_ZOOM, Math.max(1, view.zoom));
+  const within = (center: number, start: number, size: number) => {
+    const half = size / zoom / 2;
+    return Math.min(start + size - half, Math.max(start + half, center));
+  };
+  return {
+    zoom,
+    x: within(view.x, frame.x, frame.width),
+    y: within(view.y, frame.y, frame.height),
+  };
+}
+
+// A view that was never moved is null, so it keeps showing the whole map as
+// the map grows.
+function resolveMapView(view: MapView | null, frame: MapBox): MapView {
+  return clampMapView(
+    view ?? { zoom: 1, x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 },
+    frame,
+  );
+}
+
+export function viewBoxOf(frame: MapBox, view: MapView | null): MapBox {
+  const { zoom, x, y } = resolveMapView(view, frame);
+  const width = frame.width / zoom;
+  const height = frame.height / zoom;
+  return { x: x - width / 2, y: y - height / 2, width, height };
+}
+
+// Zooms by a factor, keeping the given point of the map where it is on screen.
+export function zoomMapView(
+  view: MapView | null,
+  frame: MapBox,
+  point: { x: number; y: number },
+  factor: number,
+): MapView {
+  const from = resolveMapView(view, frame);
+  const zoom = Math.min(MAX_ZOOM, Math.max(1, from.zoom * factor));
+  const keep = from.zoom / zoom;
+  return clampMapView(
+    { zoom, x: point.x + (from.x - point.x) * keep, y: point.y + (from.y - point.y) * keep },
+    frame,
+  );
+}
+
+// Moves the center by a distance in map units.
+export function panMapView(view: MapView | null, frame: MapBox, dx: number, dy: number): MapView {
+  const from = resolveMapView(view, frame);
+  return clampMapView({ zoom: from.zoom, x: from.x + dx, y: from.y + dy }, frame);
 }
 
 // The span conditions that locate an operation's read spans; the trace list

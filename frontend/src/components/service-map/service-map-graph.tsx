@@ -1,13 +1,29 @@
-import type { KeyboardEvent, ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 import { curveCatmullRom } from "@visx/curve";
 import { LinePath } from "@visx/shape";
+import { Maximize, ZoomIn, ZoomOut } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { cn } from "@/lib/utils";
 import {
   LABEL_CHAR_WIDTH,
   LABEL_HEIGHT,
   LABEL_WIDTH,
   NODE_LABEL_CHARS,
+  mapFrame,
+  panMapView,
   truncateLabel,
+  viewBoxOf,
+  zoomMapView,
+  type MapBox,
+  type MapView,
   type PlacedLink,
   type PlacedNode,
   type ServiceMapLayout,
@@ -66,6 +82,94 @@ function Mark({
   );
 }
 
+const ZOOM_STEP = 1.5;
+// A pointer that travels less than this is a press, not a drag.
+const DRAG_THRESHOLD = 4;
+
+// Screen pixels per map unit, and the map point under a screen position.
+function screenToMap(svg: SVGSVGElement, clientX: number, clientY: number) {
+  const matrix = svg.getScreenCTM?.();
+  if (!matrix) return null;
+  const point = new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse());
+  return { scale: matrix.a, x: point.x, y: point.y };
+}
+
+// Wheel to zoom about the cursor, drag to pan. The view is null until the
+// user moves it, so an untouched map keeps showing all of itself as it grows.
+function useMapView(frame: MapBox) {
+  const [view, setView] = useState<MapView | null>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const drag = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
+  // Set by a drag so the click that ends it does not press a mark.
+  const dragged = useRef(false);
+  const { x, y, width, height } = frame;
+
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    // Attached by hand: React's wheel listener is passive and cannot keep
+    // the page from scrolling under the map.
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const at = screenToMap(svg, event.clientX, event.clientY);
+      const frame = { x, y, width, height };
+      const center = { x: x + width / 2, y: y + height / 2 };
+      setView((current) =>
+        zoomMapView(current, frame, at ?? center, Math.exp(-event.deltaY * 0.002)),
+      );
+    };
+    svg.addEventListener("wheel", onWheel, { passive: false });
+    return () => svg.removeEventListener("wheel", onWheel);
+  }, [x, y, width, height]);
+
+  const box = viewBoxOf(frame, view);
+  const zoomBy = (factor: number) =>
+    setView((current) => {
+      const shown = viewBoxOf(frame, current);
+      const center = { x: shown.x + shown.width / 2, y: shown.y + shown.height / 2 };
+      return zoomMapView(current, frame, center, factor);
+    });
+
+  return {
+    svgRef,
+    box,
+    zoomed: box.width < frame.width,
+    zoomIn: () => zoomBy(ZOOM_STEP),
+    zoomOut: () => zoomBy(1 / ZOOM_STEP),
+    reset: () => setView(null),
+    handlers: {
+      onPointerDown: (event: PointerEvent<SVGSVGElement>) => {
+        dragged.current = false;
+        if (event.button !== 0) return;
+        drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+      },
+      onPointerMove: (event: PointerEvent<SVGSVGElement>) => {
+        const from = drag.current;
+        if (!from || from.id !== event.pointerId) return;
+        const dx = event.clientX - from.x;
+        const dy = event.clientY - from.y;
+        if (!from.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+        if (!from.moved) event.currentTarget.setPointerCapture?.(event.pointerId);
+        drag.current = { id: from.id, x: event.clientX, y: event.clientY, moved: true };
+        dragged.current = true;
+        const scale = screenToMap(event.currentTarget, 0, 0)?.scale ?? 1;
+        setView((current) => panMapView(current, frame, -dx / scale, -dy / scale));
+      },
+      onPointerUp: () => {
+        drag.current = null;
+      },
+      onPointerCancel: () => {
+        drag.current = null;
+      },
+      onClickCapture: (event: { stopPropagation: () => void }) => {
+        if (!dragged.current) return;
+        dragged.current = false;
+        event.stopPropagation();
+      },
+    },
+  };
+}
+
 export function ServiceMapGraph({
   layout,
   label,
@@ -86,127 +190,156 @@ export function ServiceMapGraph({
   linkLabel: (link: PlacedLink) => string;
 }) {
   const names = new Map(layout.nodes.map((node) => [node.id, node.label]));
+  const { svgRef, box, zoomed, zoomIn, zoomOut, reset, handlers } = useMapView(mapFrame(layout));
   return (
-    <svg
-      role="group"
-      aria-label={label}
-      width={layout.width}
-      height={layout.height}
-      className="mx-auto shrink-0"
-    >
-      <defs>
-        {TONES.map((tone) => (
-          <marker
-            key={tone}
-            id={`service-map-arrow-${tone}`}
-            viewBox="0 0 10 10"
-            refX="9"
-            refY="5"
-            markerWidth="7"
-            markerHeight="7"
-            orient="auto-start-reverse"
-          >
-            <path d="M0 0 10 5 0 10z" className={linkFill[tone]} />
-          </marker>
-        ))}
-      </defs>
-      {layout.links.map((link) => {
-        const tone = linkTone(link, link.id === selectedLinkId);
-        return (
-          <LinePath
-            key={link.id}
-            data={link.points}
-            x={(point) => point.x}
-            y={(point) => point.y}
-            curve={curveCatmullRom}
-            fill="none"
-            strokeWidth={tone === "selected" ? 2 : 1.5}
-            strokeDasharray={link.edge.async ? "6 5" : undefined}
-            markerEnd={`url(#service-map-arrow-${tone})`}
-            className={linkStroke[tone]}
-          />
-        );
-      })}
-      {layout.nodes.map((node) => {
-        const open = onOpenNode?.(node);
-        const detail = nodeDetail(node);
-        const name = truncateLabel(node.label, NODE_LABEL_CHARS);
-        const marks = (
-          <>
-            {name !== node.label && <title>{node.label}</title>}
-            <rect
-              width={node.width}
-              height={node.height}
-              rx={8}
-              strokeDasharray={node.kind === "SERVICE" ? undefined : "5 4"}
-              // A service is a raised surface in both themes; a system that
-              // sends no spans is an outline, so the services lead.
-              className={cn(
-                node.kind === "SERVICE"
-                  ? "fill-muted stroke-border"
-                  : "fill-card stroke-muted-foreground",
-                open && "group-hover:stroke-muted-foreground group-focus-visible:stroke-ring",
-              )}
-            />
-            <text x={12} y={20} className="fill-foreground font-mono text-xs font-semibold">
-              {name}
-            </text>
-            <text x={12} y={37} className="fill-muted-foreground text-xs">
-              {detail}
-            </text>
-          </>
-        );
-        const transform = `translate(${node.x} ${node.y})`;
-        return open ? (
-          <Mark
-            key={node.id}
-            transform={transform}
-            label={`${node.label}, ${detail}`}
-            onPress={open}
-          >
-            {marks}
-          </Mark>
-        ) : (
-          <g key={node.id} transform={transform}>
-            {marks}
-          </g>
-        );
-      })}
-      {layout.links.map((link) => {
-        const selected = link.id === selectedLinkId;
-        const text = linkLabel(link);
-        // Only as wide as its text, so the line shows up to the figure.
-        const width = Math.min(LABEL_WIDTH, text.length * LABEL_CHAR_WIDTH + 12);
-        return (
-          <Mark
-            key={link.id}
-            transform={`translate(${link.labelX - width / 2} ${link.labelY - LABEL_HEIGHT / 2})`}
-            label={`${names.get(link.source)} to ${names.get(link.target)}: ${text}`}
-            pressed={selected}
-            onPress={() => onSelectLink(selected ? null : link.id)}
-          >
-            <rect
-              width={width}
-              height={LABEL_HEIGHT}
-              rx={6}
-              className={cn(
-                "stroke-transparent group-hover:fill-muted group-focus-visible:stroke-ring",
-                selected ? "fill-muted" : "fill-card",
-              )}
-            />
-            <text
-              x={width / 2}
-              y={LABEL_HEIGHT / 2}
-              textAnchor="middle"
-              dominantBaseline="central"
-              className={cn("font-mono text-xs", linkFill[linkTone(link, selected)])}
+    <div className="relative min-h-0 flex-1">
+      <svg
+        ref={svgRef}
+        role="group"
+        aria-label={label}
+        viewBox={`${box.x} ${box.y} ${box.width} ${box.height}`}
+        // Fills its box whatever the map's size, so nothing around it moves
+        // when the map loads or changes.
+        className="absolute inset-0 size-full cursor-grab touch-none select-none active:cursor-grabbing"
+        {...handlers}
+      >
+        <defs>
+          {TONES.map((tone) => (
+            <marker
+              key={tone}
+              id={`service-map-arrow-${tone}`}
+              viewBox="0 0 10 10"
+              refX="9"
+              refY="5"
+              markerWidth="7"
+              markerHeight="7"
+              orient="auto-start-reverse"
             >
-              {text}
-            </text>
-          </Mark>
-        );
-      })}
-    </svg>
+              <path d="M0 0 10 5 0 10z" className={linkFill[tone]} />
+            </marker>
+          ))}
+        </defs>
+        {layout.links.map((link) => {
+          const tone = linkTone(link, link.id === selectedLinkId);
+          return (
+            <LinePath
+              key={link.id}
+              data={link.points}
+              x={(point) => point.x}
+              y={(point) => point.y}
+              curve={curveCatmullRom}
+              fill="none"
+              strokeWidth={tone === "selected" ? 2 : 1.5}
+              strokeDasharray={link.edge.async ? "6 5" : undefined}
+              markerEnd={`url(#service-map-arrow-${tone})`}
+              className={linkStroke[tone]}
+            />
+          );
+        })}
+        {layout.nodes.map((node) => {
+          const open = onOpenNode?.(node);
+          const detail = nodeDetail(node);
+          const name = truncateLabel(node.label, NODE_LABEL_CHARS);
+          const marks = (
+            <>
+              {name !== node.label && <title>{node.label}</title>}
+              <rect
+                width={node.width}
+                height={node.height}
+                rx={8}
+                strokeDasharray={node.kind === "SERVICE" ? undefined : "5 4"}
+                // A service is a raised surface in both themes; a system that
+                // sends no spans is an outline, so the services lead.
+                className={cn(
+                  node.kind === "SERVICE"
+                    ? "fill-muted stroke-border"
+                    : "fill-card stroke-muted-foreground",
+                  open && "group-hover:stroke-muted-foreground group-focus-visible:stroke-ring",
+                )}
+              />
+              <text x={12} y={20} className="fill-foreground font-mono text-xs font-semibold">
+                {name}
+              </text>
+              <text x={12} y={37} className="fill-muted-foreground text-xs">
+                {detail}
+              </text>
+            </>
+          );
+          const transform = `translate(${node.x} ${node.y})`;
+          return open ? (
+            <Mark
+              key={node.id}
+              transform={transform}
+              label={`${node.label}, ${detail}`}
+              onPress={open}
+            >
+              {marks}
+            </Mark>
+          ) : (
+            <g key={node.id} transform={transform}>
+              {marks}
+            </g>
+          );
+        })}
+        {layout.links.map((link) => {
+          const selected = link.id === selectedLinkId;
+          const text = linkLabel(link);
+          // Only as wide as its text, so the line shows up to the figure.
+          const width = Math.min(LABEL_WIDTH, text.length * LABEL_CHAR_WIDTH + 12);
+          return (
+            <Mark
+              key={link.id}
+              transform={`translate(${link.labelX - width / 2} ${link.labelY - LABEL_HEIGHT / 2})`}
+              label={`${names.get(link.source)} to ${names.get(link.target)}: ${text}`}
+              pressed={selected}
+              onPress={() => onSelectLink(selected ? null : link.id)}
+            >
+              <rect
+                width={width}
+                height={LABEL_HEIGHT}
+                rx={6}
+                className={cn(
+                  "stroke-transparent group-hover:fill-muted group-focus-visible:stroke-ring",
+                  selected ? "fill-muted" : "fill-card",
+                )}
+              />
+              <text
+                x={width / 2}
+                y={LABEL_HEIGHT / 2}
+                textAnchor="middle"
+                dominantBaseline="central"
+                className={cn("font-mono text-xs", linkFill[linkTone(link, selected)])}
+              >
+                {text}
+              </text>
+            </Mark>
+          );
+        })}
+      </svg>
+      <ButtonGroup className="absolute top-2 right-2">
+        <Button variant="outline" size="icon-sm" aria-label="Zoom in" onClick={zoomIn}>
+          <ZoomIn />
+        </Button>
+        <Button
+          variant="outline"
+          size="icon-sm"
+          aria-label="Zoom out"
+          disabled={!zoomed}
+          onClick={zoomOut}
+        >
+          <ZoomOut />
+        </Button>
+        <Button
+          variant="outline"
+          size="icon-sm"
+          aria-label="Show the whole map"
+          disabled={!zoomed}
+          onClick={reset}
+        >
+          <Maximize />
+        </Button>
+      </ButtonGroup>
+    </div>
   );
 }
 

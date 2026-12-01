@@ -8,8 +8,13 @@ import {
   type ServiceMapGraph as Graph,
   type ServiceMapOperation,
 } from "@/lib/service-map";
+import { cn } from "@/lib/utils";
 import { ServiceMapEdgeDetail } from "./service-map-edge-detail";
 import { ServiceMapGraph, ServiceMapLegend } from "./service-map-graph";
+
+// The canvas takes the room it is given, with a floor for hosts that give it
+// none; its size never depends on the map inside.
+const CANVAS = "flex min-h-80 min-w-0 flex-1";
 
 // The canvas, its legend, and the detail of the selected call. Used by the
 // services page and by a single trace, which differ in what a node and a
@@ -52,8 +57,9 @@ export function ServiceMapView({
   }
   if (!graph) {
     return loading ? (
-      <div className="p-4" aria-busy="true">
-        <Skeleton className="h-40 w-full" />
+      // As large as the map it stands in for, so the map replaces it in place.
+      <div className={cn(CANVAS, "p-4")} aria-busy="true">
+        <Skeleton className="size-full" />
       </div>
     ) : null;
   }
@@ -66,7 +72,7 @@ export function ServiceMapView({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
-        <div className="flex min-h-0 min-w-0 flex-1 overflow-auto p-2">
+        <div className={CANVAS}>
           <ServiceMapGraph
             layout={layout}
             label={label}

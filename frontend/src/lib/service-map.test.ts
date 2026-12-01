@@ -2,9 +2,13 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildServiceMap,
   layoutServiceMap,
+  mapFrame,
   matchServiceMap,
   operationTraceFilters,
+  panMapView,
   truncateLabel,
+  viewBoxOf,
+  zoomMapView,
   type ServiceMapEdge,
 } from "./service-map";
 
@@ -133,6 +137,54 @@ describe("layoutServiceMap", () => {
     );
     expect(layout.nodes).toHaveLength(3);
     expect(layout.links).toHaveLength(2);
+  });
+});
+
+describe("map view", () => {
+  const frame = { x: 0, y: 0, width: 1000, height: 500 };
+
+  it("frames a large map whole and does not blow a small one up", () => {
+    expect(mapFrame({ width: 1800, height: 1200 })).toEqual({
+      x: 0,
+      y: 0,
+      width: 1800,
+      height: 1200,
+    });
+    const small = mapFrame({ width: 400, height: 80 });
+    expect(small.width).toBeGreaterThan(400);
+    expect(small.height).toBeGreaterThan(80);
+    // The map stays in the middle of its frame.
+    expect(small.x + small.width / 2).toBe(200);
+    expect(small.y + small.height / 2).toBe(40);
+  });
+
+  it("shows the whole frame until the view is moved", () => {
+    expect(viewBoxOf(frame, null)).toEqual(frame);
+  });
+
+  it("zooms about the point under the cursor", () => {
+    const view = zoomMapView(null, frame, { x: 250, y: 100 }, 2);
+    expect(view.zoom).toBe(2);
+    const box = viewBoxOf(frame, view);
+    expect(box.width).toBe(500);
+    expect(box.height).toBe(250);
+    // The point keeps its share of the canvas: a quarter across, a fifth down.
+    expect((250 - box.x) / box.width).toBeCloseTo(0.25);
+    expect((100 - box.y) / box.height).toBeCloseTo(0.2);
+  });
+
+  it("stops zooming at the whole map and at the closest view", () => {
+    expect(zoomMapView(null, frame, { x: 0, y: 0 }, 0.1)).toEqual({ zoom: 1, x: 500, y: 250 });
+    expect(zoomMapView(null, frame, { x: 500, y: 250 }, 1000).zoom).toBe(8);
+  });
+
+  it("pans without leaving the frame", () => {
+    const zoomed = zoomMapView(null, frame, { x: 500, y: 250 }, 2);
+    expect(panMapView(zoomed, frame, 100, -50)).toEqual({ zoom: 2, x: 600, y: 200 });
+    const edge = viewBoxOf(frame, panMapView(zoomed, frame, 10_000, 10_000));
+    expect(edge.x + edge.width).toBe(1000);
+    expect(edge.y + edge.height).toBe(500);
+    expect(panMapView(null, frame, 100, 100)).toEqual({ zoom: 1, x: 500, y: 250 });
   });
 });
 
