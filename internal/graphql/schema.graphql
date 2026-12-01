@@ -27,6 +27,15 @@ type Query {
   """
   services(from: Time, to: Time): [ServiceSummary!]!
 
+  """
+  Which service calls which, derived from the spans of traces whose startTime
+  is in [from, to) (the traces window rule; both bounds default to the full
+  retention window). One edge per caller and target, most-called first, never
+  truncated. service keeps only the edges that service.name makes or
+  receives (exact match). See ServiceMapEdge for what counts as a call.
+  """
+  serviceMap(from: Time, to: Time, service: String): [ServiceMapEdge!]!
+
   "Storage configuration and current logical signal counts."
   config: Config!
 
@@ -298,6 +307,100 @@ type Trace {
   hasError: Boolean!
   "Log records whose TraceID matches this trace — correlation join."
   logs: [Log!]!
+  """
+  The calls this trace's retained spans record, as in the serviceMap query.
+  A span that links to a span of another trace adds that span's service as a
+  caller, so a source may be a service with no span in this trace.
+  """
+  serviceMap: [ServiceMapEdge!]!
+}
+
+"""
+Every call from one service to one target. Spans without a service.name take
+no part. A call is one of:
+
+- A span whose parent span, in the same trace, belongs to another service.
+  The figures are read from the caller's span when its kind is Client or
+  Producer (it includes the time on the wire), otherwise from the callee's.
+- A span that links to a span of another service: the linked service is the
+  source and async is true. Several links from one span to one service are
+  one call (a batch), read from the linking span. A link to the span's own
+  parent is the parent-child call above, not a second one. The linked span
+  may start outside the queried window.
+- A Client or Producer span with no child span in another service: a call to
+  a remote system that sends no spans here, named by the span's attributes
+  (see ServiceMapTarget). A span with none of those attributes is not a call.
+"""
+type ServiceMapEdge {
+  "service.name of the caller."
+  source: String!
+  target: ServiceMapTarget!
+  """
+  True when the callee does not answer within the call: the relation is a
+  span link, the caller's span kind is Producer, or the callee's is Consumer.
+  """
+  async: Boolean!
+  "Number of calls."
+  calls: Int!
+  "Calls whose read span has statusCode Error."
+  errors: Int!
+  "Median duration of the read spans, in milliseconds."
+  p50Ms: Float!
+  "95th-percentile duration of the read spans, in milliseconds (exact, interpolated)."
+  p95Ms: Float!
+  "99th-percentile duration of the read spans, in milliseconds."
+  p99Ms: Float!
+  "Number of distinct operations, independent of the operations page size."
+  operationCount: Int!
+  "The edge's calls by span name, most-called first. first must be 1–100."
+  operations(first: Int = 10): [ServiceMapOperation!]!
+}
+
+enum ServiceMapTargetKind {
+  "Another service that sent spans. name is its service.name."
+  SERVICE
+  "A database client call. name is db.system.name."
+  DATABASE
+  "A messaging call without db.system.name. name is messaging.system.name."
+  MESSAGING
+  "Any other call that names its peer. name is server.address."
+  ADDRESS
+}
+
+type ServiceMapTarget {
+  kind: ServiceMapTargetKind!
+  "The value that names the target; which attribute it comes from depends on kind."
+  name: String!
+  """
+  The span attributes that identify a remote system, by attribute name:
+  db.system.name and db.namespace, messaging.system.name and
+  messaging.destination.name, or server.address. Absent attributes are
+  omitted, and each distinct combination is its own target. Empty for
+  SERVICE, which is identified by the service.name resource attribute.
+  """
+  attributes: JSON!
+}
+
+"The calls of one edge whose read span has this name."
+type ServiceMapOperation {
+  "Span name."
+  name: String!
+  "service.name of the read spans: the caller's or the callee's, see ServiceMapEdge."
+  spanService: String!
+  "Span.kind of the read spans, e.g. Client."
+  spanKind: String!
+  calls: Int!
+  errors: Int!
+  p50Ms: Float!
+  p95Ms: Float!
+  p99Ms: Float!
+  """
+  A traces(search:) expression selecting the traces of these calls: the span
+  conditions that located the read spans. It can match more than calls counts,
+  because search cannot express which service a span's parent or child
+  belongs to, and service_name matches case-insensitively.
+  """
+  traceSearch: String!
 }
 
 type Span {

@@ -1,0 +1,313 @@
+package storage
+
+import (
+	"context"
+	"math"
+	"reflect"
+	"testing"
+	"time"
+
+	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.opentelemetry.io/collector/pdata/ptrace"
+)
+
+type mapSpan struct {
+	service  string
+	trace    byte
+	id       byte
+	parent   byte
+	name     string
+	kind     ptrace.SpanKind
+	duration time.Duration
+	failed   bool
+	attrs    map[string]string
+	// Linked contexts as {trace, span}.
+	links [][2]byte
+}
+
+func addMapSpans(s *Storage, start time.Time, spans ...mapSpan) {
+	td := ptrace.NewTraces()
+	for _, fixture := range spans {
+		rs := td.ResourceSpans().AppendEmpty()
+		if fixture.service != "" {
+			rs.Resource().Attributes().PutStr("service.name", fixture.service)
+		}
+		span := rs.ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+		span.SetTraceID(pcommon.TraceID([16]byte{fixture.trace}))
+		span.SetSpanID(pcommon.SpanID([8]byte{fixture.id}))
+		if fixture.parent != 0 {
+			span.SetParentSpanID(pcommon.SpanID([8]byte{fixture.parent}))
+		}
+		span.SetName(fixture.name)
+		span.SetKind(fixture.kind)
+		duration := fixture.duration
+		if duration == 0 {
+			duration = time.Millisecond
+		}
+		span.SetStartTimestamp(pcommon.NewTimestampFromTime(start))
+		span.SetEndTimestamp(pcommon.NewTimestampFromTime(start.Add(duration)))
+		if fixture.failed {
+			span.Status().SetCode(ptrace.StatusCodeError)
+		}
+		for key, value := range fixture.attrs {
+			span.Attributes().PutStr(key, value)
+		}
+		for _, target := range fixture.links {
+			link := span.Links().AppendEmpty()
+			link.SetTraceID(pcommon.TraceID([16]byte{target[0]}))
+			link.SetSpanID(pcommon.SpanID([8]byte{target[1]}))
+		}
+	}
+	s.AddTraces(context.Background(), td)
+}
+
+func serviceMap(t *testing.T, s *Storage, from, to time.Time) []ServiceMapEdge {
+	t.Helper()
+	s.Sync()
+	edges, err := s.ServiceMap(context.Background(), from, to, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return edges
+}
+
+func assertServiceMap(t *testing.T, got, want []ServiceMapEdge) {
+	t.Helper()
+	for i := range got {
+		got[i].ServiceMapStats = roundStats(got[i].ServiceMapStats)
+		for j := range got[i].Operations {
+			got[i].Operations[j].ServiceMapStats = roundStats(got[i].Operations[j].ServiceMapStats)
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("service map mismatch\n got: %+v\nwant: %+v", got, want)
+	}
+}
+
+// Interpolated percentiles are compared to the microsecond.
+func roundStats(stats ServiceMapStats) ServiceMapStats {
+	round := func(ms float64) float64 { return math.Round(ms*1000) / 1000 }
+	stats.P50Ms, stats.P95Ms, stats.P99Ms = round(stats.P50Ms), round(stats.P95Ms), round(stats.P99Ms)
+	return stats
+}
+
+// Calls that all took the same time share every percentile.
+func flatStats(calls int64, ms float64) ServiceMapStats {
+	return ServiceMapStats{Calls: calls, P50Ms: ms, P95Ms: ms, P99Ms: ms}
+}
+
+var (
+	mapStart = time.Date(2026, 4, 11, 12, 0, 0, 0, time.UTC)
+	mapFrom  = mapStart.Add(-time.Hour)
+	mapTo    = mapStart.Add(time.Hour)
+)
+
+func TestServiceMapCountsOneCallPerCrossServiceChild(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	addMapSpans(s, mapStart,
+		mapSpan{service: "frontend", trace: 1, id: 1, name: "GET /", kind: ptrace.SpanKindServer},
+		// The caller's client span carries the call's figures.
+		mapSpan{service: "frontend", trace: 1, id: 2, parent: 1, name: "POST /charge", kind: ptrace.SpanKindClient, duration: 40 * time.Millisecond, failed: true,
+			attrs: map[string]string{"server.address": "checkout.example.com"}},
+		mapSpan{service: "checkout", trace: 1, id: 3, parent: 2, name: "POST /charge", kind: ptrace.SpanKindServer, duration: 30 * time.Millisecond},
+		// Same-service children are not calls.
+		mapSpan{service: "checkout", trace: 1, id: 4, parent: 3, name: "validate", kind: ptrace.SpanKindInternal},
+	)
+	addMapSpans(s, mapStart.Add(time.Second),
+		mapSpan{service: "frontend", trace: 2, id: 1, name: "POST /charge", kind: ptrace.SpanKindClient, duration: 20 * time.Millisecond},
+		mapSpan{service: "checkout", trace: 2, id: 2, parent: 1, name: "POST /charge", kind: ptrace.SpanKindServer, duration: 10 * time.Millisecond},
+	)
+
+	assertServiceMap(t, serviceMap(t, s, mapFrom, mapTo), []ServiceMapEdge{{
+		Source: "frontend", TargetKind: ServiceMapTargetService, Target: "checkout",
+		ServiceMapStats: ServiceMapStats{Calls: 2, Errors: 1, P50Ms: 30, P95Ms: 39, P99Ms: 39.8},
+		Operations: []ServiceMapOperation{{
+			Name: "POST /charge", SpanService: "frontend", SpanKind: "Client",
+			ServiceMapStats: ServiceMapStats{Calls: 2, Errors: 1, P50Ms: 30, P95Ms: 39, P99Ms: 39.8},
+		}},
+	}})
+}
+
+func TestServiceMapReadsCalleeSpanWhenCallerIsNotAClient(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	addMapSpans(s, mapStart,
+		mapSpan{service: "frontend", trace: 1, id: 1, name: "handler", kind: ptrace.SpanKindInternal, duration: 90 * time.Millisecond},
+		mapSpan{service: "checkout", trace: 1, id: 2, parent: 1, name: "POST /charge", kind: ptrace.SpanKindServer, duration: 10 * time.Millisecond},
+	)
+
+	assertServiceMap(t, serviceMap(t, s, mapFrom, mapTo), []ServiceMapEdge{{
+		Source: "frontend", TargetKind: ServiceMapTargetService, Target: "checkout",
+		ServiceMapStats: flatStats(1, 10),
+		Operations: []ServiceMapOperation{{
+			Name: "POST /charge", SpanService: "checkout", SpanKind: "Server",
+			ServiceMapStats: flatStats(1, 10),
+		}},
+	}})
+}
+
+func TestServiceMapNamesRemoteSystemsOfUnansweredClientSpans(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	addMapSpans(s, mapStart,
+		mapSpan{service: "api", trace: 1, id: 1, name: "GET", kind: ptrace.SpanKindClient,
+			attrs: map[string]string{"server.address": "pay.example.com", "http.request.method": "GET"}},
+		// The database identity wins over the address it is reached at.
+		mapSpan{service: "api", trace: 1, id: 2, name: "SELECT shop.orders", kind: ptrace.SpanKindClient,
+			attrs: map[string]string{"db.system.name": "postgresql", "db.namespace": "shop", "server.address": "db.example.com"}},
+		mapSpan{service: "api", trace: 1, id: 3, name: "send orders", kind: ptrace.SpanKindProducer,
+			attrs: map[string]string{"messaging.system.name": "kafka", "messaging.destination.name": "orders"}},
+		// No attribute names a remote system: no node.
+		mapSpan{service: "api", trace: 1, id: 4, name: "call", kind: ptrace.SpanKindClient},
+		// Only client and producer spans call out.
+		mapSpan{service: "api", trace: 1, id: 5, name: "GET /", kind: ptrace.SpanKindServer,
+			attrs: map[string]string{"server.address": "api.example.com"}},
+	)
+
+	one := flatStats(1, 1)
+	assertServiceMap(t, serviceMap(t, s, mapFrom, mapTo), []ServiceMapEdge{
+		{Source: "api", TargetKind: ServiceMapTargetAddress, Target: "pay.example.com", ServiceMapStats: one,
+			Operations: []ServiceMapOperation{{Name: "GET", SpanService: "api", SpanKind: "Client", ServiceMapStats: one}}},
+		{Source: "api", TargetKind: ServiceMapTargetDatabase, Target: "postgresql", TargetDetail: "shop", ServiceMapStats: one,
+			Operations: []ServiceMapOperation{{Name: "SELECT shop.orders", SpanService: "api", SpanKind: "Client", ServiceMapStats: one}}},
+		{Source: "api", TargetKind: ServiceMapTargetMessaging, Target: "kafka", TargetDetail: "orders", ServiceMapStats: one,
+			Operations: []ServiceMapOperation{{Name: "send orders", SpanService: "api", SpanKind: "Producer", ServiceMapStats: one}}},
+	})
+}
+
+func TestServiceMapFollowsSpanLinksAcrossTraces(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	addMapSpans(s, mapStart,
+		mapSpan{service: "orders", trace: 1, id: 1, name: "send orders", kind: ptrace.SpanKindProducer},
+		mapSpan{service: "orders", trace: 2, id: 1, name: "send orders", kind: ptrace.SpanKindProducer},
+		// One batch from one service is one call, however many messages it links.
+		mapSpan{service: "shipping", trace: 3, id: 1, name: "process orders", kind: ptrace.SpanKindConsumer, duration: 8 * time.Millisecond,
+			links: [][2]byte{{1, 1}, {2, 1}, {9, 9}}},
+		// A link to the span's own service is not a call.
+		mapSpan{service: "shipping", trace: 3, id: 2, parent: 1, name: "retry", kind: ptrace.SpanKindInternal, links: [][2]byte{{3, 1}}},
+	)
+
+	stats := flatStats(1, 8)
+	assertServiceMap(t, serviceMap(t, s, mapFrom, mapTo), []ServiceMapEdge{{
+		Source: "orders", TargetKind: ServiceMapTargetService, Target: "shipping", Async: true, ServiceMapStats: stats,
+		Operations: []ServiceMapOperation{{Name: "process orders", SpanService: "shipping", SpanKind: "Consumer", ServiceMapStats: stats}},
+	}})
+}
+
+func TestServiceMapCountsALinkedParentOnce(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	addMapSpans(s, mapStart,
+		mapSpan{service: "orders", trace: 1, id: 1, name: "send orders", kind: ptrace.SpanKindProducer, duration: 2 * time.Millisecond},
+		mapSpan{service: "shipping", trace: 1, id: 2, parent: 1, name: "process orders", kind: ptrace.SpanKindConsumer, links: [][2]byte{{1, 1}}},
+	)
+
+	stats := flatStats(1, 2)
+	assertServiceMap(t, serviceMap(t, s, mapFrom, mapTo), []ServiceMapEdge{{
+		Source: "orders", TargetKind: ServiceMapTargetService, Target: "shipping", Async: true, ServiceMapStats: stats,
+		Operations: []ServiceMapOperation{{Name: "send orders", SpanService: "orders", SpanKind: "Producer", ServiceMapStats: stats}},
+	}})
+}
+
+func TestServiceMapSkipsUnnamedServices(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	addMapSpans(s, mapStart,
+		mapSpan{trace: 1, id: 1, name: "GET", kind: ptrace.SpanKindClient, attrs: map[string]string{"server.address": "pay.example.com"}},
+		mapSpan{service: "checkout", trace: 1, id: 2, parent: 1, name: "GET /", kind: ptrace.SpanKindServer},
+	)
+	assertServiceMap(t, serviceMap(t, s, mapFrom, mapTo), []ServiceMapEdge{})
+}
+
+func TestServiceMapWindowsByTraceStart(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	spans := func(trace byte) []mapSpan {
+		return []mapSpan{
+			{service: "frontend", trace: trace, id: 1, name: "GET", kind: ptrace.SpanKindClient},
+			{service: "checkout", trace: trace, id: 2, parent: 1, name: "GET /", kind: ptrace.SpanKindServer},
+		}
+	}
+	addMapSpans(s, mapStart, spans(1)...)
+	addMapSpans(s, mapStart.Add(2*time.Hour), spans(2)...)
+
+	if got := serviceMap(t, s, mapFrom, mapTo); len(got) != 1 || got[0].Calls != 1 {
+		t.Fatalf("window map = %+v, want one call", got)
+	}
+	if got := serviceMap(t, s, time.Time{}, time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)); len(got) != 1 || got[0].Calls != 2 {
+		t.Fatalf("unbounded map = %+v, want two calls", got)
+	}
+}
+
+func TestServiceMapOrdersByCalls(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	client := func(id byte, name, address string) mapSpan {
+		return mapSpan{service: "api", trace: 1, id: id, name: name, kind: ptrace.SpanKindClient,
+			attrs: map[string]string{"server.address": address}}
+	}
+	addMapSpans(s, mapStart,
+		client(1, "GET", "a.example.com"),
+		client(2, "GET", "b.example.com"),
+		client(3, "POST", "b.example.com"),
+		client(4, "POST", "b.example.com"),
+	)
+
+	operation := func(name string, calls int64) ServiceMapOperation {
+		return ServiceMapOperation{Name: name, SpanService: "api", SpanKind: "Client", ServiceMapStats: flatStats(calls, 1)}
+	}
+	assertServiceMap(t, serviceMap(t, s, mapFrom, mapTo), []ServiceMapEdge{
+		{Source: "api", TargetKind: ServiceMapTargetAddress, Target: "b.example.com", ServiceMapStats: flatStats(3, 1),
+			Operations: []ServiceMapOperation{operation("POST", 2), operation("GET", 1)}},
+		{Source: "api", TargetKind: ServiceMapTargetAddress, Target: "a.example.com", ServiceMapStats: flatStats(1, 1),
+			Operations: []ServiceMapOperation{operation("GET", 1)}},
+	})
+}
+
+func TestServiceMapNarrowsToOneServicesCalls(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	addMapSpans(s, mapStart,
+		mapSpan{service: "frontend", trace: 1, id: 1, name: "GET", kind: ptrace.SpanKindClient},
+		mapSpan{service: "checkout", trace: 1, id: 2, parent: 1, name: "GET /", kind: ptrace.SpanKindServer},
+		mapSpan{service: "checkout", trace: 1, id: 3, parent: 2, name: "SELECT", kind: ptrace.SpanKindClient,
+			attrs: map[string]string{"db.system.name": "postgresql"}},
+		mapSpan{service: "catalog", trace: 1, id: 4, name: "GET", kind: ptrace.SpanKindClient,
+			attrs: map[string]string{"server.address": "checkout"}},
+	)
+	s.Sync()
+
+	got, err := s.ServiceMap(context.Background(), mapFrom, mapTo, "checkout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Inbound and outbound calls of the service; an address that merely
+	// spells its name is another service's remote system.
+	want := [][2]string{{"checkout", "postgresql"}, {"frontend", "checkout"}}
+	pairs := make([][2]string, len(got))
+	for i, edge := range got {
+		pairs[i] = [2]string{edge.Source, edge.Target}
+	}
+	if !reflect.DeepEqual(pairs, want) {
+		t.Fatalf("edges = %v, want %v", pairs, want)
+	}
+}
+
+func TestTraceServiceMapCoversOneTrace(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	addMapSpans(s, mapStart,
+		mapSpan{service: "orders", trace: 1, id: 1, name: "send orders", kind: ptrace.SpanKindProducer},
+		mapSpan{service: "frontend", trace: 2, id: 1, name: "GET", kind: ptrace.SpanKindClient},
+		mapSpan{service: "checkout", trace: 2, id: 2, parent: 1, name: "GET /", kind: ptrace.SpanKindServer},
+		// The producer lives in another trace; its service still appears.
+		mapSpan{service: "shipping", trace: 3, id: 1, name: "process orders", kind: ptrace.SpanKindConsumer, links: [][2]byte{{1, 1}}},
+	)
+	s.Sync()
+
+	got, err := s.TraceServiceMap(context.Background(), traceIDHex(3))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats := flatStats(1, 1)
+	assertServiceMap(t, got, []ServiceMapEdge{{
+		Source: "orders", TargetKind: ServiceMapTargetService, Target: "shipping", Async: true, ServiceMapStats: stats,
+		Operations: []ServiceMapOperation{{Name: "process orders", SpanService: "shipping", SpanKind: "Consumer", ServiceMapStats: stats}},
+	}})
+}
+
+func traceIDHex(first byte) string {
+	return pcommon.TraceID([16]byte{first}).String()
+}

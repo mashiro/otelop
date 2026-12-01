@@ -1160,3 +1160,117 @@ func TestMetrics_SumTemporalityAndMonotonicity(t *testing.T) {
 		t.Errorf("temperature = %v, want null/null for a Gauge", got["temperature"])
 	}
 }
+
+func seedServiceMap(t *testing.T) *storage.Storage {
+	t.Helper()
+	s := newTestStorage(t)
+	start := time.Date(2026, 4, 11, 12, 0, 0, 0, time.UTC)
+	td := ptrace.NewTraces()
+	add := func(service string, id, parent byte, name string, kind ptrace.SpanKind, attrs map[string]string) {
+		rs := td.ResourceSpans().AppendEmpty()
+		rs.Resource().Attributes().PutStr("service.name", service)
+		span := rs.ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+		span.SetTraceID(pcommon.TraceID([16]byte{7}))
+		span.SetSpanID(pcommon.SpanID([8]byte{id}))
+		if parent != 0 {
+			span.SetParentSpanID(pcommon.SpanID([8]byte{parent}))
+		}
+		span.SetName(name)
+		span.SetKind(kind)
+		span.SetStartTimestamp(pcommon.NewTimestampFromTime(start))
+		span.SetEndTimestamp(pcommon.NewTimestampFromTime(start.Add(4 * time.Millisecond)))
+		for key, value := range attrs {
+			span.Attributes().PutStr(key, value)
+		}
+	}
+	add("frontend", 1, 0, "POST /charge", ptrace.SpanKindClient, nil)
+	add("checkout", 2, 1, "POST /charge", ptrace.SpanKindServer, nil)
+	add("checkout", 3, 2, `SELECT "orders"`, ptrace.SpanKindClient, map[string]string{"db.system.name": "postgresql", "db.namespace": "shop"})
+	add("checkout", 4, 2, "INSERT", ptrace.SpanKindClient, map[string]string{"db.system.name": "postgresql", "db.namespace": "shop"})
+	add("checkout", 5, 2, "INSERT", ptrace.SpanKindClient, map[string]string{"db.system.name": "postgresql", "db.namespace": "shop"})
+	s.AddTraces(context.Background(), td)
+	s.Sync()
+	return s
+}
+
+const serviceMapFields = `
+	source async calls errors p50Ms p95Ms p99Ms operationCount
+	target { kind name attributes }
+	operations(first: 1) { name spanService spanKind calls errors p50Ms p95Ms p99Ms traceSearch }
+`
+
+func TestServiceMap(t *testing.T) {
+	s := seedServiceMap(t)
+	stats := func(calls float64) map[string]any {
+		return map[string]any{"calls": calls, "errors": float64(0), "p50Ms": float64(4), "p95Ms": float64(4), "p99Ms": float64(4)}
+	}
+	with := func(base map[string]any, extra map[string]any) map[string]any {
+		for key, value := range extra {
+			base[key] = value
+		}
+		return base
+	}
+	database := with(stats(3), map[string]any{
+		"source": "checkout", "async": false, "operationCount": float64(2),
+		"target": map[string]any{"kind": "DATABASE", "name": "postgresql",
+			"attributes": map[string]any{"db.system.name": "postgresql", "db.namespace": "shop"}},
+		// Paged to the most-called operation; operationCount still reports both.
+		"operations": []any{with(stats(2), map[string]any{
+			"name": "INSERT", "spanService": "checkout", "spanKind": "Client",
+			"traceSearch": `service_name:"checkout" kind:"Client" name:"INSERT" attributes.db.system.name:"postgresql" attributes.db.namespace:"shop"`,
+		})},
+	})
+	service := with(stats(1), map[string]any{
+		"source": "frontend", "async": false, "operationCount": float64(1),
+		"target": map[string]any{"kind": "SERVICE", "name": "checkout", "attributes": map[string]any{}},
+		"operations": []any{with(stats(1), map[string]any{
+			"name": "POST /charge", "spanService": "frontend", "spanKind": "Client",
+			"traceSearch": `service_name:"frontend" kind:"Client" name:"POST /charge"`,
+		})},
+	})
+
+	data := exec(t, s, `{ serviceMap {`+serviceMapFields+`} }`, nil)
+	if want := []any{database, service}; !reflect.DeepEqual(data["serviceMap"], want) {
+		t.Fatalf("serviceMap = %v\nwant %v", data["serviceMap"], want)
+	}
+
+	data = exec(t, s, `{ serviceMap(service: "frontend") {`+serviceMapFields+`} }`, nil)
+	if want := []any{service}; !reflect.DeepEqual(data["serviceMap"], want) {
+		t.Fatalf("serviceMap(service) = %v\nwant %v", data["serviceMap"], want)
+	}
+
+	data = exec(t, s, `{ serviceMap(from: "2000-01-01T00:00:00Z", to: "2000-01-02T00:00:00Z") { source } }`, nil)
+	if want := []any{}; !reflect.DeepEqual(data["serviceMap"], want) {
+		t.Fatalf("serviceMap outside the window = %v, want none", data["serviceMap"])
+	}
+
+	data = exec(t, s, `query($id: ID!) { trace(traceId: $id) { serviceMap {`+serviceMapFields+`} } }`,
+		map[string]any{"id": pcommon.TraceID([16]byte{7}).String()})
+	if want := []any{database, service}; !reflect.DeepEqual(data["trace"].(map[string]any)["serviceMap"], want) {
+		t.Fatalf("trace.serviceMap = %v\nwant %v", data["trace"], want)
+	}
+}
+
+// traceSearch must be accepted by traces(search:) and find the calls' trace,
+// including names that need escaping.
+func TestServiceMapTraceSearchSelectsTheCalls(t *testing.T) {
+	s := seedServiceMap(t)
+	data := exec(t, s, `{ serviceMap { operations(first: 100) { name traceSearch } } }`, nil)
+	for _, edge := range data["serviceMap"].([]any) {
+		for _, operation := range edge.(map[string]any)["operations"].([]any) {
+			search := operation.(map[string]any)["traceSearch"]
+			found := exec(t, s, `query($search: String) { traces(search: $search) { items { traceId } } }`, map[string]any{"search": search})
+			if items := found["traces"].(map[string]any)["items"].([]any); len(items) != 1 {
+				t.Errorf("traces(search: %q) = %v, want the seeded trace", search, items)
+			}
+		}
+	}
+}
+
+func TestServiceMapOperationsRejectsOutOfRangeFirst(t *testing.T) {
+	schema := otelopgraphql.MustNewSchema(seedServiceMap(t), testRuntime())
+	resp := schema.Exec(context.Background(), `{ serviceMap { operations(first: 101) { name } } }`, "", nil)
+	if len(resp.Errors) == 0 {
+		t.Fatal("operations(first: 101) succeeded, want an error")
+	}
+}
