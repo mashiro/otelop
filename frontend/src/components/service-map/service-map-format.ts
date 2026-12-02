@@ -2,7 +2,9 @@ import { formatErrorRate } from "@/lib/apm-stats";
 import { formatDuration } from "@/lib/format";
 import type { ServiceMapTargetKind } from "@/gql/graphql";
 
-const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+// Pinned to English: a label on the map is sized by its character count,
+// which holds for "1.2K" and not for a locale's "1.2万".
+const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 
 export function formatCalls(calls: number): string {
   return compact.format(calls);

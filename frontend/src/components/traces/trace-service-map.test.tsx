@@ -250,6 +250,17 @@ describe("TraceServiceMap", () => {
     expect(document.querySelector("[aria-busy=true]")).toBeTruthy();
   });
 
+  it("keeps drawing while the trace's span count runs ahead of its spans", async () => {
+    render(
+      <TraceServiceMap
+        trace={{ ...trace, spanCount: trace.spans.length + 5 }}
+        live
+        onSelectSpan={() => {}}
+      />,
+    );
+    expect(await screen.findByRole("group", { name: "Trace service map" })).toBeTruthy();
+  });
+
   it("closes the selected call, and nothing else, on Escape", async () => {
     const { map } = await renderMap();
     // The trace's detail around the map ignores a key that was handled.

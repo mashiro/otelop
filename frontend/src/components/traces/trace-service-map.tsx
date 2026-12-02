@@ -25,8 +25,10 @@ export function TraceServiceMap({
     if (spans) spans.push(span);
     else spansByService.set(span.serviceName, [span]);
   }
-  // Until every span is here, a service without one may only be waiting.
-  const spansLoaded = trace.spans.length >= trace.spanCount;
+  // Only before the first spans arrive: later the counts can differ for good
+  // (retention removes old spans) or for a moment (a batch on its way), and
+  // the map drawn so far is better than a skeleton.
+  const spansLoaded = trace.spans.length > 0 || trace.spanCount === 0;
   return (
     <ServiceMapView
       // The spans bring the nodes: without them a trace of one service

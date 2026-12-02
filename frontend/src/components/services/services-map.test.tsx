@@ -171,6 +171,24 @@ describe("services map", () => {
     await waitFor(() => expect(zoomOut().disabled).toBe(true));
   });
 
+  it("does not reopen a call's detail when a refresh brings the call back", async () => {
+    const { map } = await renderMap();
+    fireEvent.click(within(map).getByRole("button", { name: /^checkout to postgresql/ }));
+    const respond = (serviceMap: ServiceMapEdge[]) =>
+      requestMock.mockImplementation(async () => ({
+        services: [service("frontend", "nodejs"), service("checkout", "go")],
+        metrics: { items: [], hasNextPage: false, endCursor: null },
+        serviceMap,
+      }));
+    respond(edges.slice(0, 1));
+    await act(() => queryClient.refetchQueries({ queryKey: ["service-map"] }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Selected call" })).toBeNull());
+    respond(edges);
+    await act(() => queryClient.refetchQueries({ queryKey: ["service-map"] }));
+    await screen.findByRole("button", { name: /^checkout to postgresql/ });
+    expect(screen.queryByRole("region", { name: "Selected call" })).toBeNull();
+  });
+
   it("closes a call's detail when the window changes", async () => {
     const { map, router } = await renderMap("/?view=map&range=15m");
     fireEvent.click(within(map).getByRole("button", { name: /^checkout to postgresql/ }));

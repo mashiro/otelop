@@ -42,22 +42,42 @@ func BenchmarkServiceMap(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
+			// Every trace links to the one before it, between spans of one
+			// service: no edge comes of it, but the links are followed.
+			if _, err = s.writer.ExecContext(ctx, `INSERT INTO span_links
+				SELECT printf('%032x',t),printf('%016x',t*10+2),0,printf('%032x',t-1),printf('%016x',(t-1)*10+2),'',0,NULL,0
+				FROM range(1, ?) rows(t)`, n/10); err != nil {
+				b.Fatal(err)
+			}
 			if err = s.rebuildAllTraceSummaries(ctx); err != nil {
 				b.Fatal(err)
 			}
 			if _, err = s.writer.ExecContext(ctx, "CHECKPOINT"); err != nil {
 				b.Fatal(err)
 			}
-			b.ResetTimer()
-			for range b.N {
-				edges, err := s.ServiceMap(ctx, from, to, "")
-				if err != nil {
-					b.Fatal(err)
+			b.Run("window", func(b *testing.B) {
+				for range b.N {
+					edges, err := s.ServiceMap(ctx, from, to, "")
+					if err != nil {
+						b.Fatal(err)
+					}
+					if len(edges) != 2 || edges[0].Calls != int64(n/10*7) || edges[1].Calls != int64(n/10) {
+						b.Fatalf("edges = %+v", edges)
+					}
 				}
-				if len(edges) != 2 || edges[0].Calls != int64(n/10*7) || edges[1].Calls != int64(n/10) {
-					b.Fatalf("edges = %+v", edges)
+			})
+			// One trace of ten spans: the cost must not follow the store's size.
+			b.Run("trace", func(b *testing.B) {
+				for range b.N {
+					edges, err := s.TraceServiceMap(ctx, fmt.Sprintf("%032x", n/20))
+					if err != nil {
+						b.Fatal(err)
+					}
+					if len(edges) != 2 || edges[0].Calls != 7 || edges[1].Calls != 1 {
+						b.Fatalf("edges = %+v", edges)
+					}
 				}
-			}
+			})
 		})
 	}
 }

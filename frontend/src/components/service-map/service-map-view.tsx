@@ -103,6 +103,9 @@ export function ServiceMapView({
   const layout = layoutServiceMap(graph);
   // A selected call can leave the window while its panel is open.
   const selected = layout.links.find((link) => link.id === selectedId) ?? null;
+  // Forgotten once gone, so its panel does not open by itself when a later
+  // poll brings the call back.
+  if (selectedId && !selected) setSelectedId(null);
   const name = (id: string) => layout.nodes.find((node) => node.id === id)?.label ?? "";
   return (
     <div className="flex min-h-0 flex-1 flex-col">
