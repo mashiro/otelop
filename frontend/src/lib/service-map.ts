@@ -268,24 +268,16 @@ export function truncateLabel(label: string, chars: number): string {
 }
 
 // The server counts a call to a system that sends no spans once its span was
-// stored for this long, so a map read sooner lacks those calls.
-const SETTLE_MS = 30_000;
-// How long after a span ends it can take to be stored: the SDK's batch delay
-// with room to spare.
-const EXPORT_MS = 10_000;
+// stored for 30 seconds, so a map lacks the calls stored just before it was
+// read. Read once more after that (and a moment, for the request's own
+// time), it has them: no clock but the wait is compared, so a span that
+// arrived late or a clock that is off changes nothing.
+const SETTLE_MS = 31_000;
+const POLL_MS = 30_000;
 
-// When to read a trace's map again, given when it was last read (0: not yet).
-export function traceMapRefetchMs({
-  fetchedAt,
-  traceEndMs,
-  live,
-}: {
-  fetchedAt: number;
-  traceEndMs: number;
-  live: boolean;
-}): number | false {
-  if (fetchedAt > 0 && fetchedAt < traceEndMs + EXPORT_MS + SETTLE_MS) return SETTLE_MS;
-  // Spans of other traces that link into this one arrive without changing
-  // its span count; outside a live window nothing arrives.
-  return live ? 30_000 : false;
+// When to read a map again, given how many times it has been read.
+export function mapRefetchMs({ reads, live }: { reads: number; live: boolean }): number | false {
+  // Spans keep arriving in a live window; outside one nothing does.
+  if (live) return POLL_MS;
+  return reads === 1 ? SETTLE_MS : false;
 }

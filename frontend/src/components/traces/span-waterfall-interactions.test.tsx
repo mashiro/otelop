@@ -46,6 +46,27 @@ describe("SpanWaterfall interactions", () => {
     expect(screen.queryByRole("button", { name: "payment timeline" })).toBeNull();
   });
 
+  it("shows the selected span again when asked for it once more", () => {
+    const view = (revealed: number) => (
+      <SpanWaterfall
+        trace={trace}
+        selectedSpan={child}
+        revealed={revealed}
+        onSelectSpan={vi.fn()}
+      />
+    );
+    const { rerender } = render(view(0));
+    fireEvent.click(screen.getByRole("button", { name: "Collapse checkout" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Find span" }), {
+      target: { value: "background" },
+    });
+    expect(screen.queryByRole("button", { name: "payment timeline" })).toBeNull();
+
+    rerender(view(1));
+    expect(screen.getByRole("button", { name: "payment timeline" })).toBeDefined();
+    expect((screen.getByRole("textbox", { name: "Find span" }) as HTMLInputElement).value).toBe("");
+  });
+
   it("resets collapsed branches when moving to another trace", () => {
     const { rerender } = render(
       <SpanWaterfall trace={trace} selectedSpan={null} onSelectSpan={vi.fn()} />,

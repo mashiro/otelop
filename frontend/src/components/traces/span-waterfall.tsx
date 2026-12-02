@@ -27,6 +27,9 @@ interface Props {
   onSelectSpan: (span: SpanData) => void;
   onOpenLinks?: (span: SpanData) => void;
   selectedSpan: SpanData | null;
+  // Counts the requests from outside (the trace's map) to show the selected
+  // span. A new one shows it even when it is the span selected already.
+  revealed?: number;
   range?: TimelineRange;
 }
 
@@ -49,21 +52,26 @@ function WaterfallInner({
   onSelectSpan,
   onOpenLinks,
   selectedSpan,
+  revealed = 0,
   width,
   range = [0, 100],
 }: Props & { width: number }) {
   const selectedRowRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     selectedRowRef.current?.scrollIntoView?.({ block: "nearest" });
-  }, [selectedSpan?.spanId]);
+  }, [selectedSpan?.spanId, revealed]);
   const flatSpans = buildTree(trace.spans);
   const [hoveredSpanId, setHoveredSpanId] = useState<string | null>(null);
   const selectedId = selectedSpan?.spanId;
   const [search, setSearch] = useState("");
   const [errorsOnly, setErrorsOnly] = useState(false);
-  const [collapse, setCollapse] = useState(() => ({ selectedId, collapsed: new Set<string>() }));
+  const [collapse, setCollapse] = useState(() => ({
+    selectedId,
+    revealed,
+    collapsed: new Set<string>(),
+  }));
   let collapsedSet = collapse.collapsed;
-  if (collapse.selectedId !== selectedId) {
+  if (collapse.selectedId !== selectedId || collapse.revealed !== revealed) {
     // A selection made elsewhere (the trace's map, a link) must have a row:
     // a filter left behind that hides it gives way. Filtering afterwards
     // still narrows the list around a selection.
@@ -76,9 +84,10 @@ function WaterfallInner({
     for (const id of spanPath(trace.spans, selectedId)) {
       if (id !== selectedId) collapsedSet.delete(id);
     }
-    setCollapse({ selectedId, collapsed: collapsedSet });
+    setCollapse({ selectedId, revealed, collapsed: collapsedSet });
   }
-  const setCollapsedSet = (collapsed: Set<string>) => setCollapse({ selectedId, collapsed });
+  const setCollapsedSet = (collapsed: Set<string>) =>
+    setCollapse({ selectedId, revealed, collapsed });
   const matchingIds = matchingSpanIds(trace.spans, { query: search, errorsOnly });
   const visibleSpans = computeVisibleSpans(flatSpans, collapsedSet, matchingIds);
   const serviceColorMap = traceServiceColors(trace.spans);

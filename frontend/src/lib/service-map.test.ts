@@ -2,11 +2,11 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildServiceMap,
   layoutServiceMap,
+  mapRefetchMs,
   mapFrame,
   matchServiceMap,
   operationTraceFilters,
   panMapView,
-  traceMapRefetchMs,
   truncateLabel,
   viewBoxOf,
   zoomMapView,
@@ -210,25 +210,18 @@ describe("truncateLabel", () => {
   });
 });
 
-describe("traceMapRefetchMs", () => {
-  const ended = 1_000_000;
-
-  it("reads a trace again once the spans it just received have settled", () => {
-    expect(traceMapRefetchMs({ fetchedAt: ended + 2_000, traceEndMs: ended, live: false })).toBe(
-      30_000,
-    );
+describe("mapRefetchMs", () => {
+  it("reads a map a second time, once the calls it left out have settled", () => {
+    expect(mapRefetchMs({ reads: 1, live: false })).toBe(31_000);
+    expect(mapRefetchMs({ reads: 2, live: false })).toBe(false);
   });
 
-  it("polls a settled trace only while spans can still arrive", () => {
-    expect(traceMapRefetchMs({ fetchedAt: ended + 60_000, traceEndMs: ended, live: true })).toBe(
-      30_000,
-    );
-    expect(traceMapRefetchMs({ fetchedAt: ended + 60_000, traceEndMs: ended, live: false })).toBe(
-      false,
-    );
+  it("keeps polling while spans can still arrive", () => {
+    expect(mapRefetchMs({ reads: 1, live: true })).toBe(30_000);
+    expect(mapRefetchMs({ reads: 5, live: true })).toBe(30_000);
   });
 
   it("waits for the first result before timing the next", () => {
-    expect(traceMapRefetchMs({ fetchedAt: 0, traceEndMs: ended, live: false })).toBe(false);
+    expect(mapRefetchMs({ reads: 0, live: false })).toBe(false);
   });
 });

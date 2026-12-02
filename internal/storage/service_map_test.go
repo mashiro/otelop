@@ -463,6 +463,28 @@ func TestServiceMapKeepsAConsumersOwnCallToTheBroker(t *testing.T) {
 	})
 }
 
+func TestServiceMapCountsASpanStoredTwiceOnce(t *testing.T) {
+	s := openMapStorage(t)
+	spans := []mapSpan{
+		{service: "frontend", trace: 1, id: 1, name: "handler", kind: ptrace.SpanKindInternal},
+		{service: "checkout", trace: 1, id: 2, parent: 1, name: "POST /charge", kind: ptrace.SpanKindServer},
+		{service: "checkout", trace: 1, id: 3, parent: 2, name: "SELECT", kind: ptrace.SpanKindClient,
+			attrs: map[string]string{"db.system.name": "postgresql"}},
+	}
+	// An exporter that retries a batch delivers its spans again; the store
+	// keeps the first of each.
+	addMapSpans(s, mapStart, spans...)
+	addMapSpans(s, mapStart, spans...)
+
+	one := flatStats(1, 1)
+	assertServiceMap(t, serviceMap(t, s, mapFrom, mapTo), []ServiceMapEdge{
+		{Source: "checkout", TargetKind: ServiceMapTargetDatabase, Target: "postgresql", ServiceMapStats: one,
+			Operations: []ServiceMapOperation{{Name: "SELECT", SpanService: "checkout", SpanKind: "Client", ServiceMapStats: one}}},
+		{Source: "frontend", TargetKind: ServiceMapTargetService, Target: "checkout", ServiceMapStats: one,
+			Operations: []ServiceMapOperation{{Name: "POST /charge", SpanService: "checkout", SpanKind: "Server", ServiceMapStats: one}}},
+	})
+}
+
 func TestServiceMapSkipsUnnamedServices(t *testing.T) {
 	s := openMapStorage(t)
 	addMapSpans(s, mapStart,
