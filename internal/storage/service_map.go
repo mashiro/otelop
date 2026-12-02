@@ -65,6 +65,8 @@ type ServiceMapEdge struct {
 //     child is the call. The exception is a child that names only an address
 //     under a span of the same service that names a database or messaging
 //     system: the child is the request carrying that call, not a call.
+//     A span answered by a SERVER or CONSUMER span of its own service is a
+//     call the service makes to itself, which the map does not draw.
 //
 // Spans without a service.name take no part: the UI has no node for them.
 // The first %s selects the traces to read, the second the spans whose links
@@ -105,7 +107,11 @@ pairs AS (
 	SELECT
 		p.trace_id, p.span_id AS caller_span_id, p.parent_span_id AS caller_parent_span_id,
 		p.service AS source, c.service AS target,
-		(p.kind = 'Producer' OR c.kind = 'Consumer') AS async,
+		-- Decided over all the spans that answer a read caller, so the edge a
+		-- call lands on does not depend on which of them is kept.
+		(p.kind = 'Producer' OR CASE WHEN p.calls_out
+			THEN bool_or(c.kind = 'Consumer') OVER (PARTITION BY p.trace_id, p.span_id, c.service)
+			ELSE c.kind = 'Consumer' END) AS async,
 		CASE WHEN p.calls_out THEN p.name ELSE c.name END AS op_name,
 		CASE WHEN p.calls_out THEN p.service ELSE c.service END AS op_service,
 		CASE WHEN p.calls_out THEN p.kind ELSE c.kind END AS op_kind,
@@ -149,6 +155,15 @@ named AS (
 	ANTI JOIN carriers k ON k.trace_id = c.trace_id AND k.span_id = c.span_id
 	WHERE coalesce(c.db_system, c.messaging_system, c.address) IS NOT NULL
 ),
+-- A call a service makes to itself (between replicas): the callee's spans
+-- are here, so its address is not a system that sends none, and the map
+-- draws no edge from a node to itself.
+self_calls AS (
+	SELECT DISTINCT p.trace_id, p.span_id
+	FROM named p
+	JOIN s c ON c.trace_id = p.trace_id AND c.parent_span_id = p.span_id AND c.service = p.service
+	WHERE c.kind IN ('Server', 'Consumer')
+),
 -- Parents of a call: read off the rows already at hand rather than joined.
 wrappers AS (
 	SELECT trace_id, caller_parent_span_id AS span_id FROM pairs
@@ -160,6 +175,7 @@ remote AS (
 	FROM named c
 	ANTI JOIN pairs p ON p.trace_id = c.trace_id AND p.caller_span_id = c.span_id
 	ANTI JOIN wrappers w ON w.trace_id = c.trace_id AND w.span_id = c.span_id
+	ANTI JOIN self_calls o ON o.trace_id = c.trace_id AND o.span_id = c.span_id
 ),
 calls AS (
 	SELECT source, 'service' AS target_kind, target, '' AS target_detail, async, op_name, op_service, op_kind, duration_ms, failed FROM pairs

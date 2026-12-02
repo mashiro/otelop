@@ -133,8 +133,9 @@ query($id: ID!) {
 ## Map calls between services
 
 `serviceMap` aggregates the spans of every trace that starts in the window
-into one edge per caller and target. Start here to see what a service depends
-on, or which caller is failing or slow, before reading individual traces:
+into one edge per caller, target and `async`. Start here to see what a
+service depends on, or which caller is failing or slow, before reading
+individual traces:
 
 ```graphql
 query($from: Time!, $to: Time!, $service: String) {
@@ -173,7 +174,8 @@ otherwise `messaging.system.name` with `messaging.destination.name`, otherwise
 one whose child span is itself a call, such as an RPC span around the HTTP
 request that carries it: the child is the call. A span that names a database
 or messaging system stays the call when its child, in the same service, names
-only an address.
+only an address. A call a service makes to itself, answered by a `Server` or
+`Consumer` span of the same service, is not an edge.
 
 A caller's span that is read counts once per called service, however many
 spans of that service have it as their parent (one message, several

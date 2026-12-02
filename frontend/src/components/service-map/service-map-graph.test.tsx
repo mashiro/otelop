@@ -52,6 +52,18 @@ describe("ServiceMapGraph", () => {
     expect(map.getAttribute("viewBox")).toBe(before);
   });
 
+  it("keeps panning with the first finger when a second one is lifted", () => {
+    const { map, button } = renderGraph();
+    fireEvent.click(button("Zoom in"));
+    fireEvent.pointerDown(map, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(map, { pointerId: 1, buttons: 1, clientX: 30, clientY: 10 });
+    fireEvent.pointerDown(map, { button: 0, pointerId: 2, clientX: 200, clientY: 200 });
+    fireEvent.pointerUp(map, { pointerId: 2, clientX: 200, clientY: 200 });
+    const before = map.getAttribute("viewBox");
+    fireEvent.pointerMove(map, { pointerId: 1, buttons: 1, clientX: 60, clientY: 10 });
+    expect(map.getAttribute("viewBox")).not.toBe(before);
+  });
+
   it("names a control on hover", async () => {
     const { button } = renderGraph();
     fireEvent.mouseEnter(button("Fit to view"));

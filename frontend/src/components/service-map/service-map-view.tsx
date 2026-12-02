@@ -65,7 +65,24 @@ export function ServiceMapView({
       </div>
     ) : null;
   }
-  if (graph.nodes.length === 0) return <>{empty}</>;
+  const stale = error && (
+    <div role="alert" className="flex items-center gap-3 border-b border-border px-4 py-2 text-sm">
+      <span className="text-destructive">
+        Could not refresh the service map. Showing the last result.
+      </span>
+      <Button variant="outline" size="sm" onClick={retry}>
+        Retry
+      </Button>
+    </div>
+  );
+  if (graph.nodes.length === 0) {
+    return (
+      <>
+        {stale}
+        {empty}
+      </>
+    );
+  }
 
   const layout = layoutServiceMap(graph);
   // A selected call can leave the window while its panel is open.
@@ -73,19 +90,7 @@ export function ServiceMapView({
   const name = (id: string) => layout.nodes.find((node) => node.id === id)?.label ?? "";
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {error && (
-        <div
-          role="alert"
-          className="flex items-center gap-3 border-b border-border px-4 py-2 text-sm"
-        >
-          <span className="text-destructive">
-            Could not refresh the service map. Showing the last result.
-          </span>
-          <Button variant="outline" size="sm" onClick={retry}>
-            Retry
-          </Button>
-        </div>
-      )}
+      {stale}
       <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
         <div className={CANVAS}>
           <ServiceMapGraph

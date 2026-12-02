@@ -30,8 +30,8 @@ type Query {
   """
   Which service calls which, derived from the spans of traces whose startTime
   is in [from, to) (the traces window rule; both bounds default to the full
-  retention window). One edge per caller and target, most-called first, never
-  truncated. service keeps only the edges that service.name makes or
+  retention window). One edge per caller, target and async, most-called
+  first, never truncated. service keeps only the edges that service.name makes or
   receives (exact match). See ServiceMapEdge for what counts as a call.
   """
   serviceMap(from: Time, to: Time, service: String): [ServiceMapEdge!]!
@@ -338,6 +338,8 @@ no part. A call is one of:
   makes (an RPC call around the HTTP request that carries it). A span that
   names a database or messaging system stays the call when its child, in the
   same service, names only an address: that child is the request carrying it.
+  A call a service makes to itself (the span's child is a Server or Consumer
+  span of the same service) is not an edge.
   A callee whose spans were not received is such a remote system too, so a
   service can also appear as an ADDRESS target of the same name.
 """

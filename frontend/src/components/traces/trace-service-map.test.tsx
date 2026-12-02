@@ -147,6 +147,92 @@ describe("TraceServiceMap", () => {
     expect(open(/^a to b/)).toBe("to-b");
   });
 
+  it("tells a system apart from the same system with a namespace, and a called span from a linked one", async () => {
+    const select = { name: "SELECT", spanService: "a", spanKind: "Client" };
+    const process = { name: "process", spanService: "b", spanKind: "Consumer" };
+    const mixed = makeTrace({
+      spanCount: 6,
+      spans: [
+        makeSpan({ spanId: "a-root", name: "GET /", serviceName: "a" }),
+        makeSpan({ spanId: "c-root", name: "GET /", serviceName: "c" }),
+        makeSpan({
+          spanId: "orders",
+          parentSpanId: "a-root",
+          name: "SELECT",
+          kind: "Client",
+          serviceName: "a",
+          attributes: { "db.system.name": "postgresql", "db.namespace": "orders" },
+        }),
+        makeSpan({
+          spanId: "plain",
+          parentSpanId: "a-root",
+          name: "SELECT",
+          kind: "Client",
+          serviceName: "a",
+          startTime: "2024-01-01T00:00:00.5Z",
+          attributes: { "db.system.name": "postgresql" },
+        }),
+        // Called by c, and linking somewhere else: not a call from a.
+        makeSpan({
+          spanId: "from-c",
+          parentSpanId: "c-root",
+          name: "process",
+          kind: "Consumer",
+          serviceName: "b",
+          linkCount: 1,
+        }),
+        makeSpan({
+          spanId: "from-a",
+          parentSpanId: "a-root",
+          name: "process",
+          kind: "Consumer",
+          serviceName: "b",
+          startTime: "2024-01-01T00:00:00.5Z",
+        }),
+      ],
+    });
+    requestMock.mockResolvedValue({
+      trace: {
+        serviceMap: [
+          call(
+            "a",
+            {
+              kind: "DATABASE",
+              name: "postgresql",
+              attributes: { "db.system.name": "postgresql" },
+            },
+            select,
+          ),
+          call(
+            "a",
+            {
+              kind: "DATABASE",
+              name: "postgresql",
+              attributes: { "db.system.name": "postgresql", "db.namespace": "orders" },
+            },
+            select,
+          ),
+          call("a", { kind: "SERVICE", name: "b", attributes: {} }, process, { async: true }),
+          call("c", { kind: "SERVICE", name: "b", attributes: {} }, process, { async: true }),
+        ],
+      },
+    });
+    const onSelectSpan = vi.fn();
+    render(<TraceServiceMap trace={mixed} onSelectSpan={onSelectSpan} />);
+    const map = await screen.findByRole("group", { name: "Trace service map" });
+    const open = (label: string, operation: string) => {
+      fireEvent.click(within(map).getByRole("button", { name: label }));
+      fireEvent.click(
+        within(screen.getByRole("region", { name: "Selected call" })).getByText(operation),
+      );
+      return onSelectSpan.mock.lastCall?.[0].spanId;
+    };
+    expect(open("a to postgresql: ×1", "SELECT")).toBe("plain");
+    expect(open("a to postgresql · orders: ×1", "SELECT")).toBe("orders");
+    expect(open("a to b: ×1", "process")).toBe("from-a");
+    expect(open("c to b: ×1", "process")).toBe("from-c");
+  });
+
   it("says a trace without named services has none, not that a search missed", async () => {
     requestMock.mockResolvedValue({ trace: { serviceMap: [] } });
     render(

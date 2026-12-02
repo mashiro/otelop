@@ -93,7 +93,12 @@ export function ServicesPage() {
               Could not load services.
             </p>
           ) : (
-            !loading && <ServicesMap services={services} window={window} query={query} />
+            <ServicesMap
+              services={services}
+              servicesLoading={loading}
+              window={window}
+              query={query}
+            />
           )}
         </Card>
       </TabsContent>

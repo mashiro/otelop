@@ -25,10 +25,14 @@ import type { ServicesQuery } from "@/gql/graphql";
 // Every listed service and the calls between them in the window.
 export function ServicesMap({
   services,
+  servicesLoading,
   window,
   query,
 }: {
   services: ServicesQuery["services"];
+  // The map waits for the list: drawn from the calls alone, it would gain
+  // the services that make none a moment later.
+  servicesLoading: boolean;
   window: EventTimeWindow;
   query: string;
 }) {
@@ -37,17 +41,18 @@ export function ServicesMap({
   const { edges, loading, error, retry } = useServiceMap(window);
   const languages = new Map(services.map((service) => [service.name, service.sdkLanguage]));
   const all =
-    edges &&
-    buildServiceMap(
-      edges,
-      services.map((service) => service.name),
-    );
+    edges && !servicesLoading
+      ? buildServiceMap(
+          edges,
+          services.map((service) => service.name),
+        )
+      : undefined;
   const graph = all && matchServiceMap(all, query);
   return (
     <ServiceMapView
       graph={graph}
       label="Service map"
-      loading={loading}
+      loading={loading || servicesLoading}
       error={error}
       retry={retry}
       empty={

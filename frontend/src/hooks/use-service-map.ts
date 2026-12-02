@@ -69,6 +69,9 @@ export function useTraceServiceMap(traceId: string, spanCount: number) {
       queryFn: async () =>
         (await gqlClient.request(TraceServiceMapQuery, { traceId })).trace?.serviceMap ?? [],
       placeholderData: (previous) => previous,
+      // Spans of other traces that link into this one arrive without
+      // changing its span count.
+      refetchInterval: 30_000,
     },
     queryClient,
   );

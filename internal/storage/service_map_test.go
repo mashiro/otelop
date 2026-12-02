@@ -251,6 +251,38 @@ func TestServiceMapKeepsTheDatabaseOverTheRequestThatCarriesIt(t *testing.T) {
 	}})
 }
 
+func TestServiceMapDrawsNoCallFromAServiceToItself(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	addMapSpans(s, mapStart,
+		// Replicas of one service call each other: the callee's spans are here,
+		// so the address is not a system that sends none.
+		mapSpan{service: "checkout", trace: 1, id: 1, name: "call", kind: ptrace.SpanKindClient,
+			attrs: map[string]string{"server.address": "checkout.example.com"}},
+		mapSpan{service: "checkout", trace: 1, id: 2, parent: 1, name: "GET /", kind: ptrace.SpanKindClient,
+			attrs: map[string]string{"server.address": "checkout.example.com"}},
+		mapSpan{service: "checkout", trace: 1, id: 3, parent: 2, name: "GET /", kind: ptrace.SpanKindServer},
+	)
+	assertServiceMap(t, serviceMap(t, s, mapFrom, mapTo), []ServiceMapEdge{})
+}
+
+func TestServiceMapCallsAMixedAnswerAsynchronous(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	// Whichever span id sorts first, a caller answered by a consumer is one
+	// asynchronous call.
+	for trace, ids := range map[byte][2]byte{1: {2, 3}, 2: {3, 2}} {
+		addMapSpans(s, mapStart,
+			mapSpan{service: "a", trace: trace, id: 1, name: "publish", kind: ptrace.SpanKindClient},
+			mapSpan{service: "b", trace: trace, id: ids[0], parent: 1, name: "receive", kind: ptrace.SpanKindServer},
+			mapSpan{service: "b", trace: trace, id: ids[1], parent: 1, name: "process", kind: ptrace.SpanKindConsumer},
+		)
+	}
+	stats := flatStats(2, 1)
+	assertServiceMap(t, serviceMap(t, s, mapFrom, mapTo), []ServiceMapEdge{{
+		Source: "a", TargetKind: ServiceMapTargetService, Target: "b", Async: true, ServiceMapStats: stats,
+		Operations: []ServiceMapOperation{{Name: "publish", SpanService: "a", SpanKind: "Client", ServiceMapStats: stats}},
+	}})
+}
+
 func TestServiceMapFollowsSpanLinksAcrossTraces(t *testing.T) {
 	s := openTestStorage(t, Options{})
 	addMapSpans(s, mapStart,

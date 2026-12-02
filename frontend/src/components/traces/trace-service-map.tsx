@@ -5,6 +5,22 @@ import { useTraceServiceMap } from "@/hooks/use-service-map";
 import { buildServiceMap, type ServiceMapEdge } from "@/lib/service-map";
 import type { SpanData, TraceData } from "@/types/telemetry";
 
+// Which remote system a span names and by which attributes, in the order
+// the map reads them: a database, else a messaging system, else an address.
+function remoteTargetOf(span: SpanData) {
+  const has = (key: string) => typeof span.attributes[key] === "string" && span.attributes[key];
+  if (has("db.system.name")) {
+    return { kind: "DATABASE", keys: ["db.system.name", "db.namespace"] } as const;
+  }
+  if (has("messaging.system.name")) {
+    return {
+      kind: "MESSAGING",
+      keys: ["messaging.system.name", "messaging.destination.name"],
+    } as const;
+  }
+  return has("server.address") ? ({ kind: "ADDRESS", keys: ["server.address"] } as const) : null;
+}
+
 // The services of one trace and the calls it records between them.
 export function TraceServiceMap({
   trace,
@@ -28,8 +44,10 @@ export function TraceServiceMap({
   const isCallOf = (span: SpanData, edge: ServiceMapEdge) => {
     const { target } = edge;
     if (target.kind !== "SERVICE") {
-      return Object.entries(target.attributes).every(
-        ([key, value]) => span.attributes[key] === value,
+      const named = remoteTargetOf(span);
+      return (
+        named?.kind === target.kind &&
+        named.keys.every((key) => (span.attributes[key] || undefined) === target.attributes[key])
       );
     }
     if (span.serviceName === edge.source) {
@@ -37,8 +55,11 @@ export function TraceServiceMap({
         (child) => child.parentSpanId === span.spanId && child.serviceName === target.name,
       );
     }
-    // Read from the callee: called by its parent, or through a span link.
-    return byId.get(span.parentSpanId)?.serviceName === edge.source || span.linkCount > 0;
+    // Read from the callee: called by its parent, or through a span link
+    // when its parent is not a caller of another edge.
+    const parent = byId.get(span.parentSpanId)?.serviceName;
+    if (parent === edge.source) return true;
+    return edge.async && span.linkCount > 0 && (!parent || parent === span.serviceName);
   };
   const first = (spans: readonly SpanData[] | undefined) =>
     spans?.length

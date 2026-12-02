@@ -130,6 +130,9 @@ function useMapView(frame: MapBox) {
     return () => svg.removeEventListener("wheel", onWheel);
   }, [x, y, width, height]);
 
+  const endDrag = (event: PointerEvent<SVGSVGElement>) => {
+    if (drag.current?.id === event.pointerId) drag.current = null;
+  };
   const box = viewBoxOf(frame, view);
   const zoomBy = (factor: number) =>
     setView((current) => {
@@ -170,12 +173,8 @@ function useMapView(frame: MapBox) {
         const scale = screenToMap(event.currentTarget, 0, 0)?.scale ?? 1;
         setView((current) => panMapView(current, frame, -dx / scale, -dy / scale));
       },
-      onPointerUp: () => {
-        drag.current = null;
-      },
-      onPointerCancel: () => {
-        drag.current = null;
-      },
+      onPointerUp: endDrag,
+      onPointerCancel: endDrag,
       onClickCapture: (event: { stopPropagation: () => void }) => {
         if (!dragged.current) return;
         dragged.current = false;

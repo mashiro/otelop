@@ -192,6 +192,26 @@ describe("services map", () => {
     expect(within(map).getByRole("button", { name: "frontend, Node.js" })).toBeTruthy();
   });
 
+  it("says a refresh failed when the map has nothing to draw", async () => {
+    requestMock.mockImplementation(async () => ({
+      services: [],
+      metrics: { items: [], hasNextPage: false, endCursor: null },
+      serviceMap: [],
+    }));
+    const routing = await createTestRouter("/?view=map", createStore());
+    render(<ServicesPage />, { wrapper: routing.wrapper });
+    await screen.findByText("No services yet");
+    requestMock.mockImplementation(async (document: unknown) => {
+      if (JSON.stringify(document).includes('"serviceMap"')) throw new Error("down");
+      return { services: [], metrics: { items: [], hasNextPage: false, endCursor: null } };
+    });
+    await queryClient.refetchQueries({ queryKey: ["service-map"] });
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Could not refresh the service map.",
+    );
+    expect(screen.getByText("No services yet")).toBeTruthy();
+  });
+
   it("keeps the map when the services list fails to refresh", async () => {
     const { map } = await renderMap();
     requestMock.mockImplementation(async (document: unknown) => {
