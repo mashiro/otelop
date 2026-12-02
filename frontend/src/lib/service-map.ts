@@ -269,15 +269,29 @@ export function truncateLabel(label: string, chars: number): string {
 
 // The server counts a call to a system that sends no spans once its span was
 // stored for 30 seconds, so a map lacks the calls stored just before it was
-// read. Read once more after that (and a moment, for the request's own
-// time), it has them: no clock but the wait is compared, so a span that
-// arrived late or a clock that is off changes nothing.
+// first read. A read that long after the first (and a moment, for the
+// request's own time) has them. Only the browser's own clock is compared with
+// itself, so a span that arrived late or a clock that is off changes nothing.
 const SETTLE_MS = 31_000;
 const POLL_MS = 30_000;
 
-// When to read a map again, given how many times it has been read.
-export function mapRefetchMs({ reads, live }: { reads: number; live: boolean }): number | false {
+// When to read a map again. firstReadAt and readAt are when this map was
+// first and last read.
+export function mapRefetchMs({
+  firstReadAt,
+  readAt,
+  failed,
+  live,
+}: {
+  firstReadAt: number | undefined;
+  readAt: number;
+  failed: boolean;
+  live: boolean;
+}): number | false {
   // Spans keep arriving in a live window; outside one nothing does.
   if (live) return POLL_MS;
-  return reads === 1 ? SETTLE_MS : false;
+  // The view offers a retry; asking again unprompted would not stop.
+  if (failed || firstReadAt === undefined) return false;
+  const waited = readAt - firstReadAt;
+  return waited < SETTLE_MS ? SETTLE_MS - waited : false;
 }

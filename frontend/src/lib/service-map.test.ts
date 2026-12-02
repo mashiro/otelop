@@ -211,17 +211,29 @@ describe("truncateLabel", () => {
 });
 
 describe("mapRefetchMs", () => {
-  it("reads a map a second time, once the calls it left out have settled", () => {
-    expect(mapRefetchMs({ reads: 1, live: false })).toBe(31_000);
-    expect(mapRefetchMs({ reads: 2, live: false })).toBe(false);
+  const first = 1_000_000;
+  const fixed = { firstReadAt: first, failed: false, live: false };
+
+  it("reads a map again once the calls its first read left out have settled", () => {
+    expect(mapRefetchMs({ ...fixed, readAt: first })).toBe(31_000);
+    expect(mapRefetchMs({ ...fixed, readAt: first + 31_000 })).toBe(false);
+  });
+
+  it("still waits out the rest when the map was read again early", () => {
+    expect(mapRefetchMs({ ...fixed, readAt: first + 5_000 })).toBe(26_000);
+  });
+
+  it("does not ask again after a read that failed", () => {
+    expect(mapRefetchMs({ ...fixed, readAt: first, failed: true })).toBe(false);
   });
 
   it("keeps polling while spans can still arrive", () => {
-    expect(mapRefetchMs({ reads: 1, live: true })).toBe(30_000);
-    expect(mapRefetchMs({ reads: 5, live: true })).toBe(30_000);
+    expect(mapRefetchMs({ ...fixed, readAt: first + 90_000, live: true })).toBe(30_000);
   });
 
   it("waits for the first result before timing the next", () => {
-    expect(mapRefetchMs({ reads: 0, live: false })).toBe(false);
+    expect(mapRefetchMs({ firstReadAt: undefined, readAt: 0, failed: false, live: false })).toBe(
+      false,
+    );
   });
 });

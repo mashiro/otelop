@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type QueryKey, type QueryState } from "@tanstack/react-query";
 import { graphql } from "@/gql";
 import type { ServiceMapEdgeFieldsFragment } from "@/gql/graphql";
 import { gqlClient } from "@/lib/graphql";
@@ -48,20 +48,47 @@ const TraceServiceMapQuery = graphql(`
   }
 `);
 
+type Edges = ServiceMapEdgeFieldsFragment[];
+
+// A map as cached: its edges, and when it was first read, which the reads
+// after it carry along.
+interface MapRead {
+  edges: Edges;
+  firstReadAt: number;
+}
+
+async function readMap(queryKey: QueryKey, read: () => Promise<Edges>): Promise<MapRead> {
+  const edges = await read();
+  const firstReadAt = queryClient.getQueryData<MapRead>(queryKey)?.firstReadAt ?? Date.now();
+  return { edges, firstReadAt };
+}
+
+function refetchMs(state: QueryState<MapRead>, live: boolean) {
+  return mapRefetchMs({
+    firstReadAt: state.data?.firstReadAt,
+    readAt: state.dataUpdatedAt,
+    failed: state.status === "error",
+    live,
+  });
+}
+
 export function useServiceMap(window: EventTimeWindow) {
   const { data, isPending, isError, refetch } = useQuery(
     {
       queryKey: ["service-map", eventWindowKey(window)],
-      queryFn: async () =>
-        (await gqlClient.request(ServiceMapQuery, eventWindowBounds(window))).serviceMap,
+      queryFn: ({ queryKey }) =>
+        readMap(
+          queryKey,
+          async () =>
+            (await gqlClient.request(ServiceMapQuery, eventWindowBounds(window))).serviceMap,
+        ),
       staleTime: 0,
       // Polled like the services list: these queries are recorded by self-telemetry.
-      refetchInterval: (query) =>
-        mapRefetchMs({ reads: query.state.dataUpdateCount, live: window.mode === "live" }),
+      refetchInterval: (query) => refetchMs(query.state, window.mode === "live"),
     },
     queryClient,
   );
-  return { edges: data, loading: isPending, error: isError, retry: () => void refetch() };
+  return { edges: data?.edges, loading: isPending, error: isError, retry: () => void refetch() };
 }
 
 // spanCount keys the query so a trace that is still receiving spans redraws.
@@ -69,28 +96,31 @@ export function useTraceServiceMap(traceId: string, spanCount: number, live: boo
   const { data, isPending, isError, refetch } = useQuery(
     {
       queryKey: [TRACE_MAP_KEY, traceId, spanCount],
-      queryFn: async () =>
-        (await gqlClient.request(TraceServiceMapQuery, { traceId })).trace?.serviceMap ?? [],
+      queryFn: ({ queryKey }) =>
+        readMap(
+          queryKey,
+          async () =>
+            (await gqlClient.request(TraceServiceMapQuery, { traceId })).trace?.serviceMap ?? [],
+        ),
       placeholderData: (previous) => previous,
-      refetchInterval: (query) => mapRefetchMs({ reads: query.state.dataUpdateCount, live }),
+      refetchInterval: (query) => refetchMs(query.state, live),
     },
     queryClient,
   );
   // A placeholder lasts only while a request is pending. When the request
   // for a new span count fails, the map of the count before is still the
   // last result, and showing it keeps the view the user had.
-  const edges = data ?? (isError ? lastTraceMap(traceId) : undefined);
+  const edges = data?.edges ?? (isError ? lastTraceMap(traceId) : undefined);
   return { edges, loading: isPending, error: isError, retry: () => void refetch() };
 }
 
 const TRACE_MAP_KEY = "trace-service-map";
 
-function lastTraceMap(traceId: string): ServiceMapEdgeFieldsFragment[] | undefined {
+function lastTraceMap(traceId: string): Edges | undefined {
   return queryClient
     .getQueryCache()
     .findAll({ queryKey: [TRACE_MAP_KEY, traceId] })
     .filter((query) => query.state.data !== undefined)
-    .toSorted((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)[0]?.state.data as
-    | ServiceMapEdgeFieldsFragment[]
-    | undefined;
+    .toSorted((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)
+    .map((query) => (query.state.data as MapRead).edges)[0];
 }
