@@ -132,8 +132,10 @@ type StatusResolver struct {
 	parent *Resolver
 }
 
-func (s *StatusResolver) Version() string     { return s.parent.runtime.Version }
-func (s *StatusResolver) StartedAt() gql.Time { return gql.Time{Time: s.parent.runtime.StartedAt} }
+func (s *StatusResolver) Version() string { return s.parent.runtime.Version }
+func (s *StatusResolver) StartedAt() gql.Time {
+	return gql.Time{Time: s.parent.runtime.StartedAt.UTC()}
+}
 func (s *StatusResolver) UptimeMs() float64 {
 	return float64(time.Since(s.parent.runtime.StartedAt).Milliseconds())
 }
@@ -244,7 +246,7 @@ func (r *StorageStatusResolver) NextSweepAt() *gql.Time {
 	if !r.hasNextSweepAt {
 		return nil
 	}
-	return &gql.Time{Time: r.nextSweepAt}
+	return &gql.Time{Time: r.nextSweepAt.UTC()}
 }
 
 func (r *StorageStatusResolver) LastSweep() *SweepResultResolver {
@@ -266,7 +268,7 @@ type SweepResultResolver struct {
 	result storage.SweepResult
 }
 
-func (s *SweepResultResolver) StartedAt() gql.Time { return gql.Time{Time: s.result.StartedAt} }
+func (s *SweepResultResolver) StartedAt() gql.Time { return gql.Time{Time: s.result.StartedAt.UTC()} }
 func (s *SweepResultResolver) DurationMs() float64 {
 	return float64(s.result.Duration.Milliseconds())
 }
