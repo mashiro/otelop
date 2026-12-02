@@ -1,4 +1,6 @@
-package main
+// Package banner renders the labelled rows the CLI prints for start, status,
+// and info.
+package banner
 
 import (
 	"fmt"
@@ -15,21 +17,22 @@ const (
 	colorReset    = "\033[0m"
 )
 
-type bannerRow struct{ label, value string }
-type bannerRows []bannerRow
+type Row struct{ Label, Value string }
+type Rows []Row
 
-func writeBanner(w io.Writer, suffix string, rows bannerRows) {
+// Write prints the otelop heading followed by suffix, then one line per row.
+func Write(w io.Writer, suffix string, rows Rows) {
 	_, _ = fmt.Fprintf(w, "  %sotelop%s%s\n\n", colorCyanBold, colorReset, suffix)
 	for _, r := range rows {
-		_, _ = fmt.Fprintf(w, "  %-14s %s\n", r.label, r.value)
+		_, _ = fmt.Fprintf(w, "  %-14s %s\n", r.Label, r.Value)
 	}
 	_, _ = fmt.Fprintln(w)
 }
 
-// webUIDisplay is netutil.Loopback with an "on error, fall back to the raw
+// WebUIDisplay is netutil.Loopback with an "on error, fall back to the raw
 // address" safety net for cosmetic output where a parse error shouldn't
 // replace the address with an empty string.
-func webUIDisplay(addr string) string {
+func WebUIDisplay(addr string) string {
 	display, err := netutil.Loopback(addr)
 	if err != nil {
 		return addr
@@ -37,38 +40,39 @@ func webUIDisplay(addr string) string {
 	return display
 }
 
-// exporterRows renders one banner row per upstream exporter, labeling only
+// ExporterRows renders one banner row per upstream exporter, labeling only
 // the first. The fallback text differs by caller: `start`/`status` use
 // "disabled" (an operational state), `info` uses "(none)" (a config value
 // that's simply unset).
-func exporterRows(exporters []daemon.Exporter, fallback string) bannerRows {
-	return exporterRowsWith(len(exporters), fallback, func(i int) string {
-		return formatExporter(exporters[i])
+func ExporterRows(exporters []daemon.Exporter, fallback string) Rows {
+	return ExporterRowsWith(len(exporters), fallback, func(i int) string {
+		return FormatExporter(exporters[i])
 	})
 }
 
-func exporterRowsWith(n int, fallback string, format func(int) string) bannerRows {
+// ExporterRowsWith is ExporterRows with the text of each row supplied by format.
+func ExporterRowsWith(n int, fallback string, format func(int) string) Rows {
 	if n == 0 {
-		return bannerRows{{"Exporters", fallback}}
+		return Rows{{Label: "Exporters", Value: fallback}}
 	}
-	rows := make(bannerRows, n)
+	rows := make(Rows, n)
 	for i := range n {
 		label := ""
 		if i == 0 {
 			label = "Exporters"
 		}
-		rows[i] = bannerRow{label, format(i)}
+		rows[i] = Row{Label: label, Value: format(i)}
 	}
 	return rows
 }
 
-func formatExporter(e daemon.Exporter) string {
+func FormatExporter(e daemon.Exporter) string {
 	return fmt.Sprintf("%s: %s %s", e.Name, strings.ToUpper(e.Protocol), e.URL)
 }
 
-// exporterSummaries is what start/status display and persist: credentials
+// ExporterSummaries is what start/status display and persist: credentials
 // are redacted and auth settings are left out.
-func exporterSummaries(exporters []otelruntime.ExporterOptions) []daemon.Exporter {
+func ExporterSummaries(exporters []otelruntime.ExporterOptions) []daemon.Exporter {
 	out := make([]daemon.Exporter, len(exporters))
 	for i, e := range exporters {
 		out[i] = daemon.Exporter{Name: e.Name, URL: otelruntime.RedactURL(e.URL), Protocol: e.Protocol}

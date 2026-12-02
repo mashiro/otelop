@@ -11,6 +11,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/mashiro/otelop/internal/banner"
 	"github.com/mashiro/otelop/internal/config"
 	"github.com/mashiro/otelop/internal/daemon"
 	otelruntime "github.com/mashiro/otelop/internal/runtime"
@@ -58,7 +59,7 @@ func runServer(ctx context.Context, opts otelruntime.Options) error {
 			HTTPAddr:     opts.HTTPAddr,
 			OTLPGRPCAddr: opts.OTLPGRPCAddr,
 			OTLPHTTPAddr: opts.OTLPHTTPAddr,
-			Exporters:    exporterSummaries(opts.Exporters),
+			Exporters:    banner.ExporterSummaries(opts.Exporters),
 			Version:      opts.Version,
 		}
 		if err := daemon.WriteMetadata(meta); err != nil {
@@ -108,14 +109,14 @@ func runDaemonParent(ctx context.Context) error {
 		_, _ = fmt.Fprintf(os.Stderr, "otelop started (logs: %s)\n", logPath)
 		return nil
 	}
-	rows := bannerRows{
-		{"Web UI", "http://" + webUIDisplay(meta.HTTPAddr)},
-		{"OTLP gRPC", meta.OTLPGRPCAddr},
-		{"OTLP HTTP", meta.OTLPHTTPAddr},
+	rows := banner.Rows{
+		{Label: "Web UI", Value: "http://" + banner.WebUIDisplay(meta.HTTPAddr)},
+		{Label: "OTLP gRPC", Value: meta.OTLPGRPCAddr},
+		{Label: "OTLP HTTP", Value: meta.OTLPHTTPAddr},
 	}
-	rows = append(rows, exporterRows(meta.Exporters, "disabled")...)
-	rows = append(rows, bannerRow{"Log", logPath})
-	writeBanner(os.Stderr, fmt.Sprintf(" started in the background (pid %d)", meta.PID), rows)
+	rows = append(rows, banner.ExporterRows(meta.Exporters, "disabled")...)
+	rows = append(rows, banner.Row{Label: "Log", Value: logPath})
+	banner.Write(os.Stderr, fmt.Sprintf(" started in the background (pid %d)", meta.PID), rows)
 	_, _ = fmt.Fprintln(os.Stderr, "  Use `otelop status` to inspect, `otelop stop` to shut down.")
 	return nil
 }
@@ -129,14 +130,14 @@ func printStartBanner(w io.Writer, opts otelruntime.Options) {
 	if err != nil {
 		storagePath = opts.StoragePath
 	}
-	rows := bannerRows{
-		{"Web UI", "http://" + webUIDisplay(opts.HTTPAddr)},
-		{"OTLP gRPC", opts.OTLPGRPCAddr},
-		{"OTLP HTTP", opts.OTLPHTTPAddr},
+	rows := banner.Rows{
+		{Label: "Web UI", Value: "http://" + banner.WebUIDisplay(opts.HTTPAddr)},
+		{Label: "OTLP gRPC", Value: opts.OTLPGRPCAddr},
+		{Label: "OTLP HTTP", Value: opts.OTLPHTTPAddr},
 	}
-	rows = append(rows, exporterRows(exporterSummaries(opts.Exporters), "disabled")...)
-	rows = append(rows, bannerRow{"Storage", fmt.Sprintf("%s (retention=%s, max-size=%s, memory-limit=%s)", storagePath, opts.Retention, opts.MaxSize, opts.MemoryLimit)})
-	writeBanner(w, suffix, rows)
+	rows = append(rows, banner.ExporterRows(banner.ExporterSummaries(opts.Exporters), "disabled")...)
+	rows = append(rows, banner.Row{Label: "Storage", Value: fmt.Sprintf("%s (retention=%s, max-size=%s, memory-limit=%s)", storagePath, opts.Retention, opts.MaxSize, opts.MemoryLimit)})
+	banner.Write(w, suffix, rows)
 }
 
 func waitForShutdown(ctx context.Context, runtimeDone <-chan struct{}) {

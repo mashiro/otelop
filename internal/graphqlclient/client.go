@@ -50,7 +50,13 @@ func ResolveEndpoint(baseURL string, local func() (*daemon.Metadata, bool, error
 	if meta == nil || !running {
 		return "", errors.New("no background otelop instance found on this machine; pass --url http://host:port for a foreground, container, or hosted instance")
 	}
-	host, err := netutil.Loopback(meta.HTTPAddr)
+	return LocalEndpoint(meta.HTTPAddr)
+}
+
+// LocalEndpoint returns the GraphQL URL of an instance on this machine that
+// listens on listenAddr.
+func LocalEndpoint(listenAddr string) (string, error) {
+	host, err := netutil.Loopback(listenAddr)
 	if err != nil {
 		return "", err
 	}
@@ -101,6 +107,25 @@ func Post(ctx context.Context, endpoint, query string, variables map[string]any)
 		return nil, fmt.Errorf("%s is not a GraphQL endpoint: the response is %q, not JSON", req.URL.Redacted(), mediaType)
 	}
 	return raw, nil
+}
+
+// Query sends one GraphQL request and decodes the response's data into data.
+// GraphQL errors in the response are returned as an error.
+func Query(ctx context.Context, endpoint, query string, variables map[string]any, data any) error {
+	response, err := Post(ctx, endpoint, query, variables)
+	if err != nil {
+		return err
+	}
+	if err := ResponseError(response); err != nil {
+		return err
+	}
+	envelope := struct {
+		Data any `json:"data"`
+	}{Data: data}
+	if err := json.Unmarshal(response, &envelope); err != nil {
+		return fmt.Errorf("decode graphql response: %w", err)
+	}
+	return nil
 }
 
 // ResponseError reports the GraphQL errors a response body carries, if any.

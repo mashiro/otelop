@@ -1,4 +1,4 @@
-package main
+package status
 
 import (
 	"bytes"
@@ -11,9 +11,9 @@ import (
 
 // The Buffered/Storage rows moved to `otelop info` (see info.go); status now
 // only reports process state.
-func TestPrintFull_OmitsBufferedAndStorageRows(t *testing.T) {
+func TestWriteFull_OmitsBufferedAndStorageRows(t *testing.T) {
 	meta := &daemon.Metadata{PID: 1234, StartedAt: time.Now()}
-	payload := &statusPayload{
+	payload := &Payload{
 		Version:      "v1.2.3",
 		StartedAt:    time.Now(),
 		HTTPAddr:     ":4319",
@@ -26,7 +26,7 @@ func TestPrintFull_OmitsBufferedAndStorageRows(t *testing.T) {
 	payload.Config.TraceCount = 3
 
 	var buf bytes.Buffer
-	printFull(&buf, meta, payload)
+	writeFull(&buf, meta, payload)
 	out := buf.String()
 
 	if strings.Contains(out, "Buffered") {
