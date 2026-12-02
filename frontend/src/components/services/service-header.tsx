@@ -7,7 +7,12 @@ import type { ServiceTab } from "@/lib/service-tabs";
 import { ServiceSelect } from "./service-select";
 import { SCOPE_FILTER_CONFIG } from "./scope-filter-config";
 
-const WINDOW_TONE = { summary: undefined, traces: "trace", logs: "log" } as const;
+const WINDOW_TONE = {
+  summary: undefined,
+  metrics: undefined,
+  traces: "trace",
+  logs: "log",
+} as const;
 
 // The time window is shared by the summary and the event lists; the metrics
 // catalog spans all retained series, so it has none.
@@ -15,7 +20,7 @@ export function ServiceHeader({ tab }: { tab: ServiceTab }) {
   const { scope, setService, setFilters, addFilter } = useScope();
   const { tabHistory } = useRouter().options.context;
   return (
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
+    <div className="flex shrink-0 flex-col items-start gap-3 md:flex-row md:items-center md:justify-between">
       <nav aria-label="Service scope" className="flex min-w-0 flex-wrap items-center gap-2">
         <Link
           to="/"
@@ -47,7 +52,9 @@ export function ServiceHeader({ tab }: { tab: ServiceTab }) {
           </>
         )}
       </nav>
-      {tab !== "metrics" && <EventWindowControls tone={WINDOW_TONE[tab]} />}
+      <div className="flex min-h-7 shrink-0 items-center">
+        <EventWindowControls tone={WINDOW_TONE[tab]} allRetained={tab === "metrics"} />
+      </div>
     </div>
   );
 }

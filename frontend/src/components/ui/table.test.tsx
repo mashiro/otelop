@@ -4,7 +4,7 @@ import { TableHeader, TableRow, TableHead, TableCell } from "./table";
 
 // Every case wraps rows in <table><tbody> to avoid React's DOM-nesting
 // warnings for bare <tr>/<td>/<th> — see AGENTS.md's TableRow/TableHead/
-// TableCell cva variants (tone/interactive/stagger/selected/variant/align).
+// TableCell cva variants (tone/interactive/selected/variant/align).
 // TableCell's variant (font family/scale: default|mono), emphasis
 // (color/weight: default|strong|secondary|muted), and size (default|xs) are
 // orthogonal axes — see the combined case below reproducing "mono-muted".
@@ -27,7 +27,7 @@ describe("TableHeader", () => {
   });
 });
 
-describe("TableRow tone/interactive/stagger/selected", () => {
+describe("TableRow tone/interactive/selected", () => {
   it.each(["trace", "metric", "log"] as const)(
     "tone=%s applies the hover-faint treatment and drops the generic hover/selected classes",
     (tone) => {
@@ -84,30 +84,6 @@ describe("TableRow tone/interactive/stagger/selected", () => {
       </table>,
     );
     expect(screen.getByTestId("row").className).not.toContain("cursor-pointer");
-  });
-
-  it("stagger=true adds the stagger-row class; stagger=false (default) omits it", () => {
-    const { rerender } = render(
-      <table>
-        <tbody>
-          <TableRow stagger data-testid="row">
-            <TableCell>Cell</TableCell>
-          </TableRow>
-        </tbody>
-      </table>,
-    );
-    expect(screen.getByTestId("row").className).toContain("stagger-row");
-
-    rerender(
-      <table>
-        <tbody>
-          <TableRow data-testid="row">
-            <TableCell>Cell</TableCell>
-          </TableRow>
-        </tbody>
-      </table>,
-    );
-    expect(screen.getByTestId("row").className).not.toContain("stagger-row");
   });
 
   it.each(["trace", "metric", "log"] as const)(

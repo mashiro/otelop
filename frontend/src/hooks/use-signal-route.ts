@@ -5,6 +5,7 @@ import { logsAtom, metricsAtom, tracesAtom } from "@/stores/telemetry";
 import { eventWindowFromSearch, eventWindowSearch } from "@/lib/route-search";
 import {
   readFilterQuery,
+  signalSearchText,
   filterQuerySearch,
   newLogFilter,
   type LogQueryState,
@@ -51,9 +52,7 @@ export function useSignalQuery(signal: Signal) {
   return {
     state,
     ...actions,
-    search: [state.text, ...state.filters.filter((filter) => filter.enabled).map(serializeLogTerm)]
-      .filter(Boolean)
-      .join(" "),
+    search: signalSearchText(state),
   };
 }
 

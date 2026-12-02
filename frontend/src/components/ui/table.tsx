@@ -89,10 +89,6 @@ const tableRowVariants = cva("border-b border-border/40 transition-colors", {
       true: "cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
       false: "",
     },
-    stagger: {
-      true: "stagger-row",
-      false: "",
-    },
     selected: {
       true: "",
       false: "",
@@ -106,7 +102,6 @@ const tableRowVariants = cva("border-b border-border/40 transition-colors", {
   defaultVariants: {
     tone: "none",
     interactive: false,
-    stagger: false,
     selected: false,
   },
 });
@@ -115,7 +110,6 @@ function TableRow({
   className,
   tone = "none",
   interactive = false,
-  stagger = false,
   selected = false,
   ...props
 }: React.ComponentProps<"tr"> & VariantProps<typeof tableRowVariants>) {
@@ -137,7 +131,7 @@ function TableRow({
           : undefined
       }
       data-slot="table-row"
-      className={cn(tableRowVariants({ tone, interactive, stagger, selected }), className)}
+      className={cn(tableRowVariants({ tone, interactive, selected }), className)}
       {...props}
     />
   );

@@ -106,8 +106,8 @@ export function ServicesPage() {
       </TabsContent>
       <TabsContent value="list" className="flex min-h-0 flex-col">
         <div className="flex min-h-0 flex-1 flex-col gap-4">
-          {!loading && !error && services.length === 0 ? (
-            <Card size="flush" className="flex-1">
+          <Card size="flush" className="min-h-0 flex-1 overflow-auto">
+            {!loading && !error && services.length === 0 ? (
               <Empty>
                 <EmptyHeader>
                   <EmptyMedia variant="icon" aria-hidden="true">
@@ -119,50 +119,44 @@ export function ServicesPage() {
                   </EmptyDescription>
                 </EmptyHeader>
               </Empty>
-            </Card>
-          ) : (
-            <Card size="flush" className="min-h-0 overflow-auto">
-              {!loading && !error && visible.length === 0 ? (
-                <EmptyMatches label="services" />
-              ) : (
-                <Table spacing="comfortable">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Service</TableHead>
-                      <TableHead>SDK</TableHead>
-                      <TableHead align="right">Requests</TableHead>
-                      <TableHead align="right">Error</TableHead>
-                      <TableHead align="right">p95</TableHead>
-                      <TableHead>Signals</TableHead>
-                      <TableHead align="right">Last seen</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {visible.map((service) => (
-                      <ServiceRow
-                        key={service.name}
-                        service={service}
-                        window={window}
-                        reported={
-                          reportedByService && (reportedByService.get(service.name) ?? NONE)
-                        }
-                      />
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-              {error && (
-                <p role="alert" className="p-4 text-sm text-destructive">
-                  Could not load services.
-                </p>
-              )}
-              {reportedError && !error && (
-                <p role="alert" className="p-4 text-sm text-destructive">
-                  Could not load inbound figures.
-                </p>
-              )}
-            </Card>
-          )}
+            ) : !loading && !error && visible.length === 0 ? (
+              <EmptyMatches label="services" />
+            ) : (
+              <Table spacing="comfortable">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Service</TableHead>
+                    <TableHead>SDK</TableHead>
+                    <TableHead align="right">Requests</TableHead>
+                    <TableHead align="right">Error</TableHead>
+                    <TableHead align="right">p95</TableHead>
+                    <TableHead>Signals</TableHead>
+                    <TableHead align="right">Last seen</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {visible.map((service) => (
+                    <ServiceRow
+                      key={service.name}
+                      service={service}
+                      window={window}
+                      reported={reportedByService && (reportedByService.get(service.name) ?? NONE)}
+                    />
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+            {error && (
+              <p role="alert" className="p-4 text-sm text-destructive">
+                Could not load services.
+              </p>
+            )}
+            {reportedError && !error && (
+              <p role="alert" className="p-4 text-sm text-destructive">
+                Could not load inbound figures.
+              </p>
+            )}
+          </Card>
           <p className="text-xs text-muted-foreground">
             — : the service reports no inbound duration metric in this window.
           </p>

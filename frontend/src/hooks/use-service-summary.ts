@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { graphql } from "@/gql";
 import { gqlClient } from "@/lib/graphql";
 import { queryClient } from "@/lib/query-client";
@@ -129,18 +129,26 @@ export function summaryBucketSeconds(window: EventTimeWindow): number {
     : Math.max(DEFAULT_EXPORT_INTERVAL_SECONDS, seconds);
 }
 
+export function reportedMetricsOptions(scope: string, window: EventTimeWindow) {
+  return queryOptions({
+    queryKey: ["summary-reported", scope, eventWindowKey(window)],
+    queryFn: async () => {
+      const result = await gqlClient.request(ReportedMetricsQuery, {
+        search: scope,
+        ...eventWindowBounds(window),
+      });
+      return new Map(result.metrics.items.map((metric) => [metric.name, metric.unit]));
+    },
+    refetchOnMount: false,
+    retryOnMount: false,
+  });
+}
+
 // Metric names the scope reports in the window; null while loading.
 export function useReportedMetrics(scope: string, window: EventTimeWindow) {
   const { data, isError, refetch } = useQuery(
     {
-      queryKey: ["summary-reported", scope, eventWindowKey(window)],
-      queryFn: async () => {
-        const result = await gqlClient.request(ReportedMetricsQuery, {
-          search: scope,
-          ...eventWindowBounds(window),
-        });
-        return new Map(result.metrics.items.map((metric) => [metric.name, metric.unit]));
-      },
+      ...reportedMetricsOptions(scope, window),
       enabled: Boolean(scope),
       refetchInterval: refetchInterval(window),
     },

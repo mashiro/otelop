@@ -1,3 +1,4 @@
+import { useMatch } from "@tanstack/react-router";
 import { Card } from "@/components/ui/card";
 import { Empty, EmptyHeader, EmptyTitle, EmptyContent } from "@/components/ui/empty";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -19,7 +20,6 @@ import {
   EVENT_LIST_TOOLBAR_CLASSNAME,
 } from "@/components/filters/event-list-toolbar";
 import { ListPanel } from "@/components/common/list-panel";
-import { EmptyMatches } from "@/components/common/empty-state";
 import { LoadMoreRow } from "@/components/common/load-more-row";
 import { BackToLatestRow } from "@/components/common/back-to-latest-row";
 import { useTraceListPage } from "@/hooks/use-trace-list-page";
@@ -59,7 +59,12 @@ export function TraceList() {
   const traces = useAtomValue(displayedRowsAtom);
   const hasTraces = useAtomValue(selectedTraceId ? hiddenPresenceAtom : hasTracesAtom);
   const [window] = useTimeWindow();
-  const page = useTraceListPage(window, search, scope);
+  const prepared = useMatch({
+    from: "/traces",
+    shouldThrow: false,
+    select: (match) => match.loaderData,
+  });
+  const page = useTraceListPage(window, search, scope, prepared);
   const traceById = useTraceById(selectedTraceId, selectedTrace);
   const renderWindowMax = useAtomValue(renderWindowMaxAtom);
   const renderWindow = useRenderWindow({
@@ -89,10 +94,6 @@ export function TraceList() {
     );
   }
 
-  if (!hasTraces && !search) {
-    return <EmptyState signal={SIGNALS.traces} />;
-  }
-
   return (
     <ListPanel
       toolbarClassName={EVENT_LIST_TOOLBAR_CLASSNAME}
@@ -108,7 +109,7 @@ export function TraceList() {
     >
       {traces.length === 0 ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <EmptyMatches label="traces" />
+          <EmptyState signal={SIGNALS.traces} filtered={hasTraces || Boolean(search)} />
           <LoadMoreRow
             visible={canLoadMore}
             loadingMore={page.loadingMore}
@@ -171,7 +172,7 @@ interface TraceRowProps {
 function TraceRow({ trace, onSelect }: TraceRowProps) {
   const status = trace.rootSpan?.statusCode ?? "Unset";
   return (
-    <TableRow tone="trace" interactive stagger onClick={() => onSelect(trace)}>
+    <TableRow tone="trace" interactive onClick={() => onSelect(trace)}>
       <TableCell emphasis="strong">{trace.serviceName || "-"}</TableCell>
       <TableCell emphasis="secondary">
         {trace.rootSpan?.name ?? trace.spans[0]?.name ?? "-"}

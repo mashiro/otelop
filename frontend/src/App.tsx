@@ -28,6 +28,7 @@ function App() {
   const activeTab = useRouterState({
     select: (state) => state.matches.at(-1)?.staticData.tab,
   });
+  const isLoading = useRouterState({ select: (state) => state.isLoading });
   const setActiveTab = (tab: ServiceTab) => {
     const { tabHistory } = router.options.context;
     const scope = readScope(router.state.location.search);
@@ -73,6 +74,14 @@ function App() {
         <main className="flex flex-1 flex-col overflow-hidden px-5 pb-4 pt-5">
           <Outlet />
         </main>
+      )}
+      {isLoading && (
+        <span
+          role="status"
+          className="tab-loading pointer-events-none fixed bottom-4 right-4 z-20 rounded-md border bg-popover px-2 py-1 text-xs text-popover-foreground"
+        >
+          Loading…
+        </span>
       )}
       <SpanLinkDialog />
     </div>

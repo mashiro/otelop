@@ -77,76 +77,87 @@ export function BreakdownTable({
     >
       <Item variant="muted">
         <ItemContent className="min-w-0">
-          {error ? (
-            <div role="alert" className="flex items-center gap-3 text-sm">
-              <span className="text-destructive">Could not load {title.toLowerCase()}.</span>
-              <Button variant="outline" size="sm" onClick={retry}>
-                Retry
-              </Button>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table spacing="comfortable">
-                <TableHeader surface="muted">
+          <div className="h-40 overflow-auto">
+            <Table spacing="comfortable">
+              <TableHeader surface="muted">
+                <TableRow>
+                  {columns.map((column) => (
+                    <TableHead key={column}>{column}</TableHead>
+                  ))}
+                  <TableHead>{countLabel}</TableHead>
+                  <TableHead align="right">Error</TableHead>
+                  {percentiles.map((label) => (
+                    <TableHead key={label} align="right">
+                      {label}
+                    </TableHead>
+                  ))}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(error || rows.length === 0) && (
                   <TableRow>
-                    {columns.map((column) => (
-                      <TableHead key={column}>{column}</TableHead>
+                    <TableCell colSpan={columns.length + 2 + percentiles.length} emphasis="muted">
+                      {error ? (
+                        <div role="alert" className="flex items-center gap-3">
+                          <span className="text-destructive">
+                            Could not load {title.toLowerCase()}.
+                          </span>
+                          <Button variant="outline" size="sm" onClick={retry}>
+                            Retry
+                          </Button>
+                        </div>
+                      ) : data ? (
+                        "No data in this window"
+                      ) : (
+                        <span role="status">Loading…</span>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                )}
+                {rows.map((row) => (
+                  <TableRow
+                    key={JSON.stringify(row.key)}
+                    interactive
+                    onClick={() => void openTraces(section.traceFilters(row.key))}
+                  >
+                    {cells(row.key).map((value, index) => (
+                      <TableCell
+                        key={index}
+                        variant="mono"
+                        emphasis={index === 0 && columns.length > 1 ? "muted" : "default"}
+                      >
+                        {value || "—"}
+                      </TableCell>
                     ))}
-                    <TableHead>{countLabel}</TableHead>
-                    <TableHead align="right">Error</TableHead>
+                    <TableCell>
+                      <span className="flex min-w-40 items-center gap-2.5">
+                        <Progress
+                          value={row.share * 100}
+                          aria-label={`${title} share`}
+                          className="flex-1"
+                        />
+                        <span className="min-w-14 text-right font-mono text-xs">
+                          {formatRequests({ rate: row.rate, total: row.count })}
+                        </span>
+                      </span>
+                    </TableCell>
+                    <TableCell
+                      variant="mono"
+                      align="right"
+                      tone={row.errorRate ? "destructive" : "none"}
+                    >
+                      {formatErrorRate(row.errorRate)}
+                    </TableCell>
                     {percentiles.map((label) => (
-                      <TableHead key={label} align="right">
-                        {label}
-                      </TableHead>
+                      <TableCell key={label} variant="mono" align="right">
+                        {row[label] != null ? formatSeconds(row[label]) : "—"}
+                      </TableCell>
                     ))}
                   </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((row) => (
-                    <TableRow
-                      key={JSON.stringify(row.key)}
-                      interactive
-                      onClick={() => void openTraces(section.traceFilters(row.key))}
-                    >
-                      {cells(row.key).map((value, index) => (
-                        <TableCell
-                          key={index}
-                          variant="mono"
-                          emphasis={index === 0 && columns.length > 1 ? "muted" : "default"}
-                        >
-                          {value || "—"}
-                        </TableCell>
-                      ))}
-                      <TableCell>
-                        <span className="flex min-w-40 items-center gap-2.5">
-                          <Progress
-                            value={row.share * 100}
-                            aria-label={`${title} share`}
-                            className="flex-1"
-                          />
-                          <span className="min-w-14 text-right font-mono text-xs">
-                            {formatRequests({ rate: row.rate, total: row.count })}
-                          </span>
-                        </span>
-                      </TableCell>
-                      <TableCell
-                        variant="mono"
-                        align="right"
-                        tone={row.errorRate ? "destructive" : "none"}
-                      >
-                        {formatErrorRate(row.errorRate)}
-                      </TableCell>
-                      {percentiles.map((label) => (
-                        <TableCell key={label} variant="mono" align="right">
-                          {row[label] != null ? formatSeconds(row[label]) : "—"}
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         </ItemContent>
       </Item>
       {children}

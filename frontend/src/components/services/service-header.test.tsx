@@ -82,6 +82,7 @@ describe("ServiceHeader", () => {
     expect(screen.getByRole("combobox", { name: "Time range" })).toBeTruthy();
     view.rerender(<ServiceHeader tab="metrics" />);
     expect(screen.queryByRole("combobox", { name: "Time range" })).toBeNull();
+    expect(screen.getByText("All retained data")).toBeTruthy();
   });
 
   it("hides scope filters until a service is chosen", async () => {

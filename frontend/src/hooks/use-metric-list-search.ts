@@ -1,6 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { queryClient } from "@/lib/query-client";
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import { useSetAtom } from "jotai";
 import { graphql } from "@/gql";
 import { gqlClient } from "@/lib/graphql";
@@ -28,6 +28,15 @@ const MetricsListQuery = graphql(`
   }
 `);
 
+export function metricSearchOptions(search: string) {
+  return queryOptions({
+    queryKey: ["metric-search", search],
+    queryFn: () => gqlClient.request(MetricsListQuery, { search }),
+    refetchOnMount: false,
+    retryOnMount: false,
+  });
+}
+
 // Drives the metrics tab's search: unlike hooks/use-initial-load.ts (which
 // owns metricsAtom, the canonical buffer), this hook must NOT write
 // metricsAtom itself — replacing it with the search result used to wipe out
@@ -41,13 +50,12 @@ export function useMetricListSearch(search: string) {
 
   const { data, isFetching, isError, refetch } = useQuery(
     {
-      queryKey: ["metric-search", search],
-      queryFn: () => gqlClient.request(MetricsListQuery, { search }),
+      ...metricSearchOptions(search),
       enabled: Boolean(search),
     },
     queryClient,
   );
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!data || !search) return;
     const items: MetricData[] = data.metrics.items.map((m) =>
       normalizeMetric({ ...m, dataPoints: [] }),
