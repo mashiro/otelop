@@ -145,7 +145,8 @@ function useMapView(frame: MapBox) {
     svgRef,
     box,
     zoomed: box.width < frame.width,
-    closest: frame.width / box.width >= MAX_ZOOM,
+    // The view's own figure: derived from the box it would round below the cap.
+    closest: (view?.zoom ?? 1) >= MAX_ZOOM,
     zoomIn: () => zoomBy(ZOOM_STEP),
     zoomOut: () => zoomBy(1 / ZOOM_STEP),
     reset: () => setView(null),

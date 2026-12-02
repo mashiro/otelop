@@ -56,7 +56,7 @@ function TraceDetailView({ trace, onClose }: { trace: TraceData; onClose: () => 
   const [viewSpanId, setViewSpanId] = useState(selectedSpanId);
   // The map opening a span asks the waterfall for its row, which a search or
   // a collapsed parent may hide even when that span is the one selected.
-  const [revealed, setRevealed] = useState(0);
+  const [reveal, setReveal] = useState({ spanId: "", count: 0 });
   if (viewSpanId !== selectedSpanId) {
     setViewSpanId(selectedSpanId);
     // Clearing the selection shows nothing new, so the map stays.
@@ -141,7 +141,7 @@ function TraceDetailView({ trace, onClose }: { trace: TraceData; onClose: () => 
                   void setSelectedSpanId(span.spanId, "links");
                 }}
                 selectedSpan={selectedSpan}
-                revealed={revealed}
+                reveal={reveal}
                 range={range}
               />
             </div>
@@ -162,7 +162,7 @@ function TraceDetailView({ trace, onClose }: { trace: TraceData; onClose: () => 
             live={window.mode === "live"}
             onSelectSpan={(span) => {
               setView("waterfall");
-              setRevealed((count) => count + 1);
+              setReveal((last) => ({ spanId: span.spanId, count: last.count + 1 }));
               void setSelectedSpanId(span.spanId);
             }}
           />
