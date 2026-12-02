@@ -24,6 +24,7 @@ const CANVAS = "flex min-h-40 min-w-0 flex-1";
 export function ServiceMapView({
   graph,
   viewKey,
+  shown = true,
   label,
   loading,
   error,
@@ -39,6 +40,8 @@ export function ServiceMapView({
   // Changes when the host draws a different selection of the map: the zoom
   // then starts over, since where it pointed may now be empty.
   viewKey?: string;
+  // False while the host keeps the map mounted behind another view.
+  shown?: boolean;
   label: string;
   loading: boolean;
   error: boolean;
@@ -114,7 +117,8 @@ export function ServiceMapView({
             linkLabel={linkLabel}
           />
         </div>
-        {selected && (
+        {/* Not behind another view: hidden, it would still answer Escape. */}
+        {selected && shown && (
           <ServiceMapEdgeDetail
             link={selected}
             source={name(selected.source)}

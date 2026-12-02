@@ -85,7 +85,8 @@ export function ServicesPage() {
           <EventWindowControls />
         </div>
       </div>
-      <TabsContent value="map" className="flex min-h-0 flex-col">
+      {/* Kept mounted: the map's zoom and selected call are its own. */}
+      <TabsContent value="map" keepMounted className="flex min-h-0 flex-col">
         <Card size="flush" className="min-h-0 flex-1">
           {/* A failed refresh keeps the services already listed, and the map with them. */}
           {error && services.length === 0 ? (
@@ -96,6 +97,7 @@ export function ServicesPage() {
             <ServicesMap
               services={services}
               servicesLoading={loading}
+              shown={view === "map"}
               window={window}
               query={query}
             />

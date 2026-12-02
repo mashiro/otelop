@@ -25,6 +25,7 @@ import type { ServicesQuery } from "@/gql/graphql";
 export function ServicesMap({
   services,
   servicesLoading,
+  shown,
   window,
   query,
 }: {
@@ -32,12 +33,15 @@ export function ServicesMap({
   // The map waits for the list: drawn from the calls alone, it would gain
   // the services that make none a moment later.
   servicesLoading: boolean;
+  // False behind the list, where the map is kept for its zoom and selected
+  // call but is not read.
+  shown: boolean;
   window: EventTimeWindow;
   query: string;
 }) {
   const navigate = useNavigate();
   const openTraces = useOpenTraces();
-  const { edges, loading, error, retry } = useServiceMap(window);
+  const { edges, loading, error, retry } = useServiceMap(window, shown);
   const languages = new Map(services.map((service) => [service.name, service.sdkLanguage]));
   const all =
     edges && !servicesLoading
@@ -51,6 +55,7 @@ export function ServicesMap({
     <ServiceMapView
       graph={graph}
       viewKey={`${eventWindowKey(window)}\n${query.trim().toLowerCase()}`}
+      shown={shown}
       label="Service map"
       loading={loading || servicesLoading}
       error={error}

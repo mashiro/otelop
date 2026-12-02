@@ -72,7 +72,7 @@ function refetchMs(state: QueryState<MapRead>, live: boolean) {
   });
 }
 
-export function useServiceMap(window: EventTimeWindow) {
+export function useServiceMap(window: EventTimeWindow, enabled: boolean) {
   const { data, isPending, isError, refetch } = useQuery(
     {
       queryKey: ["service-map", eventWindowKey(window)],
@@ -82,6 +82,7 @@ export function useServiceMap(window: EventTimeWindow) {
           async () =>
             (await gqlClient.request(ServiceMapQuery, eventWindowBounds(window))).serviceMap,
         ),
+      enabled,
       staleTime: 0,
       // Polled like the services list: these queries are recorded by self-telemetry.
       refetchInterval: (query) => refetchMs(query.state, window.mode === "live"),

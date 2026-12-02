@@ -86,6 +86,31 @@ describe("services map", () => {
     expect(routing.router.state.location.search.view).toBeUndefined();
   });
 
+  it("keeps the map's zoom and selected call behind the list", async () => {
+    const { map } = await renderMap();
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    fireEvent.click(within(map).getByRole("button", { name: /^frontend to checkout/ }));
+
+    fireEvent.click(screen.getByRole("tab", { name: "List" }));
+    await screen.findByRole("columnheader", { name: "Service" });
+    // Behind the list the call's panel is gone, and Escape with it.
+    expect(screen.queryByRole("region", { name: "Selected call" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Map" }));
+    await screen.findByRole("region", { name: "Selected call" });
+    expect((screen.getByRole("button", { name: "Zoom out" }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+  });
+
+  it("does not read the map while the list is shown", async () => {
+    const routing = await createTestRouter("/", createStore());
+    render(<ServicesPage />, { wrapper: routing.wrapper });
+    await screen.findByRole("columnheader", { name: "Service" });
+    const documents = requestMock.mock.calls.map(([document]) => JSON.stringify(document));
+    expect(documents.some((document) => document.includes("serviceMap"))).toBe(false);
+  });
+
   it("draws every listed service, the systems they call, and the calls", async () => {
     const { map } = await renderMap();
     expect(within(map).getByRole("button", { name: "frontend, Node.js" })).toBeTruthy();
