@@ -21,6 +21,7 @@ const CANVAS = "flex min-h-80 min-w-0 flex-1";
 // label say and where a click leads.
 export function ServiceMapView({
   graph,
+  viewKey,
   label,
   loading,
   error,
@@ -33,6 +34,9 @@ export function ServiceMapView({
 }: {
   // Undefined until the first response.
   graph: Graph | undefined;
+  // Changes when the host draws a different selection of the map: the zoom
+  // then starts over, since where it pointed may now be empty.
+  viewKey?: string;
   label: string;
   loading: boolean;
   error: boolean;
@@ -94,6 +98,7 @@ export function ServiceMapView({
       <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
         <div className={CANVAS}>
           <ServiceMapGraph
+            key={viewKey}
             layout={layout}
             label={label}
             selectedLinkId={selected?.id ?? null}

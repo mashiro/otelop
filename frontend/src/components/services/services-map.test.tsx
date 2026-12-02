@@ -143,11 +143,13 @@ describe("services map", () => {
   });
 
   it("narrows the map to the services matching the search and what they call", async () => {
-    const { map } = await renderMap();
+    await renderMap();
     fireEvent.change(screen.getByRole("searchbox", { name: "Search services" }), {
       target: { value: "front" },
     });
-    await waitFor(() => expect(within(map).queryByText("idle")).toBeNull());
+    // The search draws a map of its own, so it is looked up again.
+    const map = () => screen.getByRole("group", { name: "Service map" });
+    await waitFor(() => expect(within(map()).queryByText("idle")).toBeNull());
     expect(screen.getByText("frontend")).toBeTruthy();
     expect(screen.getByText("checkout")).toBeTruthy();
     expect(screen.queryByText("postgresql · shop")).toBeNull();
@@ -156,6 +158,17 @@ describe("services map", () => {
       target: { value: "nothing" },
     });
     expect(await screen.findByText("No matching services")).toBeTruthy();
+  });
+
+  it("shows the whole map again when the search changes what is drawn", async () => {
+    await renderMap();
+    const zoomOut = () => screen.getByRole<HTMLButtonElement>("button", { name: "Zoom out" });
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(zoomOut().disabled).toBe(false);
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search services" }), {
+      target: { value: "front" },
+    });
+    await waitFor(() => expect(zoomOut().disabled).toBe(true));
   });
 
   it("does not open a summary from an address that spells a service's name", async () => {

@@ -57,7 +57,8 @@ type ServiceMapEdge struct {
 //     includes the time on the wire; otherwise the callee's span does.
 //   - links: a span that links to a span of another service, once per linking
 //     span and linked service so a batch is one call. A link to the span's own
-//     parent is already a pair. The linked span may lie outside the window.
+//     parent is already a pair, as is any link to the service its parent
+//     belongs to. The linked span may lie outside the window.
 //   - remote: a CLIENT or PRODUCER span with no child in another service,
 //     named by db.system.name, messaging.system.name, or server.address. A
 //     span whose child is itself such a call, or a caller in pairs, is a
@@ -79,7 +80,7 @@ projected AS (
 		(epoch_ns(sp.end_ts) - epoch_ns(sp.start_ts)) / 1000000.0 AS duration_ms,
 		coalesce(sp.status_code = 'Error', false) AS failed,
 		r.service_name AS service,
-		sp.kind IN ('Client', 'Producer') AS calls_out,
+		coalesce(sp.kind IN ('Client', 'Producer'), false) AS calls_out,
 		sp.attributes
 	FROM spans sp
 	JOIN resources r ON r.resource_hash = sp.resource_hash
@@ -124,18 +125,22 @@ pairs AS (
 	-- many spans of that service answer it (a message with several consumers).
 	QUALIFY NOT p.calls_out OR row_number() OVER (PARTITION BY p.trace_id, p.span_id, c.service ORDER BY c.span_id) = 1
 ),
+owners AS (
+	SELECT sp.trace_id, sp.span_id, r.service_name
+	FROM spans sp JOIN resources r ON r.resource_hash = sp.resource_hash
+),
 links AS (
 	SELECT DISTINCT
 		h.trace_id, h.span_id, t.service_name AS source, h.service AS target,
 		h.name AS op_name, h.kind AS op_kind, h.duration_ms, h.failed
 	FROM holders h
 	JOIN span_links l ON l.source_trace_id = h.trace_id AND l.source_span_id = h.span_id
-	JOIN (
-		SELECT sp.trace_id, sp.span_id, r.service_name
-		FROM spans sp JOIN resources r ON r.resource_hash = sp.resource_hash
-	) t ON t.trace_id = l.trace_id AND t.span_id = l.span_id
+	JOIN owners t ON t.trace_id = l.trace_id AND t.span_id = l.span_id
+	LEFT JOIN owners hp ON hp.trace_id = h.trace_id AND hp.span_id = h.parent_span_id
 	WHERE t.service_name <> '' AND t.service_name <> h.service
-		AND NOT (l.trace_id = h.trace_id AND l.span_id = h.parent_span_id)
+		-- A span whose parent belongs to the linked service is that service's
+		-- call already, as a pair: its links there are not further calls.
+		AND hp.service_name IS DISTINCT FROM t.service_name
 		-- A span of another trace is here for its links into the scope only;
 		-- its other links are calls of traces the scope does not cover.
 		AND (NOT h.outside OR l.trace_id IN (SELECT trace_id FROM scope_traces))

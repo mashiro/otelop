@@ -23,11 +23,21 @@ export interface ServiceMapGraph {
   links: ServiceMapLink[];
 }
 
-// The naming attribute first, then what narrows it (namespace, destination).
+const NAMING_ATTRIBUTE: Record<ServiceMapTargetKind, string | undefined> = {
+  SERVICE: undefined,
+  DATABASE: "db.system.name",
+  MESSAGING: "messaging.system.name",
+  ADDRESS: "server.address",
+};
+
+// The name, then what narrows it (namespace, destination). Only the naming
+// attribute is left out: a namespace spelled like the system is still shown,
+// or two targets would read the same.
 function targetLabel(target: ServiceMapEdge["target"]): string {
-  const rest = Object.values(target.attributes).filter(
-    (value): value is string => typeof value === "string" && value !== target.name,
-  );
+  const rest = Object.entries(target.attributes)
+    .filter(([key]) => key !== NAMING_ATTRIBUTE[target.kind])
+    .map(([, value]) => value)
+    .filter((value): value is string => typeof value === "string");
   return [target.name, ...rest].join(" · ");
 }
 

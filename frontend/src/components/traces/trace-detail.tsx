@@ -4,7 +4,7 @@ import { useSearch, useNavigate, useElementScrollRestoration } from "@tanstack/r
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { HelpTooltip } from "@/components/common/help-tooltip";
-import { useTraceSelection, useRelatedSignals } from "@/hooks/use-signal-route";
+import { useTraceSelection, useRelatedSignals, useTimeWindow } from "@/hooks/use-signal-route";
 import { useFilterByAction } from "@/hooks/use-filter-by-action";
 import { FileText, Download, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -45,6 +45,7 @@ function TraceSpansSync({ trace }: { trace: TraceData }) {
 
 function TraceDetailView({ trace, onClose }: { trace: TraceData; onClose: () => void }) {
   const { navigateToLogs } = useRelatedSignals();
+  const [window] = useTimeWindow();
   const { spanId: selectedSpanId, selectSpan: setSelectedSpanId } = useTraceSelection();
   const selectedSpan = trace.spans.find((span) => span.spanId === selectedSpanId) ?? null;
 
@@ -121,7 +122,8 @@ function TraceDetailView({ trace, onClose }: { trace: TraceData; onClose: () => 
             <TabsTrigger value="map">Map</TabsTrigger>
           </TabsList>
         </div>
-        <TabsContent value="waterfall" className="flex min-h-0 flex-col">
+        {/* Kept mounted: the waterfall's collapsed spans and search are its own. */}
+        <TabsContent value="waterfall" keepMounted className="flex min-h-0 flex-col">
           <TraceOverview trace={trace} range={range} onRangeChange={setRange} />
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden xl:flex-row">
             <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -150,6 +152,7 @@ function TraceDetailView({ trace, onClose }: { trace: TraceData; onClose: () => 
         <TabsContent value="map" className="flex min-h-0 flex-col">
           <TraceServiceMap
             trace={trace}
+            live={window.mode === "live"}
             onSelectSpan={(span) => {
               setView("waterfall");
               void setSelectedSpanId(span.spanId);

@@ -328,9 +328,9 @@ no part. A call is one of:
   of that service have it as their parent.
 - A span that links to a span of another service: the linked service is the
   source and async is true. Several links from one span to one service are
-  one call (a batch), read from the linking span. A link to the span's own
-  parent is the parent-child call above, not a second one. The linked span
-  may start outside the queried window.
+  one call (a batch), read from the linking span. A link to a service the
+  span's own parent belongs to is the parent-child call above, not a second
+  one. The linked span may start outside the queried window.
 - A Client or Producer span with no child span in another service: a call to
   a remote system that sends no spans here, named by the span's attributes
   (see ServiceMapTarget). A span with none of those attributes is not a call,

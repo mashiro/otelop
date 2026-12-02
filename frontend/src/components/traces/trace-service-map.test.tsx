@@ -67,7 +67,7 @@ afterEach(cleanup);
 
 async function renderMap() {
   const onSelectSpan = vi.fn();
-  render(<TraceServiceMap trace={trace} onSelectSpan={onSelectSpan} />);
+  render(<TraceServiceMap trace={trace} live={false} onSelectSpan={onSelectSpan} />);
   const map = await screen.findByRole("group", { name: "Trace service map" });
   return { map, onSelectSpan };
 }
@@ -133,7 +133,7 @@ describe("TraceServiceMap", () => {
       },
     });
     const onSelectSpan = vi.fn();
-    render(<TraceServiceMap trace={twice} onSelectSpan={onSelectSpan} />);
+    render(<TraceServiceMap trace={twice} live={false} onSelectSpan={onSelectSpan} />);
     const map = await screen.findByRole("group", { name: "Trace service map" });
     const open = (label: RegExp) => {
       fireEvent.click(within(map).getByRole("button", { name: label }));
@@ -214,11 +214,13 @@ describe("TraceServiceMap", () => {
           ),
           call("a", { kind: "SERVICE", name: "b", attributes: {} }, process, { async: true }),
           call("c", { kind: "SERVICE", name: "b", attributes: {} }, process, { async: true }),
+          // Reached through a span link only: z has no span in this trace.
+          call("z", { kind: "SERVICE", name: "b", attributes: {} }, process, { async: true }),
         ],
       },
     });
     const onSelectSpan = vi.fn();
-    render(<TraceServiceMap trace={mixed} onSelectSpan={onSelectSpan} />);
+    render(<TraceServiceMap trace={mixed} live={false} onSelectSpan={onSelectSpan} />);
     const map = await screen.findByRole("group", { name: "Trace service map" });
     const open = (label: string, operation: string) => {
       fireEvent.click(within(map).getByRole("button", { name: label }));
@@ -231,6 +233,7 @@ describe("TraceServiceMap", () => {
     expect(open("a to postgresql · orders: ×1", "SELECT")).toBe("orders");
     expect(open("a to b: ×1", "process")).toBe("from-a");
     expect(open("c to b: ×1", "process")).toBe("from-c");
+    expect(open("z to b: ×1", "process")).toBe("from-c");
   });
 
   it("says a trace without named services has none, not that a search missed", async () => {
@@ -238,6 +241,7 @@ describe("TraceServiceMap", () => {
     render(
       <TraceServiceMap
         trace={makeTrace({ spans: [makeSpan({ serviceName: "" })] })}
+        live={false}
         onSelectSpan={() => {}}
       />,
     );

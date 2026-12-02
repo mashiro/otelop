@@ -316,6 +316,25 @@ func TestServiceMapCountsALinkedParentOnce(t *testing.T) {
 	}})
 }
 
+func TestServiceMapCountsAReceiveLinkedToItsCallersOtherSpansOnce(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	addMapSpans(s, mapStart,
+		mapSpan{service: "orders", trace: 1, id: 1, name: "send orders", kind: ptrace.SpanKindProducer, duration: 2 * time.Millisecond},
+		mapSpan{service: "orders", trace: 1, id: 2, name: "send orders", kind: ptrace.SpanKindProducer, duration: 2 * time.Millisecond},
+		// A batch: the child of one send, linked to that send and to another
+		// of the same service. One receive, already counted as the child.
+		mapSpan{service: "shipping", trace: 1, id: 3, parent: 1, name: "process orders", kind: ptrace.SpanKindConsumer,
+			links: [][2]byte{{1, 1}, {1, 2}}},
+	)
+	s.Sync()
+
+	stats := flatStats(1, 2)
+	assertServiceMap(t, serviceMap(t, s, mapFrom, mapTo), []ServiceMapEdge{{
+		Source: "orders", TargetKind: ServiceMapTargetService, Target: "shipping", Async: true, ServiceMapStats: stats,
+		Operations: []ServiceMapOperation{{Name: "send orders", SpanService: "orders", SpanKind: "Producer", ServiceMapStats: stats}},
+	}})
+}
+
 func TestServiceMapSkipsUnnamedServices(t *testing.T) {
 	s := openTestStorage(t, Options{})
 	addMapSpans(s, mapStart,

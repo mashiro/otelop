@@ -24,13 +24,16 @@ function remoteTargetOf(span: SpanData) {
 // The services of one trace and the calls it records between them.
 export function TraceServiceMap({
   trace,
+  live,
   onSelectSpan,
 }: {
   trace: TraceData;
+  // Whether spans are still arriving in the window the trace is shown in.
+  live: boolean;
   // Leaves the map for the waterfall with this span selected.
   onSelectSpan: (span: SpanData) => void;
 }) {
-  const { edges, loading, error, retry } = useTraceServiceMap(trace.traceId, trace.spanCount);
+  const { edges, loading, error, retry } = useTraceServiceMap(trace.traceId, trace.spanCount, live);
   const spansByService = new Map<string, SpanData[]>();
   for (const span of trace.spans) {
     if (!span.serviceName) continue;
@@ -39,8 +42,10 @@ export function TraceServiceMap({
     else spansByService.set(span.serviceName, [span]);
   }
   const byId = new Map(trace.spans.map((span) => [span.spanId, span]));
-  // Whether a span is one this edge read: operations of one name can belong
-  // to calls of several targets.
+  const parentService = (span: SpanData) => byId.get(span.parentSpanId)?.serviceName;
+  // Whether a span is one this edge read as a parent-child or remote call:
+  // operations of one name can belong to calls of several targets, and to a
+  // synchronous and an asynchronous edge between one pair.
   const isCallOf = (span: SpanData, edge: ServiceMapEdge) => {
     const { target } = edge;
     if (target.kind !== "SERVICE") {
@@ -51,16 +56,22 @@ export function TraceServiceMap({
       );
     }
     if (span.serviceName === edge.source) {
-      return trace.spans.some(
+      const answers = trace.spans.filter(
         (child) => child.parentSpanId === span.spanId && child.serviceName === target.name,
       );
+      const async = span.kind === "Producer" || answers.some((child) => child.kind === "Consumer");
+      return answers.length > 0 && async === edge.async;
     }
-    // Read from the callee: called by its parent, or through a span link
-    // when its parent is not a caller of another edge.
-    const parent = byId.get(span.parentSpanId)?.serviceName;
-    if (parent === edge.source) return true;
-    return edge.async && span.linkCount > 0 && (!parent || parent === span.serviceName);
+    return parentService(span) === edge.source && (span.kind === "Consumer") === edge.async;
   };
+  // A span link does not say here which service it points at, so a linking
+  // span stands in for a call only when no parent-child call matches.
+  const isLinkedCallOf = (span: SpanData, edge: ServiceMapEdge) =>
+    edge.async &&
+    edge.target.kind === "SERVICE" &&
+    span.serviceName === edge.target.name &&
+    span.linkCount > 0 &&
+    parentService(span) !== edge.source;
   const first = (spans: readonly SpanData[] | undefined) =>
     spans?.length
       ? spans.reduce((earliest, span) =>
@@ -98,15 +109,15 @@ export function TraceServiceMap({
       onOpenOperation={(operation) => {
         const edge = edges?.find((candidate) => candidate.operations.includes(operation));
         if (!edge) return undefined;
-        const span = first(
-          trace.spans.filter(
-            (candidate) =>
-              candidate.serviceName === operation.spanService &&
-              candidate.kind === operation.spanKind &&
-              candidate.name === operation.name &&
-              isCallOf(candidate, edge),
-          ),
+        const named = trace.spans.filter(
+          (candidate) =>
+            candidate.serviceName === operation.spanService &&
+            candidate.kind === operation.spanKind &&
+            candidate.name === operation.name,
         );
+        const span =
+          first(named.filter((candidate) => isCallOf(candidate, edge))) ??
+          first(named.filter((candidate) => isLinkedCallOf(candidate, edge)));
         // The read span of a linked call lies in the other trace.
         return span && (() => onSelectSpan(span));
       }}

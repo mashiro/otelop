@@ -62,7 +62,7 @@ export function useServiceMap(window: EventTimeWindow) {
 }
 
 // spanCount keys the query so a trace that is still receiving spans redraws.
-export function useTraceServiceMap(traceId: string, spanCount: number) {
+export function useTraceServiceMap(traceId: string, spanCount: number, live: boolean) {
   const { data, isPending, isError, refetch } = useQuery(
     {
       queryKey: ["trace-service-map", traceId, spanCount],
@@ -70,8 +70,8 @@ export function useTraceServiceMap(traceId: string, spanCount: number) {
         (await gqlClient.request(TraceServiceMapQuery, { traceId })).trace?.serviceMap ?? [],
       placeholderData: (previous) => previous,
       // Spans of other traces that link into this one arrive without
-      // changing its span count.
-      refetchInterval: 30_000,
+      // changing its span count; outside a live window nothing arrives.
+      refetchInterval: live ? 30_000 : false,
     },
     queryClient,
   );

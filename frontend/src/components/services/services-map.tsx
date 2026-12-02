@@ -51,6 +51,7 @@ export function ServicesMap({
   return (
     <ServiceMapView
       graph={graph}
+      viewKey={query.trim().toLowerCase()}
       label="Service map"
       loading={loading || servicesLoading}
       error={error}

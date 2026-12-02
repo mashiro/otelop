@@ -71,7 +71,10 @@ describe("buildServiceMap", () => {
       ],
       [],
     );
-    expect(map.nodes.filter((node) => node.kind === "DATABASE")).toHaveLength(2);
+    expect(map.nodes.filter((node) => node.kind === "DATABASE").map((node) => node.label)).toEqual([
+      "mysql",
+      "mysql · mysql",
+    ]);
     expect(new Set(map.links.map((link) => link.id)).size).toBe(2);
   });
 

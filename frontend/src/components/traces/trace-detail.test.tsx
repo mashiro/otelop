@@ -53,6 +53,14 @@ describe("trace views", () => {
     );
   });
 
+  it("keeps the waterfall as it was while the map is shown", async () => {
+    await setup("/traces/t1");
+    const row = screen.getByRole("button", { name: "Links for GET /api (2)" });
+    fireEvent.click(screen.getByRole("tab", { name: "Map" }));
+    await screen.findByRole("button", { name: "frontend, 1 span" });
+    expect(row.isConnected).toBe(true);
+  });
+
   it("returns to the waterfall when navigation selects another span", async () => {
     const router = await setup("/traces/t1/spans/s1");
     fireEvent.click(screen.getByRole("tab", { name: "Map" }));
