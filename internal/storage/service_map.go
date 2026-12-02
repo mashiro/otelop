@@ -62,7 +62,9 @@ type ServiceMapEdge struct {
 //     named by db.system.name, messaging.system.name, or server.address. A
 //     span whose child is itself such a call, or a caller in pairs, is a
 //     wrapper (an RPC call around the HTTP request that carries it) and the
-//     child is the call.
+//     child is the call. The exception is a child that names only an address
+//     under a span of the same service that names a database or messaging
+//     system: the child is the request carrying that call, not a call.
 //
 // Spans without a service.name take no part: the UI has no node for them.
 // The first %s selects the traces to read, the second the spans whose links
@@ -112,6 +114,9 @@ pairs AS (
 	FROM s c
 	JOIN s p ON p.trace_id = c.trace_id AND p.span_id = c.parent_span_id
 	WHERE c.service <> p.service
+	-- A caller span whose figures are read is one call to a service, however
+	-- many spans of that service answer it (a message with several consumers).
+	QUALIFY NOT p.calls_out OR row_number() OVER (PARTITION BY p.trace_id, p.span_id, c.service ORDER BY c.span_id) = 1
 ),
 links AS (
 	SELECT DISTINCT
@@ -129,18 +134,32 @@ links AS (
 		-- its other links are calls of traces the scope does not cover.
 		AND (NOT h.outside OR l.trace_id IN (SELECT trace_id FROM scope_traces))
 ),
+-- The request that carries a database or messaging call: it names only the
+-- address, and the span around it says what was called.
+carriers AS (
+	SELECT c.trace_id, c.span_id
+	FROM s c
+	JOIN s p ON p.trace_id = c.trace_id AND p.span_id = c.parent_span_id AND p.service = c.service
+	WHERE c.address IS NOT NULL AND coalesce(c.db_system, c.messaging_system) IS NULL
+		AND coalesce(p.db_system, p.messaging_system) IS NOT NULL
+),
+named AS (
+	SELECT c.*
+	FROM s c
+	ANTI JOIN carriers k ON k.trace_id = c.trace_id AND k.span_id = c.span_id
+	WHERE coalesce(c.db_system, c.messaging_system, c.address) IS NOT NULL
+),
 -- Parents of a call: read off the rows already at hand rather than joined.
 wrappers AS (
 	SELECT trace_id, caller_parent_span_id AS span_id FROM pairs
 	UNION ALL
-	SELECT trace_id, parent_span_id FROM s WHERE coalesce(db_system, messaging_system, address) IS NOT NULL
+	SELECT trace_id, parent_span_id FROM named
 ),
 remote AS (
 	SELECT c.service, c.name, c.kind, c.duration_ms, c.failed, c.db_system, c.messaging_system, c.address, c.db_namespace, c.messaging_destination
-	FROM s c
+	FROM named c
 	ANTI JOIN pairs p ON p.trace_id = c.trace_id AND p.caller_span_id = c.span_id
 	ANTI JOIN wrappers w ON w.trace_id = c.trace_id AND w.span_id = c.span_id
-	WHERE coalesce(c.db_system, c.messaging_system, c.address) IS NOT NULL
 ),
 calls AS (
 	SELECT source, 'service' AS target_kind, target, '' AS target_detail, async, op_name, op_service, op_kind, duration_ms, failed FROM pairs

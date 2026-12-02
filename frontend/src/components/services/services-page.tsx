@@ -87,7 +87,8 @@ export function ServicesPage() {
       </div>
       <TabsContent value="map" className="flex min-h-0 flex-col">
         <Card size="flush" className="min-h-0 flex-1">
-          {error ? (
+          {/* A failed refresh keeps the services already listed, and the map with them. */}
+          {error && services.length === 0 ? (
             <p role="alert" className="p-4 text-sm text-destructive">
               Could not load services.
             </p>

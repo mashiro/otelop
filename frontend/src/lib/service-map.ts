@@ -103,7 +103,6 @@ export const NODE_HEIGHT = 48;
 // character count rather than a measurement.
 export const LABEL_CHAR_WIDTH = 7.2;
 export const NODE_LABEL_CHARS = 23;
-export const LABEL_WIDTH = 96;
 export const LABEL_HEIGHT = 24;
 // What the layout sets aside for a label. Less than the label can take: most
 // figures are short, and a rank of labels as wide as the widest would spread

@@ -324,6 +324,8 @@ no part. A call is one of:
 - A span whose parent span, in the same trace, belongs to another service.
   The figures are read from the caller's span when its kind is Client or
   Producer (it includes the time on the wire), otherwise from the callee's.
+  A caller's span read this way is one call to a service, however many spans
+  of that service have it as their parent.
 - A span that links to a span of another service: the linked service is the
   source and async is true. Several links from one span to one service are
   one call (a batch), read from the linking span. A link to the span's own
@@ -333,7 +335,9 @@ no part. A call is one of:
   a remote system that sends no spans here, named by the span's attributes
   (see ServiceMapTarget). A span with none of those attributes is not a call,
   nor is one whose child span is itself a call: it wraps the call its child
-  makes (an RPC call around the HTTP request that carries it).
+  makes (an RPC call around the HTTP request that carries it). A span that
+  names a database or messaging system stays the call when its child, in the
+  same service, names only an address: that child is the request carrying it.
   A callee whose spans were not received is such a remote system too, so a
   service can also appear as an ADDRESS target of the same name.
 """

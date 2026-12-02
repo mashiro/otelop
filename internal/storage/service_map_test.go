@@ -208,6 +208,49 @@ func TestServiceMapReadsTheInnermostClientSpan(t *testing.T) {
 	})
 }
 
+func TestServiceMapCountsACallerSpanOncePerCallee(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	addMapSpans(s, mapStart,
+		// One message, taken as their parent by three consumers of one service
+		// and by one of another.
+		mapSpan{service: "orders", trace: 1, id: 1, name: "send orders", kind: ptrace.SpanKindProducer, duration: 2 * time.Millisecond, failed: true},
+		mapSpan{service: "shipping", trace: 1, id: 2, parent: 1, name: "process", kind: ptrace.SpanKindConsumer},
+		mapSpan{service: "shipping", trace: 1, id: 3, parent: 1, name: "process", kind: ptrace.SpanKindConsumer},
+		mapSpan{service: "shipping", trace: 1, id: 4, parent: 1, name: "process", kind: ptrace.SpanKindConsumer},
+		mapSpan{service: "billing", trace: 1, id: 5, parent: 1, name: "process", kind: ptrace.SpanKindConsumer},
+		// Read from the callee, each receiving span is a call of its own.
+		mapSpan{service: "gateway", trace: 2, id: 1, name: "route", kind: ptrace.SpanKindInternal},
+		mapSpan{service: "shipping", trace: 2, id: 2, parent: 1, name: "GET /a", kind: ptrace.SpanKindServer},
+		mapSpan{service: "shipping", trace: 2, id: 3, parent: 1, name: "GET /a", kind: ptrace.SpanKindServer},
+	)
+
+	sent := ServiceMapStats{Calls: 1, Errors: 1, P50Ms: 2, P95Ms: 2, P99Ms: 2}
+	send := []ServiceMapOperation{{Name: "send orders", SpanService: "orders", SpanKind: "Producer", ServiceMapStats: sent}}
+	assertServiceMap(t, serviceMap(t, s, mapFrom, mapTo), []ServiceMapEdge{
+		{Source: "gateway", TargetKind: ServiceMapTargetService, Target: "shipping", ServiceMapStats: flatStats(2, 1),
+			Operations: []ServiceMapOperation{{Name: "GET /a", SpanService: "shipping", SpanKind: "Server", ServiceMapStats: flatStats(2, 1)}}},
+		{Source: "orders", TargetKind: ServiceMapTargetService, Target: "billing", Async: true, ServiceMapStats: sent, Operations: send},
+		{Source: "orders", TargetKind: ServiceMapTargetService, Target: "shipping", Async: true, ServiceMapStats: sent, Operations: send},
+	})
+}
+
+func TestServiceMapKeepsTheDatabaseOverTheRequestThatCarriesIt(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	addMapSpans(s, mapStart,
+		// A database client that speaks HTTP: its request span names only the host.
+		mapSpan{service: "api", trace: 1, id: 1, name: "search products", kind: ptrace.SpanKindClient, duration: 5 * time.Millisecond,
+			attrs: map[string]string{"db.system.name": "elasticsearch", "db.namespace": "products"}},
+		mapSpan{service: "api", trace: 1, id: 2, parent: 1, name: "POST", kind: ptrace.SpanKindClient, duration: 4 * time.Millisecond,
+			attrs: map[string]string{"server.address": "es.example.com"}},
+	)
+
+	stats := flatStats(1, 5)
+	assertServiceMap(t, serviceMap(t, s, mapFrom, mapTo), []ServiceMapEdge{{
+		Source: "api", TargetKind: ServiceMapTargetDatabase, Target: "elasticsearch", TargetDetail: "products", ServiceMapStats: stats,
+		Operations: []ServiceMapOperation{{Name: "search products", SpanService: "api", SpanKind: "Client", ServiceMapStats: stats}},
+	}})
+}
+
 func TestServiceMapFollowsSpanLinksAcrossTraces(t *testing.T) {
 	s := openTestStorage(t, Options{})
 	addMapSpans(s, mapStart,

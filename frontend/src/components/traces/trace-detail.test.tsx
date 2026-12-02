@@ -60,6 +60,15 @@ describe("trace views", () => {
     expect(map()).toBe("true");
     await act(() => router.navigate({ to: "/traces/$traceId", params: { traceId: "t1" } }));
     await waitFor(() => expect(map()).toBe("false"));
+    // Selecting the span the map was opened with must not bring the map back.
+    await act(() =>
+      router.navigate({
+        to: "/traces/$traceId/spans/$spanId",
+        params: { traceId: "t1", spanId: "s1" },
+      }),
+    );
+    await waitFor(() => expect(router.state.location.pathname).toBe("/traces/t1/spans/s1"));
+    expect(map()).toBe("false");
   });
 });
 

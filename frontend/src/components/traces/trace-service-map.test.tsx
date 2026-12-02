@@ -24,7 +24,13 @@ const trace = makeTrace({
   spans: [
     makeSpan({ spanId: "late", name: "render", startTime: "2024-01-01T00:00:00.5Z" }),
     makeSpan({ spanId: "root", name: "GET /cart" }),
-    makeSpan({ spanId: "db", name: "SELECT", kind: "Client", serviceName: "checkout" }),
+    makeSpan({
+      spanId: "db",
+      name: "SELECT",
+      kind: "Client",
+      serviceName: "checkout",
+      attributes: { "server.address": "pay.example.com" },
+    }),
   ],
 });
 
@@ -67,6 +73,91 @@ async function renderMap() {
 }
 
 describe("TraceServiceMap", () => {
+  it("opens the span of the selected call, not another call's of the same name", async () => {
+    const twice = makeTrace({
+      spanCount: 5,
+      spans: [
+        makeSpan({ spanId: "root", name: "GET /", serviceName: "a" }),
+        makeSpan({
+          spanId: "to-b",
+          parentSpanId: "root",
+          name: "GET",
+          kind: "Client",
+          serviceName: "a",
+        }),
+        makeSpan({
+          spanId: "b",
+          parentSpanId: "to-b",
+          name: "GET",
+          kind: "Server",
+          serviceName: "b",
+        }),
+        makeSpan({
+          spanId: "to-c",
+          parentSpanId: "root",
+          name: "GET",
+          kind: "Client",
+          serviceName: "a",
+          startTime: "2024-01-01T00:00:00.5Z",
+        }),
+        makeSpan({
+          spanId: "to-db",
+          parentSpanId: "root",
+          name: "GET",
+          kind: "Client",
+          serviceName: "a",
+          startTime: "2024-01-01T00:00:00.7Z",
+          attributes: { "db.system.name": "redis" },
+        }),
+        makeSpan({
+          spanId: "c",
+          parentSpanId: "to-c",
+          name: "GET",
+          kind: "Server",
+          serviceName: "c",
+        }),
+      ],
+    });
+    const get = { name: "GET", spanService: "a", spanKind: "Client" };
+    requestMock.mockResolvedValue({
+      trace: {
+        serviceMap: [
+          call("a", { kind: "SERVICE", name: "b", attributes: {} }, get),
+          call("a", { kind: "SERVICE", name: "c", attributes: {} }, get),
+          call(
+            "a",
+            { kind: "DATABASE", name: "redis", attributes: { "db.system.name": "redis" } },
+            get,
+          ),
+        ],
+      },
+    });
+    const onSelectSpan = vi.fn();
+    render(<TraceServiceMap trace={twice} onSelectSpan={onSelectSpan} />);
+    const map = await screen.findByRole("group", { name: "Trace service map" });
+    const open = (label: RegExp) => {
+      fireEvent.click(within(map).getByRole("button", { name: label }));
+      fireEvent.click(
+        within(screen.getByRole("region", { name: "Selected call" })).getByText("GET"),
+      );
+      return onSelectSpan.mock.lastCall?.[0].spanId;
+    };
+    expect(open(/^a to c/)).toBe("to-c");
+    expect(open(/^a to redis/)).toBe("to-db");
+    expect(open(/^a to b/)).toBe("to-b");
+  });
+
+  it("says a trace without named services has none, not that a search missed", async () => {
+    requestMock.mockResolvedValue({ trace: { serviceMap: [] } });
+    render(
+      <TraceServiceMap
+        trace={makeTrace({ spans: [makeSpan({ serviceName: "" })] })}
+        onSelectSpan={() => {}}
+      />,
+    );
+    expect(await screen.findByText("No services in this trace")).toBeTruthy();
+  });
+
   it("asks for the map of this trace", async () => {
     await renderMap();
     expect(requestMock).toHaveBeenCalledWith(expect.anything(), { traceId: "t1" });

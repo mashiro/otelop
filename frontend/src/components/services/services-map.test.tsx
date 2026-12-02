@@ -192,6 +192,16 @@ describe("services map", () => {
     expect(within(map).getByRole("button", { name: "frontend, Node.js" })).toBeTruthy();
   });
 
+  it("keeps the map when the services list fails to refresh", async () => {
+    const { map } = await renderMap();
+    requestMock.mockImplementation(async (document: unknown) => {
+      if (JSON.stringify(document).includes('"services"')) throw new Error("down");
+      return { metrics: { items: [], hasNextPage: false, endCursor: null }, serviceMap: edges };
+    });
+    await queryClient.refetchQueries({ queryKey: ["services"] });
+    expect(map.isConnected).toBe(true);
+  });
+
   it("offers a retry when the map cannot be loaded", async () => {
     let failing = true;
     requestMock.mockImplementation(async (document: unknown) => {

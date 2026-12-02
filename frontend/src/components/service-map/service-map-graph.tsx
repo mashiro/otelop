@@ -16,7 +16,6 @@ import { cn } from "@/lib/utils";
 import {
   LABEL_CHAR_WIDTH,
   LABEL_HEIGHT,
-  LABEL_WIDTH,
   NODE_LABEL_CHARS,
   mapFrame,
   panMapView,
@@ -84,6 +83,8 @@ function Mark({
 }
 
 const ZOOM_STEP = 1.5;
+const WHEEL_LINE = 16;
+const WHEEL_PAGE = 800;
 // A pointer that travels less than this is a press, not a drag.
 const DRAG_THRESHOLD = 4;
 
@@ -115,9 +116,15 @@ function useMapView(frame: MapBox) {
       const at = screenToMap(svg, event.clientX, event.clientY);
       const frame = { x, y, width, height };
       const center = { x: x + width / 2, y: y + height / 2 };
-      setView((current) =>
-        zoomMapView(current, frame, at ?? center, Math.exp(-event.deltaY * 0.002)),
-      );
+      // A wheel may report lines or pages rather than pixels.
+      const unit =
+        event.deltaMode === WheelEvent.DOM_DELTA_LINE
+          ? WHEEL_LINE
+          : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+            ? svg.clientHeight || WHEEL_PAGE
+            : 1;
+      const factor = Math.exp(-event.deltaY * unit * 0.002);
+      setView((current) => zoomMapView(current, frame, at ?? center, factor));
     };
     svg.addEventListener("wheel", onWheel, { passive: false });
     return () => svg.removeEventListener("wheel", onWheel);
@@ -140,6 +147,8 @@ function useMapView(frame: MapBox) {
     reset: () => setView(null),
     handlers: {
       onPointerDown: (event: PointerEvent<SVGSVGElement>) => {
+        // A second finger does not take the pan over from the first.
+        if (drag.current) return;
         dragged.current = false;
         if (event.button !== 0) return;
         drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
@@ -323,8 +332,8 @@ export function ServiceMapGraph({
         {layout.links.map((link) => {
           const selected = link.id === selectedLinkId;
           const text = linkLabel(link);
-          // Only as wide as its text, so the line shows up to the figure.
-          const width = Math.min(LABEL_WIDTH, text.length * LABEL_CHAR_WIDTH + 12);
+          // As wide as its text, so the line shows up to the figure.
+          const width = text.length * LABEL_CHAR_WIDTH + 12;
           return (
             <Mark
               key={link.id}

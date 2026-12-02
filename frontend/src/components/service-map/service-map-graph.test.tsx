@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { buildServiceMap, layoutServiceMap } from "@/lib/service-map";
 import { makeServiceMapEdge } from "@/test/factories";
@@ -57,6 +57,16 @@ describe("ServiceMapGraph", () => {
     fireEvent.mouseEnter(button("Fit to view"));
     fireEvent.mouseMove(button("Fit to view"));
     expect(await screen.findByText("Fit to view")).toBeTruthy();
+  });
+
+  it("zooms as far for a wheel that reports lines as for one that reports pixels", () => {
+    const pixels = renderGraph();
+    fireEvent.wheel(pixels.map, { deltaY: -48, deltaMode: 0 });
+    const byPixels = pixels.width();
+    cleanup();
+    const lines = renderGraph();
+    fireEvent.wheel(lines.map, { deltaY: -3, deltaMode: 1 });
+    expect(lines.width()).toBeCloseTo(byPixels);
   });
 
   it("zooms with the wheel", () => {

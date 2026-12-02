@@ -171,7 +171,13 @@ returned in `target.attributes`: `db.system.name` with `db.namespace`,
 otherwise `messaging.system.name` with `messaging.destination.name`, otherwise
 `server.address`. A calling span with none of them is not counted. Neither is
 one whose child span is itself a call, such as an RPC span around the HTTP
-request that carries it: the child is the call.
+request that carries it: the child is the call. A span that names a database
+or messaging system stays the call when its child, in the same service, names
+only an address.
+
+A caller's span that is read counts once per called service, however many
+spans of that service have it as their parent (one message, several
+consumers).
 
 Read the map with these limits in mind:
 
