@@ -74,6 +74,8 @@ type ServiceMapEdge struct {
 //     it goes unanswered is not known until the callee had time to export.
 //
 // Spans without a service.name take no part: the UI has no node for them.
+// A span is one row: filterNewSpans keeps a re-sent span out of the table, so
+// the joins below need no deduplication.
 // The first %s selects the traces to read, the second the spans whose links
 // are followed.
 const serviceMapQuery = `
