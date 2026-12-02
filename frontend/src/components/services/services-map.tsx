@@ -96,13 +96,9 @@ export function ServicesMap({
           ? `${formatCalls(edge.calls)} · ${formatCallErrors(edge)}`
           : formatCalls(edge.calls)
       }
-      onOpenOperation={(operation) => {
-        const edge = edges?.find((candidate) => candidate.operations.includes(operation));
-        return (
-          edge &&
-          (() => void openTraces(operationTraceFilters(edge, operation), operation.spanService))
-        );
-      }}
+      onOpenOperation={(edge, operation) => () =>
+        void openTraces(operationTraceFilters(edge, operation), operation.spanService)
+      }
     />
   );
 }

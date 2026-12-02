@@ -8,7 +8,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { ServiceMapLink, ServiceMapOperation } from "@/lib/service-map";
+import type { ServiceMapEdge, ServiceMapLink, ServiceMapOperation } from "@/lib/service-map";
 import { formatCallErrors, formatCalls, formatMs } from "./service-map-format";
 
 // The figures of one edge and the operations behind them.
@@ -24,7 +24,10 @@ export function ServiceMapEdgeDetail({
   target: string;
   onClose: () => void;
   // Returns nothing for an operation that leads nowhere.
-  onOpenOperation?: (operation: ServiceMapOperation) => (() => void) | undefined;
+  onOpenOperation?: (
+    edge: ServiceMapEdge,
+    operation: ServiceMapOperation,
+  ) => (() => void) | undefined;
 }) {
   const { edge } = link;
   const hidden = edge.operationCount - edge.operations.length;
@@ -83,7 +86,7 @@ export function ServiceMapEdgeDetail({
           </TableHeader>
           <TableBody>
             {edge.operations.map((operation) => {
-              const open = onOpenOperation?.(operation);
+              const open = onOpenOperation?.(edge, operation);
               return (
                 <TableRow
                   key={[operation.spanService, operation.spanKind, operation.name].join("\n")}

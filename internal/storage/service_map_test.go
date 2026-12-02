@@ -335,6 +335,25 @@ func TestServiceMapCountsAReceiveLinkedToItsCallersOtherSpansOnce(t *testing.T) 
 	}})
 }
 
+func TestServiceMapCountsAMessageOnceWhenItsProcessingLinksBack(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	addMapSpans(s, mapStart,
+		mapSpan{service: "orders", trace: 1, id: 1, name: "send orders", kind: ptrace.SpanKindProducer, duration: 2 * time.Millisecond},
+		mapSpan{service: "shipping", trace: 1, id: 2, parent: 1, name: "receive orders", kind: ptrace.SpanKindConsumer},
+		// Deeper in the callee, linking back to the send that the receive
+		// above already answers.
+		mapSpan{service: "shipping", trace: 1, id: 3, parent: 2, name: "process orders", kind: ptrace.SpanKindConsumer,
+			links: [][2]byte{{1, 1}}},
+	)
+	s.Sync()
+
+	stats := flatStats(1, 2)
+	assertServiceMap(t, serviceMap(t, s, mapFrom, mapTo), []ServiceMapEdge{{
+		Source: "orders", TargetKind: ServiceMapTargetService, Target: "shipping", Async: true, ServiceMapStats: stats,
+		Operations: []ServiceMapOperation{{Name: "send orders", SpanService: "orders", SpanKind: "Producer", ServiceMapStats: stats}},
+	}})
+}
+
 func TestServiceMapSkipsUnnamedServices(t *testing.T) {
 	s := openTestStorage(t, Options{})
 	addMapSpans(s, mapStart,

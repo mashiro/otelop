@@ -58,7 +58,8 @@ type ServiceMapEdge struct {
 //   - links: a span that links to a span of another service, once per linking
 //     span and linked service so a batch is one call. A link to the span's own
 //     parent is already a pair, as is any link to the service its parent
-//     belongs to. The linked span may lie outside the window.
+//     belongs to, or to a span that calls the linking span's service as a
+//     parent. The linked span may lie outside the window.
 //   - remote: a CLIENT or PRODUCER span with no child in another service,
 //     named by db.system.name, messaging.system.name, or server.address. A
 //     span whose child is itself such a call, or a caller in pairs, is a
@@ -137,6 +138,9 @@ links AS (
 	JOIN span_links l ON l.source_trace_id = h.trace_id AND l.source_span_id = h.span_id
 	JOIN owners t ON t.trace_id = l.trace_id AND t.span_id = l.span_id
 	LEFT JOIN owners hp ON hp.trace_id = h.trace_id AND hp.span_id = h.parent_span_id
+	-- The linked span already calls this service as a parent: a span deeper
+	-- in the callee that links back to it is the same call.
+	ANTI JOIN pairs answered ON answered.trace_id = l.trace_id AND answered.caller_span_id = l.span_id AND answered.target = h.service
 	WHERE t.service_name <> '' AND t.service_name <> h.service
 		-- A span whose parent belongs to the linked service is that service's
 		-- call already, as a pair: its links there are not further calls.

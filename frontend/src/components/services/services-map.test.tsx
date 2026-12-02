@@ -171,6 +171,17 @@ describe("services map", () => {
     await waitFor(() => expect(zoomOut().disabled).toBe(true));
   });
 
+  it("does not reopen a call's detail when the search that hid it is cleared", async () => {
+    const { map } = await renderMap();
+    fireEvent.click(within(map).getByRole("button", { name: /^checkout to postgresql/ }));
+    const search = screen.getByRole("searchbox", { name: "Search services" });
+    fireEvent.change(search, { target: { value: "idle" } });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Selected call" })).toBeNull());
+    fireEvent.change(search, { target: { value: "" } });
+    await screen.findByRole("button", { name: /^checkout to postgresql/ });
+    expect(screen.queryByRole("region", { name: "Selected call" })).toBeNull();
+  });
+
   it("does not open a summary from an address that spells a service's name", async () => {
     requestMock.mockImplementation(async () => ({
       services: [service("frontend", "nodejs"), service("checkout", "go")],

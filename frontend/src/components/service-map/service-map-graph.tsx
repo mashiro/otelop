@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import {
   LABEL_CHAR_WIDTH,
   LABEL_HEIGHT,
+  MAX_ZOOM,
   NODE_LABEL_CHARS,
   mapFrame,
   panMapView,
@@ -145,13 +146,15 @@ function useMapView(frame: MapBox) {
     svgRef,
     box,
     zoomed: box.width < frame.width,
+    closest: frame.width / box.width >= MAX_ZOOM,
     zoomIn: () => zoomBy(ZOOM_STEP),
     zoomOut: () => zoomBy(1 / ZOOM_STEP),
     reset: () => setView(null),
     handlers: {
       onPointerDown: (event: PointerEvent<SVGSVGElement>) => {
-        // A second finger does not take the pan over from the first.
-        if (drag.current) return;
+        // A second finger does not take the pan over from the first; a new
+        // first one replaces a drag whose release never arrived.
+        if (drag.current && !event.isPrimary) return;
         dragged.current = false;
         if (event.button !== 0) return;
         drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
@@ -237,7 +240,9 @@ export function ServiceMapGraph({
   linkLabel: (link: PlacedLink) => string;
 }) {
   const names = new Map(layout.nodes.map((node) => [node.id, node.label]));
-  const { svgRef, box, zoomed, zoomIn, zoomOut, reset, handlers } = useMapView(mapFrame(layout));
+  const { svgRef, box, zoomed, closest, zoomIn, zoomOut, reset, handlers } = useMapView(
+    mapFrame(layout),
+  );
   return (
     <div className="relative min-h-0 flex-1">
       <svg
@@ -364,7 +369,7 @@ export function ServiceMapGraph({
         })}
       </svg>
       <ButtonGroup className="absolute top-2 right-2">
-        <MapControl label="Zoom in" onPress={zoomIn}>
+        <MapControl label="Zoom in" disabled={closest} onPress={zoomIn}>
           <ZoomIn />
         </MapControl>
         <MapControl label="Zoom out" disabled={!zoomed} onPress={zoomOut}>

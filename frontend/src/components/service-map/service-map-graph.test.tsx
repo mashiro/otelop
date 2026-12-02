@@ -81,6 +81,14 @@ describe("ServiceMapGraph", () => {
     expect(lines.width()).toBeCloseTo(byPixels);
   });
 
+  it("stops offering to zoom in at the closest view", () => {
+    const { button } = renderGraph();
+    for (let press = 0; press < 6; press++) fireEvent.click(button("Zoom in"));
+    expect(button("Zoom in").disabled).toBe(true);
+    fireEvent.click(button("Zoom out"));
+    expect(button("Zoom in").disabled).toBe(false);
+  });
+
   it("zooms with the wheel", () => {
     const { map, width } = renderGraph();
     const whole = width();

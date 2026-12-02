@@ -5,6 +5,7 @@ import {
   layoutServiceMap,
   type PlacedLink,
   type PlacedNode,
+  type ServiceMapEdge,
   type ServiceMapGraph as Graph,
   type ServiceMapOperation,
 } from "@/lib/service-map";
@@ -46,9 +47,19 @@ export function ServiceMapView({
   nodeDetail: (node: PlacedNode) => string;
   onOpenNode?: (node: PlacedNode) => (() => void) | undefined;
   linkLabel: (link: PlacedLink) => string;
-  onOpenOperation?: (operation: ServiceMapOperation) => (() => void) | undefined;
+  onOpenOperation?: (
+    edge: ServiceMapEdge,
+    operation: ServiceMapOperation,
+  ) => (() => void) | undefined;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // A call that a search filtered out does not open again when the search
+  // is cleared. Adjusted while rendering, so no frame shows the old panel.
+  const [seenViewKey, setSeenViewKey] = useState(viewKey);
+  if (seenViewKey !== viewKey) {
+    setSeenViewKey(viewKey);
+    setSelectedId(null);
+  }
   // A failed refresh leaves the last map in place: replacing it would also
   // drop where the user had zoomed to.
   if (error && !graph) {

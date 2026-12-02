@@ -179,7 +179,7 @@ export interface MapView {
 // A map smaller than this is shown at its own size rather than enlarged to
 // fill the canvas.
 const MIN_FRAME = { width: 960, height: 480 };
-const MAX_ZOOM = 8;
+export const MAX_ZOOM = 8;
 
 // The area the canvas shows when nothing is zoomed: the map, centered.
 export function mapFrame(layout: Pick<ServiceMapLayout, "width" | "height">): MapBox {
