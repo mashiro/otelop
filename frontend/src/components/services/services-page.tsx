@@ -1,8 +1,10 @@
 import { useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Server } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ServicesMap } from "./services-map";
 import { SignalCountBadge } from "@/components/common/signal-count-badge";
 import { SIGNALS } from "@/lib/signals";
 import {
@@ -41,21 +43,37 @@ export function ServicesPage() {
   const { services, loading, error } = useServices(window);
   const { reportedByService, error: reportedError } = useReportedMetricsByService(window);
   const [query, setQuery] = useState("");
+  const view = useSearch({ strict: false, select: (search) => search.view ?? "list" });
+  const navigate = useNavigate();
   const visible = services.filter((service) =>
     service.name.toLowerCase().includes(query.trim().toLowerCase()),
   );
 
   return (
-    <div className="mx-auto flex min-h-0 w-full max-w-350 flex-1 flex-col gap-4">
+    <Tabs
+      value={view}
+      onValueChange={(value) =>
+        void navigate({
+          to: ".",
+          search: (previous) => ({ ...previous, view: value === "map" ? "map" : undefined }),
+        })
+      }
+      className="mx-auto min-h-0 w-full max-w-350 flex-1 gap-4"
+    >
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h1 className="text-xl font-semibold tracking-tight">Services</h1>
           <p className="text-sm text-muted-foreground">
-            Every service.name that sent traces, metrics, or logs. Inbound figures cover its busiest
-            protocol: HTTP, RPC, or messaging.
+            {view === "map"
+              ? "Calls between services, read from the spans of traces that start in this window."
+              : "Every service.name that sent traces, metrics, or logs. Inbound figures cover its busiest protocol: HTTP, RPC, or messaging."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <TabsList aria-label="Services view">
+            <TabsTrigger value="list">List</TabsTrigger>
+            <TabsTrigger value="map">Map</TabsTrigger>
+          </TabsList>
           <Input
             type="search"
             aria-label="Search services"
@@ -67,65 +85,90 @@ export function ServicesPage() {
           <EventWindowControls />
         </div>
       </div>
-      {!loading && !error && services.length === 0 ? (
-        <Card size="flush" className="flex-1">
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia variant="icon" aria-hidden="true">
-                <Server />
-              </EmptyMedia>
-              <EmptyTitle>No services yet</EmptyTitle>
-              <EmptyDescription>
-                Send OTLP traces, logs, or metrics to otelop. Each service.name appears here.
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        </Card>
-      ) : (
-        <Card size="flush" className="min-h-0 overflow-auto">
-          {!loading && !error && visible.length === 0 ? (
-            <EmptyMatches label="services" />
-          ) : (
-            <Table spacing="comfortable">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Service</TableHead>
-                  <TableHead>SDK</TableHead>
-                  <TableHead align="right">Requests</TableHead>
-                  <TableHead align="right">Error</TableHead>
-                  <TableHead align="right">p95</TableHead>
-                  <TableHead>Signals</TableHead>
-                  <TableHead align="right">Last seen</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {visible.map((service) => (
-                  <ServiceRow
-                    key={service.name}
-                    service={service}
-                    window={window}
-                    reported={reportedByService && (reportedByService.get(service.name) ?? NONE)}
-                  />
-                ))}
-              </TableBody>
-            </Table>
-          )}
-          {error && (
+      {/* Kept mounted: the map's zoom and selected call are its own. */}
+      <TabsContent value="map" keepMounted className="flex min-h-0 flex-col">
+        <Card size="flush" className="min-h-0 flex-1">
+          {/* A failed refresh keeps the services already listed, and the map with them. */}
+          {error && services.length === 0 ? (
             <p role="alert" className="p-4 text-sm text-destructive">
               Could not load services.
             </p>
-          )}
-          {reportedError && !error && (
-            <p role="alert" className="p-4 text-sm text-destructive">
-              Could not load inbound figures.
-            </p>
+          ) : (
+            <ServicesMap
+              services={services}
+              servicesLoading={loading}
+              shown={view === "map"}
+              window={window}
+              query={query}
+            />
           )}
         </Card>
-      )}
-      <p className="text-xs text-muted-foreground">
-        — : the service reports no inbound duration metric in this window.
-      </p>
-    </div>
+      </TabsContent>
+      <TabsContent value="list" className="flex min-h-0 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col gap-4">
+          {!loading && !error && services.length === 0 ? (
+            <Card size="flush" className="flex-1">
+              <Empty>
+                <EmptyHeader>
+                  <EmptyMedia variant="icon" aria-hidden="true">
+                    <Server />
+                  </EmptyMedia>
+                  <EmptyTitle>No services yet</EmptyTitle>
+                  <EmptyDescription>
+                    Send OTLP traces, logs, or metrics to otelop. Each service.name appears here.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            </Card>
+          ) : (
+            <Card size="flush" className="min-h-0 overflow-auto">
+              {!loading && !error && visible.length === 0 ? (
+                <EmptyMatches label="services" />
+              ) : (
+                <Table spacing="comfortable">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Service</TableHead>
+                      <TableHead>SDK</TableHead>
+                      <TableHead align="right">Requests</TableHead>
+                      <TableHead align="right">Error</TableHead>
+                      <TableHead align="right">p95</TableHead>
+                      <TableHead>Signals</TableHead>
+                      <TableHead align="right">Last seen</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {visible.map((service) => (
+                      <ServiceRow
+                        key={service.name}
+                        service={service}
+                        window={window}
+                        reported={
+                          reportedByService && (reportedByService.get(service.name) ?? NONE)
+                        }
+                      />
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+              {error && (
+                <p role="alert" className="p-4 text-sm text-destructive">
+                  Could not load services.
+                </p>
+              )}
+              {reportedError && !error && (
+                <p role="alert" className="p-4 text-sm text-destructive">
+                  Could not load inbound figures.
+                </p>
+              )}
+            </Card>
+          )}
+          <p className="text-xs text-muted-foreground">
+            — : the service reports no inbound duration metric in this window.
+          </p>
+        </div>
+      </TabsContent>
+    </Tabs>
   );
 }
 

@@ -105,7 +105,10 @@ function TabsContent({ className, ...props }: TabsPrimitive.Panel.Props) {
   return (
     <TabsPrimitive.Panel
       data-slot="tabs-content"
-      className={cn("flex-1 text-sm outline-none", className)}
+      // The panel being left stays mounted for one frame; hidden, it does not
+      // share the room with the panel coming in, which would otherwise be
+      // laid out at half its size first.
+      className={cn("flex-1 text-sm outline-none data-ending-style:hidden", className)}
       {...props}
     />
   );

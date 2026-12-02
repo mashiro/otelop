@@ -40,6 +40,8 @@ Top-level queries are:
   `sdkLanguage`, `lastSeen`, and trace, log, and metric counts inside the
   window. Each count equals what the matching list returns for
   `service_name:"<name>"` over the same window.
+- `serviceMap(from:, to:, service:)` for which service calls which, with call
+  counts, errors, and latency derived from spans.
 - `traces(...)` and `trace(traceId:)` for traces and spans.
 - `metrics(...)` and `metricPoints(...)` for metric summaries and history.
 - `metricAggregate(...)` and `metricDistributionStats(...)` for grouped metric
@@ -127,6 +129,84 @@ query($id: ID!) {
   }
 }
 ```
+
+## Map calls between services
+
+`serviceMap` aggregates the spans of every trace that starts in the window
+into one edge per caller, target and `async`. Start here to see what a
+service depends on, or which caller is failing or slow, before reading
+individual traces:
+
+```graphql
+query($from: Time!, $to: Time!, $service: String) {
+  serviceMap(from: $from, to: $to, service: $service) {
+    source
+    target { kind name attributes }
+    async calls errors p50Ms p95Ms p99Ms
+    operationCount
+    operations(first: 10) { name spanService spanKind calls errors p95Ms traceSearch }
+  }
+}
+```
+
+Edges are ordered most-called first and are never truncated. `service` keeps
+only the edges that `service.name` makes or receives; omit it for the whole
+map. `operations` returns the most-called span names of an edge, up to
+`first` (1 through 100); compare its length with `operationCount` before
+describing the list as complete.
+
+An edge counts calls of three kinds:
+
+| Call | `target.kind` | Figures are read from |
+| --- | --- | --- |
+| A span whose parent belongs to another service | `SERVICE` | The caller's span when its kind is `Client` or `Producer`, otherwise the callee's span |
+| A span that links to a span of another service; `async` is true | `SERVICE` | The linking span. Several links from one span to one service are one call |
+| A `Client` or `Producer` span with no child span in another service and no span of another service linking to it | `DATABASE`, `MESSAGING`, or `ADDRESS` | That span |
+
+`errors` counts read spans whose `statusCode` is `Error`, and the percentiles
+are of their duration in milliseconds. `spanService` and `spanKind` on an
+operation say which side was read.
+
+A target that sends no spans is named by the calling span's attributes,
+returned in `target.attributes`: `db.system.name` with `db.namespace`,
+otherwise `messaging.system.name` with `messaging.destination.name`, otherwise
+`server.address`. A calling span with none of them is not counted. Neither is
+one whose child span is itself a call, such as an RPC span around the HTTP
+request that carries it: the child is the call. A span that names a database
+or messaging system stays the call when its child, in the same service, names
+only an address. A call a service makes to itself, answered by a `Server` or
+`Consumer` span of the same service, is not an edge.
+
+A caller's span that is read counts once per called service, however many
+spans of that service have it as their parent (one message, several
+consumers).
+
+Read the map with these limits in mind:
+
+- A call to a system that sends no spans is counted once its span was stored
+  30 seconds ago. Until then the callee's spans may still be on their way,
+  and the call is on no edge.
+- A callee whose spans were not received by then looks like a system that
+  sends none.
+  The same service can then appear both as a `SERVICE` target and as an
+  `ADDRESS` target of the same name; the `ADDRESS` edge counts the calls
+  whose callee span is missing from the trace.
+- Spans without a `service.name` take no part.
+- The window selects traces by their start time, as `traces` does. A linked
+  span may lie outside it.
+
+Pass an operation's `traceSearch` to `traces(search:)` to read the traces
+behind it. It selects by the read spans' service, kind, name, and target
+attributes, so it can return more traces than `calls` counts: search cannot
+express which service a span's parent or child belongs to.
+
+`trace(traceId:) { serviceMap { ... } }` returns the same edges for one trace.
+It follows span links in both directions: a span the trace links to adds its
+service as a `source`, and a span of another trace that links into this one
+adds its service as a `target`. Either can have no span in the trace itself.
+
+In the browser UI, the Services page shows this map under **Map**
+(`/?view=map`), and a trace's detail view has a **Map** tab.
 
 ## Investigate metrics
 

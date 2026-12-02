@@ -17,6 +17,10 @@ vi.mock("@/hooks/use-span-links", () => ({
 
 vi.mock("@/hooks/use-trace-spans", () => ({ useTraceSpans: () => {} }));
 
+vi.mock("@/hooks/use-service-map", () => ({
+  useTraceServiceMap: () => ({ edges: [], loading: false, error: false, retry: () => {} }),
+}));
+
 beforeEach(() => {
   vi.mocked(useSpanLinks).mockReturnValue({
     data: { pages: [{ items: [] }] },
@@ -37,6 +41,50 @@ async function setup(path: string) {
   render(<TraceDetail />, { wrapper });
   return router;
 }
+
+describe("trace views", () => {
+  it("switches to the service map and back to the waterfall with a service's span selected", async () => {
+    const router = await setup("/traces/t1");
+    fireEvent.click(screen.getByRole("tab", { name: "Map" }));
+    fireEvent.click(await screen.findByRole("button", { name: "frontend, 1 span" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/traces/t1/spans/s1"));
+    expect(screen.getByRole("tab", { name: "Waterfall" }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
+  });
+
+  it("keeps the waterfall as it was while the map is shown", async () => {
+    await setup("/traces/t1");
+    const row = screen.getByRole("button", { name: "Links for GET /api (2)" });
+    fireEvent.click(screen.getByRole("tab", { name: "Map" }));
+    await screen.findByRole("button", { name: "frontend, 1 span" });
+    expect(row.isConnected).toBe(true);
+  });
+
+  it("returns to the waterfall when navigation selects a span", async () => {
+    const router = await setup("/traces/t1");
+    fireEvent.click(screen.getByRole("tab", { name: "Map" }));
+    const map = () => screen.getByRole("tab", { name: "Map" }).getAttribute("aria-selected");
+    expect(map()).toBe("true");
+    await act(() =>
+      router.navigate({
+        to: "/traces/$traceId/spans/$spanId",
+        params: { traceId: "t1", spanId: "s1" },
+      }),
+    );
+    await waitFor(() => expect(map()).toBe("false"));
+  });
+
+  it("stays on the map when the selected span is cleared", async () => {
+    const router = await setup("/traces/t1/spans/s1");
+    fireEvent.click(screen.getByRole("tab", { name: "Map" }));
+    // The inspector belongs to the waterfall: hidden with it, it takes no keys.
+    expect(screen.queryByRole("button", { name: "Close span details" })).toBeNull();
+    await act(() => router.navigate({ to: "/traces/$traceId", params: { traceId: "t1" } }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/traces/t1"));
+    expect(screen.getByRole("tab", { name: "Map" }).getAttribute("aria-selected")).toBe("true");
+  });
+});
 
 describe("span detail navigation", () => {
   it("opens links from their owning waterfall row without nesting another detail view", async () => {

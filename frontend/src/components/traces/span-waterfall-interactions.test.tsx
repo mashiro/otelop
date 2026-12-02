@@ -46,6 +46,47 @@ describe("SpanWaterfall interactions", () => {
     expect(screen.queryByRole("button", { name: "payment timeline" })).toBeNull();
   });
 
+  it("shows the selected span again when asked for it once more", () => {
+    const view = (count: number) => (
+      <SpanWaterfall
+        trace={trace}
+        selectedSpan={child}
+        reveal={{ spanId: "child", count }}
+        onSelectSpan={vi.fn()}
+      />
+    );
+    const { rerender } = render(view(0));
+    fireEvent.click(screen.getByRole("button", { name: "Collapse checkout" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Find span" }), {
+      target: { value: "background" },
+    });
+    expect(screen.queryByRole("button", { name: "payment timeline" })).toBeNull();
+
+    rerender(view(1));
+    expect(screen.getByRole("button", { name: "payment timeline" })).toBeDefined();
+    expect((screen.getByRole("textbox", { name: "Find span" }) as HTMLInputElement).value).toBe("");
+  });
+
+  it("keeps a search that shows the span asked for while the selection catches up", () => {
+    const view = (selected: typeof child, spanId: string, count: number) => (
+      <SpanWaterfall
+        trace={trace}
+        selectedSpan={selected}
+        reveal={{ spanId, count }}
+        onSelectSpan={vi.fn()}
+      />
+    );
+    const { rerender } = render(view(child, "", 0));
+    const search = screen.getByRole("textbox", { name: "Find span" }) as HTMLInputElement;
+    fireEvent.change(search, { target: { value: "background" } });
+
+    // The request arrives a render before the router's selection.
+    rerender(view(child, "sibling", 1));
+    rerender(view(sibling, "sibling", 1));
+    expect(search.value).toBe("background");
+    expect(screen.getByRole("button", { name: "background job timeline" })).toBeDefined();
+  });
+
   it("resets collapsed branches when moving to another trace", () => {
     const { rerender } = render(
       <SpanWaterfall trace={trace} selectedSpan={null} onSelectSpan={vi.fn()} />,
@@ -126,6 +167,24 @@ describe("SpanWaterfall interactions", () => {
     });
     expect(screen.queryByRole("button", { name: /^background job,/ })).toBeNull();
     expect(screen.getByRole("button", { name: /^payment,/ })).toBeTruthy();
+  });
+
+  it("drops a filter that would hide a span selected from elsewhere", () => {
+    const { rerender } = render(
+      <SpanWaterfall trace={trace} selectedSpan={null} onSelectSpan={vi.fn()} />,
+    );
+    const find = screen.getByRole<HTMLInputElement>("textbox", { name: "Find span" });
+    fireEvent.change(find, { target: { value: "payment" } });
+    expect(screen.queryByRole("button", { name: /^background job,/ })).toBeNull();
+    rerender(<SpanWaterfall trace={trace} selectedSpan={sibling} onSelectSpan={vi.fn()} />);
+    expect(find.value).toBe("");
+    expect(
+      screen.getByRole("button", { name: /^background job,/ }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    // A selection the filter shows leaves the filter alone.
+    fireEvent.change(find, { target: { value: "payment" } });
+    rerender(<SpanWaterfall trace={trace} selectedSpan={child} onSelectSpan={vi.fn()} />);
+    expect(find.value).toBe("payment");
   });
 
   it("filters errors with their parent context", () => {

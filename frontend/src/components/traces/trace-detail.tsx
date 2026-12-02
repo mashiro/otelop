@@ -4,7 +4,7 @@ import { useSearch, useNavigate, useElementScrollRestoration } from "@tanstack/r
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { HelpTooltip } from "@/components/common/help-tooltip";
-import { useTraceSelection, useRelatedSignals } from "@/hooks/use-signal-route";
+import { useTraceSelection, useRelatedSignals, useTimeWindow } from "@/hooks/use-signal-route";
 import { useFilterByAction } from "@/hooks/use-filter-by-action";
 import { FileText, Download, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -21,6 +21,7 @@ import { DetailFields, Field, Section } from "@/components/common/detail-field";
 import type { SpanData, TraceData } from "@/types/telemetry";
 import { SpanLinks } from "./span-links";
 import { TraceOverview } from "./trace-overview";
+import { TraceServiceMap } from "./trace-service-map";
 import { traceTimeline, type TimelineRange } from "./trace-timeline";
 import { useState } from "react";
 
@@ -44,88 +45,130 @@ function TraceSpansSync({ trace }: { trace: TraceData }) {
 
 function TraceDetailView({ trace, onClose }: { trace: TraceData; onClose: () => void }) {
   const { navigateToLogs } = useRelatedSignals();
+  const [window] = useTimeWindow();
   const { spanId: selectedSpanId, selectSpan: setSelectedSpanId } = useTraceSelection();
   const selectedSpan = trace.spans.find((span) => span.spanId === selectedSpanId) ?? null;
 
   const [range, setRange] = useState<TimelineRange>([0, 100]);
+  const [view, setView] = useState<"waterfall" | "map">("waterfall");
+  // A navigation that selects another span shows that span, in the waterfall.
+  // Adjusted while rendering: an effect would paint the map once more first.
+  const [viewSpanId, setViewSpanId] = useState(selectedSpanId);
+  // The map opening a span asks the waterfall for its row, which a search or
+  // a collapsed parent may hide even when that span is the one selected.
+  const [reveal, setReveal] = useState({ spanId: "", count: 0 });
+  if (viewSpanId !== selectedSpanId) {
+    setViewSpanId(selectedSpanId);
+    // Clearing the selection shows nothing new, so the map stays.
+    if (selectedSpanId) setView("waterfall");
+  }
 
   return (
-    <DetailPanel
-      onClose={onClose}
-      header={
-        <>
-          <DetailHeaderText primary>
-            {trace.rootSpan?.name ?? trace.spans[0]?.name ?? "-"}
-          </DetailHeaderText>
-          {trace.serviceName && <DetailHeaderText>{trace.serviceName}</DetailHeaderText>}
-          <span className="font-mono text-xs text-muted-foreground">{shortId(trace.traceId)}</span>
-          {trace.spans.some((span) => span.statusCode === "Error") && (
-            <Badge variant="soft" size="sm" tone="destructive">
-              Error
-            </Badge>
-          )}
-          <Badge variant="soft" size="sm" tone="trace">
-            {trace.spanCount} spans
-          </Badge>
-          <span className="text-xs text-muted-foreground">
-            {new Set(trace.spans.map((span) => span.serviceName)).size} services
-          </span>
-          <span className="font-mono text-xs text-trace">{formatDuration(trace.duration)}</span>
-        </>
-      }
-      actions={
-        <>
-          <CopyJsonButton data={trace} />
-          <HelpTooltip content="Download trace as JSON">
-            <Button
-              aria-label="Download trace as JSON"
-              variant="ghost-muted"
-              size="sm"
-              onClick={() => downloadJson(trace, `trace-${trace.traceId.slice(0, 8)}.json`)}
-            >
-              <Download className="h-3.5 w-3.5" />
-            </Button>
-          </HelpTooltip>
-          <HelpTooltip content="View related logs">
-            <Button
-              aria-label="View related logs"
-              variant="ghost"
-              tone="log"
-              size="sm"
-              onClick={() => navigateToLogs(trace.traceId)}
-            >
-              <FileText className="h-3.5 w-3.5" />
-              Logs
-            </Button>
-          </HelpTooltip>
-        </>
-      }
+    // Around the panel: the tabs sit in its header, beside the actions.
+    <Tabs
+      value={view}
+      onValueChange={(value) => setView(value === "map" ? "map" : "waterfall")}
+      className="h-full gap-0"
     >
-      <TraceOverview trace={trace} range={range} onRangeChange={setRange} />
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden xl:flex-row">
-        <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
-          <SpanWaterfall
+      <DetailPanel
+        onClose={onClose}
+        header={
+          <>
+            <DetailHeaderText primary>
+              {trace.rootSpan?.name ?? trace.spans[0]?.name ?? "-"}
+            </DetailHeaderText>
+            {trace.serviceName && <DetailHeaderText>{trace.serviceName}</DetailHeaderText>}
+            <span className="font-mono text-xs text-muted-foreground">
+              {shortId(trace.traceId)}
+            </span>
+            {trace.spans.some((span) => span.statusCode === "Error") && (
+              <Badge variant="soft" size="sm" tone="destructive">
+                Error
+              </Badge>
+            )}
+            <Badge variant="soft" size="sm" tone="trace">
+              {trace.spanCount} spans
+            </Badge>
+            <span className="text-xs text-muted-foreground">
+              {new Set(trace.spans.map((span) => span.serviceName)).size} services
+            </span>
+            <span className="font-mono text-xs text-trace">{formatDuration(trace.duration)}</span>
+          </>
+        }
+        actions={
+          <>
+            <TabsList aria-label="Trace view" className="mr-1">
+              <TabsTrigger value="waterfall">Waterfall</TabsTrigger>
+              <TabsTrigger value="map">Map</TabsTrigger>
+            </TabsList>
+            <CopyJsonButton data={trace} />
+            <HelpTooltip content="Download trace as JSON">
+              <Button
+                aria-label="Download trace as JSON"
+                variant="ghost-muted"
+                size="sm"
+                onClick={() => downloadJson(trace, `trace-${trace.traceId.slice(0, 8)}.json`)}
+              >
+                <Download className="h-3.5 w-3.5" />
+              </Button>
+            </HelpTooltip>
+            <HelpTooltip content="View related logs">
+              <Button
+                aria-label="View related logs"
+                variant="ghost"
+                tone="log"
+                size="sm"
+                onClick={() => navigateToLogs(trace.traceId)}
+              >
+                <FileText className="h-3.5 w-3.5" />
+                Logs
+              </Button>
+            </HelpTooltip>
+          </>
+        }
+      >
+        {/* Kept mounted: the waterfall's collapsed spans and search are its own. */}
+        <TabsContent value="waterfall" keepMounted className="flex min-h-0 flex-col">
+          <TraceOverview trace={trace} range={range} onRangeChange={setRange} />
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden xl:flex-row">
+            <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
+              <SpanWaterfall
+                trace={trace}
+                onSelectSpan={(span) => {
+                  void setSelectedSpanId(span.spanId);
+                }}
+                onOpenLinks={(span) => {
+                  void setSelectedSpanId(span.spanId, "links");
+                }}
+                selectedSpan={selectedSpan}
+                reveal={reveal}
+                range={range}
+              />
+            </div>
+            {/* Not behind the map: hidden, it would still answer Escape. */}
+            {selectedSpan && view === "waterfall" && (
+              <SpanInspector
+                key={`${selectedSpan.traceId}/${selectedSpan.spanId}`}
+                span={selectedSpan}
+                traceStart={traceTimeline(trace).start}
+                onClose={() => setSelectedSpanId(null)}
+              />
+            )}
+          </div>
+        </TabsContent>
+        <TabsContent value="map" className="flex min-h-0 flex-col">
+          <TraceServiceMap
             trace={trace}
+            live={window.mode === "live"}
             onSelectSpan={(span) => {
+              setView("waterfall");
+              setReveal((last) => ({ spanId: span.spanId, count: last.count + 1 }));
               void setSelectedSpanId(span.spanId);
             }}
-            onOpenLinks={(span) => {
-              void setSelectedSpanId(span.spanId, "links");
-            }}
-            selectedSpan={selectedSpan}
-            range={range}
           />
-        </div>
-        {selectedSpan && (
-          <SpanInspector
-            key={`${selectedSpan.traceId}/${selectedSpan.spanId}`}
-            span={selectedSpan}
-            traceStart={traceTimeline(trace).start}
-            onClose={() => setSelectedSpanId(null)}
-          />
-        )}
-      </div>
-    </DetailPanel>
+        </TabsContent>
+      </DetailPanel>
+    </Tabs>
   );
 }
 
