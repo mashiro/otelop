@@ -60,7 +60,8 @@ type ServiceMapEdge struct {
 //     parent is already a pair, as is any link to the service its parent
 //     belongs to, or to a span that calls the linking span's service as a
 //     parent. The linked span may lie outside the window.
-//   - remote: a CLIENT or PRODUCER span with no child in another service,
+//   - remote: a CLIENT or PRODUCER span with no child in another service
+//     and no span of another service linking to it,
 //     named by db.system.name, messaging.system.name, or server.address. A
 //     span whose child is itself such a call, or a caller in pairs, is a
 //     wrapper (an RPC call around the HTTP request that carries it) and the
@@ -126,8 +127,10 @@ pairs AS (
 	-- many spans of that service answer it (a message with several consumers).
 	QUALIFY NOT p.calls_out OR row_number() OVER (PARTITION BY p.trace_id, p.span_id, c.service ORDER BY c.span_id) = 1
 ),
+-- Not limited to the scope: a link reaches into other traces, and what the
+-- span at its other end is must not depend on where the window falls.
 owners AS (
-	SELECT sp.trace_id, sp.span_id, r.service_name
+	SELECT sp.trace_id, sp.span_id, coalesce(sp.parent_span_id, '') AS parent_span_id, r.service_name
 	FROM spans sp JOIN resources r ON r.resource_hash = sp.resource_hash
 ),
 links AS (
@@ -140,7 +143,7 @@ links AS (
 	LEFT JOIN owners hp ON hp.trace_id = h.trace_id AND hp.span_id = h.parent_span_id
 	-- The linked span already calls this service as a parent: a span deeper
 	-- in the callee that links back to it is the same call.
-	ANTI JOIN pairs answered ON answered.trace_id = l.trace_id AND answered.caller_span_id = l.span_id AND answered.target = h.service
+	ANTI JOIN owners answered ON answered.trace_id = l.trace_id AND answered.parent_span_id = l.span_id AND answered.service_name = h.service
 	WHERE t.service_name <> '' AND t.service_name <> h.service
 		-- A span whose parent belongs to the linked service is that service's
 		-- call already, as a pair: its links there are not further calls.
@@ -164,6 +167,15 @@ named AS (
 	ANTI JOIN carriers k ON k.trace_id = c.trace_id AND k.span_id = c.span_id
 	WHERE coalesce(c.db_system, c.messaging_system, c.address) IS NOT NULL
 ),
+-- A span that a span of another service links to: its message ends at that
+-- service, which sends spans, not at the broker it names.
+linked AS (
+	SELECT DISTINCT c.trace_id, c.span_id
+	FROM named c
+	JOIN span_links l ON l.trace_id = c.trace_id AND l.span_id = c.span_id
+	JOIN owners o ON o.trace_id = l.source_trace_id AND o.span_id = l.source_span_id
+	WHERE o.service_name <> '' AND o.service_name <> c.service
+),
 -- A call a service makes to itself (between replicas): the callee's spans
 -- are here, so its address is not a system that sends none, and the map
 -- draws no edge from a node to itself.
@@ -185,6 +197,7 @@ remote AS (
 	ANTI JOIN pairs p ON p.trace_id = c.trace_id AND p.caller_span_id = c.span_id
 	ANTI JOIN wrappers w ON w.trace_id = c.trace_id AND w.span_id = c.span_id
 	ANTI JOIN self_calls o ON o.trace_id = c.trace_id AND o.span_id = c.span_id
+	ANTI JOIN linked k ON k.trace_id = c.trace_id AND k.span_id = c.span_id
 ),
 calls AS (
 	SELECT source, 'service' AS target_kind, target, '' AS target_detail, async, op_name, op_service, op_kind, duration_ms, failed FROM pairs

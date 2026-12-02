@@ -354,6 +354,45 @@ func TestServiceMapCountsAMessageOnceWhenItsProcessingLinksBack(t *testing.T) {
 	}})
 }
 
+func TestServiceMapCountsAMessageOnceAcrossWindows(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	// The send and its receive start before the window; the processing that
+	// links back to the send starts inside it.
+	addMapSpans(s, mapFrom.Add(-time.Minute),
+		mapSpan{service: "orders", trace: 1, id: 1, name: "send orders", kind: ptrace.SpanKindProducer},
+		mapSpan{service: "shipping", trace: 1, id: 2, parent: 1, name: "receive orders", kind: ptrace.SpanKindConsumer},
+	)
+	addMapSpans(s, mapStart,
+		mapSpan{service: "shipping", trace: 2, id: 1, name: "process orders", kind: ptrace.SpanKindConsumer,
+			links: [][2]byte{{1, 1}}},
+	)
+	s.Sync()
+
+	// Counted in the window of the send, where the receive answers it.
+	assertServiceMap(t, serviceMap(t, s, mapFrom, mapTo), []ServiceMapEdge{})
+	if got := serviceMap(t, s, mapFrom.Add(-time.Hour), mapTo); len(got) != 1 || got[0].Calls != 1 {
+		t.Fatalf("both windows: %+v", got)
+	}
+}
+
+func TestServiceMapDrawsALinkedProducerOnceToItsConsumer(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	addMapSpans(s, mapStart,
+		mapSpan{service: "orders", trace: 1, id: 1, name: "send orders", kind: ptrace.SpanKindProducer,
+			attrs: map[string]string{"messaging.system.name": "kafka", "messaging.destination.name": "orders"}},
+		// The consumer sends spans: the broker is not where the message ends.
+		mapSpan{service: "shipping", trace: 2, id: 1, name: "process orders", kind: ptrace.SpanKindConsumer, duration: 3 * time.Millisecond,
+			links: [][2]byte{{1, 1}}},
+	)
+	s.Sync()
+
+	stats := flatStats(1, 3)
+	assertServiceMap(t, serviceMap(t, s, mapFrom, mapTo), []ServiceMapEdge{{
+		Source: "orders", TargetKind: ServiceMapTargetService, Target: "shipping", Async: true, ServiceMapStats: stats,
+		Operations: []ServiceMapOperation{{Name: "process orders", SpanService: "shipping", SpanKind: "Consumer", ServiceMapStats: stats}},
+	}})
+}
+
 func TestServiceMapSkipsUnnamedServices(t *testing.T) {
 	s := openTestStorage(t, Options{})
 	addMapSpans(s, mapStart,

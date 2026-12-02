@@ -85,8 +85,8 @@ export function matchServiceMap(graph: ServiceMapGraph, query: string): ServiceM
   return { nodes: graph.nodes.filter((node) => kept.has(node.id)), links };
 }
 
+// x and y are the top-left corner, as SVG places a rect; dagre gives centers.
 export interface PlacedNode extends ServiceMapNode {
-  // Top-left corner.
   x: number;
   y: number;
   width: number;
@@ -95,7 +95,6 @@ export interface PlacedNode extends ServiceMapNode {
 
 export interface PlacedLink extends ServiceMapLink {
   points: { x: number; y: number }[];
-  // Center of the label.
   labelX: number;
   labelY: number;
 }

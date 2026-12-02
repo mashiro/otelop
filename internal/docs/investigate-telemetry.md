@@ -161,7 +161,7 @@ An edge counts calls of three kinds:
 | --- | --- | --- |
 | A span whose parent belongs to another service | `SERVICE` | The caller's span when its kind is `Client` or `Producer`, otherwise the callee's span |
 | A span that links to a span of another service; `async` is true | `SERVICE` | The linking span. Several links from one span to one service are one call |
-| A `Client` or `Producer` span with no child span in another service | `DATABASE`, `MESSAGING`, or `ADDRESS` | That span |
+| A `Client` or `Producer` span with no child span in another service and no span of another service linking to it | `DATABASE`, `MESSAGING`, or `ADDRESS` | That span |
 
 `errors` counts read spans whose `statusCode` is `Error`, and the percentiles
 are of their duration in milliseconds. `spanService` and `spanKind` on an

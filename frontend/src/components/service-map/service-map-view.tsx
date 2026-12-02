@@ -43,7 +43,6 @@ export function ServiceMapView({
   loading: boolean;
   error: boolean;
   retry: () => void;
-  // Shown when there is nothing to draw.
   empty: ReactNode;
   nodeDetail: (node: PlacedNode) => string;
   onOpenNode?: (node: PlacedNode) => (() => void) | undefined;

@@ -333,9 +333,10 @@ no part. A call is one of:
   span's own parent belongs to, or to a span that already calls the linking
   span's service as a parent, is the parent-child call above, not a second
   one. The linked span may start outside the queried window.
-- A Client or Producer span with no child span in another service: a call to
-  a remote system that sends no spans here, named by the span's attributes
-  (see ServiceMapTarget). A span with none of those attributes is not a call,
+- A Client or Producer span with no child span in another service, and no
+  span of another service linking to it: a call to a remote system that
+  sends no spans here, named by the span's attributes (see
+  ServiceMapTarget). A span with none of those attributes is not a call,
   nor is one whose child span is itself a call: it wraps the call its child
   makes (an RPC call around the HTTP request that carries it). A span that
   names a database or messaging system stays the call when its child, in the
