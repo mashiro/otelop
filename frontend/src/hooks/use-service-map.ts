@@ -3,6 +3,7 @@ import { graphql } from "@/gql";
 import type { ServiceMapEdgeFieldsFragment } from "@/gql/graphql";
 import { gqlClient } from "@/lib/graphql";
 import { queryClient } from "@/lib/query-client";
+import { traceMapRefetchMs } from "@/lib/service-map";
 import { eventWindowBounds, eventWindowKey, type EventTimeWindow } from "@/lib/event-time-window";
 
 export const ServiceMapEdgeFields = graphql(`
@@ -63,16 +64,20 @@ export function useServiceMap(window: EventTimeWindow) {
 }
 
 // spanCount keys the query so a trace that is still receiving spans redraws.
-export function useTraceServiceMap(traceId: string, spanCount: number, live: boolean) {
+export function useTraceServiceMap(
+  traceId: string,
+  spanCount: number,
+  traceEndMs: number,
+  live: boolean,
+) {
   const { data, isPending, isError, refetch } = useQuery(
     {
       queryKey: [TRACE_MAP_KEY, traceId, spanCount],
       queryFn: async () =>
         (await gqlClient.request(TraceServiceMapQuery, { traceId })).trace?.serviceMap ?? [],
       placeholderData: (previous) => previous,
-      // Spans of other traces that link into this one arrive without
-      // changing its span count; outside a live window nothing arrives.
-      refetchInterval: live ? 30_000 : false,
+      refetchInterval: (query) =>
+        traceMapRefetchMs({ fetchedAt: query.state.dataUpdatedAt, traceEndMs, live }),
     },
     queryClient,
   );

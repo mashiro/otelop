@@ -266,3 +266,26 @@ export function operationTraceFilters(
 export function truncateLabel(label: string, chars: number): string {
   return label.length > chars ? `${label.slice(0, chars - 1)}…` : label;
 }
+
+// The server counts a call to a system that sends no spans once its span was
+// stored for this long, so a map read sooner lacks those calls.
+const SETTLE_MS = 10_000;
+// How long after a span ends it can take to be stored: the SDK's batch delay
+// with room to spare.
+const EXPORT_MS = 10_000;
+
+// When to read a trace's map again, given when it was last read (0: not yet).
+export function traceMapRefetchMs({
+  fetchedAt,
+  traceEndMs,
+  live,
+}: {
+  fetchedAt: number;
+  traceEndMs: number;
+  live: boolean;
+}): number | false {
+  if (fetchedAt > 0 && fetchedAt < traceEndMs + EXPORT_MS + SETTLE_MS) return SETTLE_MS;
+  // Spans of other traces that link into this one arrive without changing
+  // its span count; outside a live window nothing arrives.
+  return live ? 30_000 : false;
+}

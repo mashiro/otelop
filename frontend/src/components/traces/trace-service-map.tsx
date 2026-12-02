@@ -17,7 +17,12 @@ export function TraceServiceMap({
   // Leaves the map for the waterfall with this span selected.
   onSelectSpan: (span: SpanData) => void;
 }) {
-  const { edges, loading, error, retry } = useTraceServiceMap(trace.traceId, trace.spanCount, live);
+  const { edges, loading, error, retry } = useTraceServiceMap(
+    trace.traceId,
+    trace.spanCount,
+    Number(trace.startEpochNs / 1_000_000n) + trace.duration,
+    live,
+  );
   const spansByService = new Map<string, SpanData[]>();
   for (const span of trace.spans) {
     if (!span.serviceName) continue;

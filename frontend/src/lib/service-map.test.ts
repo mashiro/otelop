@@ -6,6 +6,7 @@ import {
   matchServiceMap,
   operationTraceFilters,
   panMapView,
+  traceMapRefetchMs,
   truncateLabel,
   viewBoxOf,
   zoomMapView,
@@ -206,5 +207,28 @@ describe("truncateLabel", () => {
   it("shortens only what does not fit", () => {
     expect(truncateLabel("checkout", 8)).toBe("checkout");
     expect(truncateLabel("checkout-api", 8)).toBe("checkou…");
+  });
+});
+
+describe("traceMapRefetchMs", () => {
+  const ended = 1_000_000;
+
+  it("reads a trace again once the spans it just received have settled", () => {
+    expect(traceMapRefetchMs({ fetchedAt: ended + 2_000, traceEndMs: ended, live: false })).toBe(
+      10_000,
+    );
+  });
+
+  it("polls a settled trace only while spans can still arrive", () => {
+    expect(traceMapRefetchMs({ fetchedAt: ended + 60_000, traceEndMs: ended, live: true })).toBe(
+      30_000,
+    );
+    expect(traceMapRefetchMs({ fetchedAt: ended + 60_000, traceEndMs: ended, live: false })).toBe(
+      false,
+    );
+  });
+
+  it("waits for the first result before timing the next", () => {
+    expect(traceMapRefetchMs({ fetchedAt: 0, traceEndMs: ended, live: false })).toBe(false);
   });
 });
