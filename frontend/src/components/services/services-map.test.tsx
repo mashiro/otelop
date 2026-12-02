@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createStore } from "jotai";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createTestRouter } from "@/test/router";
 import { queryClient } from "@/lib/query-client";
 import type { ServiceMapEdge } from "@/lib/service-map";
@@ -169,6 +169,15 @@ describe("services map", () => {
       target: { value: "front" },
     });
     await waitFor(() => expect(zoomOut().disabled).toBe(true));
+  });
+
+  it("closes a call's detail when the window changes", async () => {
+    const { map, router } = await renderMap("/?view=map&range=15m");
+    fireEvent.click(within(map).getByRole("button", { name: /^checkout to postgresql/ }));
+    expect(screen.getByRole("region", { name: "Selected call" })).toBeTruthy();
+    await act(() => router.navigate({ to: "/", search: { view: "map", range: "1h" } }));
+    await screen.findByRole("button", { name: /^checkout to postgresql/ });
+    expect(screen.queryByRole("region", { name: "Selected call" })).toBeNull();
   });
 
   it("does not reopen a call's detail when the search that hid it is cleared", async () => {

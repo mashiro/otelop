@@ -56,7 +56,8 @@ function TraceDetailView({ trace, onClose }: { trace: TraceData; onClose: () => 
   const [viewSpanId, setViewSpanId] = useState(selectedSpanId);
   if (viewSpanId !== selectedSpanId) {
     setViewSpanId(selectedSpanId);
-    setView("waterfall");
+    // Clearing the selection shows nothing new, so the map stays.
+    if (selectedSpanId) setView("waterfall");
   }
 
   return (
@@ -139,7 +140,8 @@ function TraceDetailView({ trace, onClose }: { trace: TraceData; onClose: () => 
                 range={range}
               />
             </div>
-            {selectedSpan && (
+            {/* Not behind the map: hidden, it would still answer Escape. */}
+            {selectedSpan && view === "waterfall" && (
               <SpanInspector
                 key={`${selectedSpan.traceId}/${selectedSpan.spanId}`}
                 span={selectedSpan}

@@ -61,22 +61,28 @@ describe("trace views", () => {
     expect(row.isConnected).toBe(true);
   });
 
-  it("returns to the waterfall when navigation selects another span", async () => {
-    const router = await setup("/traces/t1/spans/s1");
+  it("returns to the waterfall when navigation selects a span", async () => {
+    const router = await setup("/traces/t1");
     fireEvent.click(screen.getByRole("tab", { name: "Map" }));
     const map = () => screen.getByRole("tab", { name: "Map" }).getAttribute("aria-selected");
     expect(map()).toBe("true");
-    await act(() => router.navigate({ to: "/traces/$traceId", params: { traceId: "t1" } }));
-    await waitFor(() => expect(map()).toBe("false"));
-    // Selecting the span the map was opened with must not bring the map back.
     await act(() =>
       router.navigate({
         to: "/traces/$traceId/spans/$spanId",
         params: { traceId: "t1", spanId: "s1" },
       }),
     );
-    await waitFor(() => expect(router.state.location.pathname).toBe("/traces/t1/spans/s1"));
-    expect(map()).toBe("false");
+    await waitFor(() => expect(map()).toBe("false"));
+  });
+
+  it("stays on the map when the selected span is cleared", async () => {
+    const router = await setup("/traces/t1/spans/s1");
+    fireEvent.click(screen.getByRole("tab", { name: "Map" }));
+    // The inspector belongs to the waterfall: hidden with it, it takes no keys.
+    expect(screen.queryByRole("button", { name: "Close span details" })).toBeNull();
+    await act(() => router.navigate({ to: "/traces/$traceId", params: { traceId: "t1" } }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/traces/t1"));
+    expect(screen.getByRole("tab", { name: "Map" }).getAttribute("aria-selected")).toBe("true");
   });
 });
 

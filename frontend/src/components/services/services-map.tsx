@@ -16,7 +16,7 @@ import {
 } from "@/components/service-map/service-map-format";
 import { useOpenTraces } from "@/hooks/use-open-traces";
 import { useServiceMap } from "@/hooks/use-service-map";
-import type { EventTimeWindow } from "@/lib/event-time-window";
+import { eventWindowKey, type EventTimeWindow } from "@/lib/event-time-window";
 import { eventWindowSearch } from "@/lib/route-search";
 import { sdkLanguageLabel } from "@/lib/sdk-language";
 import { buildServiceMap, matchServiceMap, operationTraceFilters } from "@/lib/service-map";
@@ -51,7 +51,7 @@ export function ServicesMap({
   return (
     <ServiceMapView
       graph={graph}
-      viewKey={query.trim().toLowerCase()}
+      viewKey={`${eventWindowKey(window)}\n${query.trim().toLowerCase()}`}
       label="Service map"
       loading={loading || servicesLoading}
       error={error}

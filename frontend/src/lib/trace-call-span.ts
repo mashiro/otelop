@@ -53,7 +53,11 @@ export function operationSpan(
   // address; the span around it is the call.
   const carries = (span: SpanData) => {
     const parent = parentOf(span);
-    const around = parent && parent.serviceName === span.serviceName && remoteTargetOf(parent);
+    const around =
+      parent &&
+      callsOut(parent) &&
+      parent.serviceName === span.serviceName &&
+      remoteTargetOf(parent);
     return remoteTargetOf(span)?.kind === "ADDRESS" && !!around && around.kind !== "ADDRESS";
   };
   const isRemoteCall = (span: SpanData) =>
@@ -73,7 +77,7 @@ export function operationSpan(
         !childrenOf(span).some(
           (child) =>
             isRemoteCall(child) ||
-            (callsOut(child) && callsAnotherService(child)) ||
+            callsAnotherService(child) ||
             (child.serviceName === span.serviceName &&
               (child.kind === "Server" || child.kind === "Consumer")),
         )
@@ -84,7 +88,14 @@ export function operationSpan(
       const async = span.kind === "Producer" || answers.some((child) => child.kind === "Consumer");
       return answers.length > 0 && async === edge.async;
     }
-    return parentOf(span)?.serviceName === edge.source && (span.kind === "Consumer") === edge.async;
+    // Read from the callee only when the caller's span was not: a client
+    // or producer span carries the call's figures itself.
+    const parent = parentOf(span);
+    return (
+      parent?.serviceName === edge.source &&
+      !callsOut(parent) &&
+      (span.kind === "Consumer") === edge.async
+    );
   };
   // A span link does not say here which service it points at, so a linking
   // span stands in for a call only when no parent-child call matches.

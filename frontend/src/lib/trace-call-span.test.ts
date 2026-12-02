@@ -50,6 +50,50 @@ describe("operationSpan", () => {
     expect(operationSpan(spans, database, get)?.spanId).toBe("search");
   });
 
+  it("follows the map on which span of a nest is the call", () => {
+    const spans = [
+      // Names a database but calls nothing out: its child is the call.
+      makeSpan({
+        spanId: "internal",
+        kind: "Internal",
+        serviceName: "a",
+        attributes: { "db.system.name": "postgresql" },
+      }),
+      client("under-internal", { parentSpanId: "internal", ...later }),
+      // Wraps a call to another service made through a span of any kind.
+      client("wrapper"),
+      makeSpan({ spanId: "step", parentSpanId: "wrapper", kind: "Internal", serviceName: "a" }),
+      makeSpan({ spanId: "b", parentSpanId: "step", kind: "Server", serviceName: "b" }),
+    ];
+    expect(operationSpan(spans, address, get)?.spanId).toBe("under-internal");
+  });
+
+  it("reads a callee's span only for a call its caller's span was not read for", () => {
+    const serve = { name: "GET /x", spanService: "b", spanKind: "Server" };
+    const spans = [
+      client("client"),
+      makeSpan({
+        spanId: "by-client",
+        parentSpanId: "client",
+        name: "GET /x",
+        kind: "Server",
+        serviceName: "b",
+      }),
+      makeSpan({ spanId: "internal", kind: "Internal", serviceName: "a" }),
+      makeSpan({
+        spanId: "by-internal",
+        parentSpanId: "internal",
+        name: "GET /x",
+        kind: "Server",
+        serviceName: "b",
+        ...later,
+      }),
+    ];
+    expect(operationSpan(spans, makeServiceMapEdge("a", { name: "b" }), serve)?.spanId).toBe(
+      "by-internal",
+    );
+  });
+
   it("reads an attribute that is not a string as the map does", () => {
     const redis = makeServiceMapEdge("a", {
       kind: "DATABASE",
