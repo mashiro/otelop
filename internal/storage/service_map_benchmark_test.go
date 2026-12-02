@@ -15,7 +15,7 @@ func BenchmarkServiceMap(b *testing.B) {
 	for _, n := range []int{100_000, 1_000_000} {
 		b.Run(fmt.Sprintf("spans_%d", n), func(b *testing.B) {
 			ctx := context.Background()
-			s, err := Open(ctx, Options{Path: filepath.Join(b.TempDir(), "traces.duckdb"), Retention: 30 * 24 * time.Hour, MaxSize: 16 << 30})
+			s, err := Open(ctx, Options{Path: filepath.Join(b.TempDir(), "traces.duckdb"), Retention: 30 * 24 * time.Hour, MaxSize: 16 << 30, Now: settled})
 			if err != nil {
 				b.Fatal(err)
 			}
