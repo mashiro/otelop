@@ -9,6 +9,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/mashiro/otelop/internal/banner"
 	"github.com/mashiro/otelop/internal/config"
 	otelruntime "github.com/mashiro/otelop/internal/runtime"
 )
@@ -50,26 +51,26 @@ func printInfoResolved(w io.Writer, cfgPath string, opts otelruntime.Options) er
 		return err
 	}
 
-	rows := bannerRows{
-		{"Config file", cfgDisplay},
-		{"Web UI", "http://" + webUIDisplay(opts.HTTPAddr)},
-		{"OTLP gRPC", opts.OTLPGRPCAddr},
-		{"OTLP HTTP", opts.OTLPHTTPAddr},
+	rows := banner.Rows{
+		{Label: "Config file", Value: cfgDisplay},
+		{Label: "Web UI", Value: "http://" + banner.WebUIDisplay(opts.HTTPAddr)},
+		{Label: "OTLP gRPC", Value: opts.OTLPGRPCAddr},
+		{Label: "OTLP HTTP", Value: opts.OTLPHTTPAddr},
 	}
-	summaries := exporterSummaries(opts.Exporters)
-	rows = append(rows, exporterRowsWith(len(summaries), "(none)", func(i int) string {
-		return formatExporter(summaries[i]) + formatExporterOptions(opts.Exporters[i])
+	summaries := banner.ExporterSummaries(opts.Exporters)
+	rows = append(rows, banner.ExporterRowsWith(len(summaries), "(none)", func(i int) string {
+		return banner.FormatExporter(summaries[i]) + formatExporterOptions(opts.Exporters[i])
 	})...)
-	rows = append(rows, bannerRows{
-		{"Log level", opts.LogLevel},
-		{"Debug", strconv.FormatBool(opts.Debug)},
-		{"Render window max", strconv.Itoa(opts.RenderWindowMax)},
-		{"Storage path", storagePath},
-		{"Retention", opts.Retention},
-		{"Max size", opts.MaxSize},
-		{"Memory limit", opts.MemoryLimit},
+	rows = append(rows, banner.Rows{
+		{Label: "Log level", Value: opts.LogLevel},
+		{Label: "Debug", Value: strconv.FormatBool(opts.Debug)},
+		{Label: "Render window max", Value: strconv.Itoa(opts.RenderWindowMax)},
+		{Label: "Storage path", Value: storagePath},
+		{Label: "Retention", Value: opts.Retention},
+		{Label: "Max size", Value: opts.MaxSize},
+		{Label: "Memory limit", Value: opts.MemoryLimit},
 	}...)
-	writeBanner(w, " info — configuration", rows)
+	banner.Write(w, " info — configuration", rows)
 	return nil
 }
 

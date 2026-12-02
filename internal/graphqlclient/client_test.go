@@ -171,6 +171,56 @@ func TestPostReportsRedirect(t *testing.T) {
 	}
 }
 
+func TestLocalEndpoint(t *testing.T) {
+	for listen, want := range map[string]string{
+		"127.0.0.1:14319": "http://127.0.0.1:14319/graphql",
+		":4319":           "http://localhost:4319/graphql",
+		"[::1]:4319":      "http://[::1]:4319/graphql",
+	} {
+		if got, err := LocalEndpoint(listen); err != nil || got != want {
+			t.Errorf("LocalEndpoint(%q) = %q, %v; want %q", listen, got, err, want)
+		}
+	}
+	if got, err := LocalEndpoint("invalid"); err == nil {
+		t.Errorf("LocalEndpoint(invalid) = %q, want an error", got)
+	}
+}
+
+func TestQuery(t *testing.T) {
+	respond := func(body string) *httptest.Server {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, body)
+		}))
+		t.Cleanup(server.Close)
+		return server
+	}
+	type data struct {
+		Status struct {
+			Version string `json:"version"`
+		} `json:"status"`
+	}
+
+	var got data
+	server := respond(`{"data":{"status":{"version":"v1.2.3"}}}`)
+	if err := Query(context.Background(), server.URL, "{ status { version } }", nil, &got); err != nil {
+		t.Fatalf("Query: %v", err)
+	}
+	if got.Status.Version != "v1.2.3" {
+		t.Errorf("version = %q, want v1.2.3", got.Status.Version)
+	}
+
+	server = respond(`{"errors":[{"message":"boom"}],"data":{"status":{"version":"v1.2.3"}}}`)
+	if err := Query(context.Background(), server.URL, "{ status { version } }", nil, &data{}); err == nil || err.Error() != "graphql: boom" {
+		t.Errorf("error = %v, want graphql: boom", err)
+	}
+
+	server = respond(`{"data":{"status":"not an object"}}`)
+	if err := Query(context.Background(), server.URL, "{ status { version } }", nil, &data{}); err == nil || !strings.Contains(err.Error(), "decode graphql response") {
+		t.Errorf("error = %v, want a decode error", err)
+	}
+}
+
 func TestResponseError(t *testing.T) {
 	if err := ResponseError([]byte(`{"data":{"a":1}}`)); err != nil {
 		t.Errorf("unexpected error: %v", err)
