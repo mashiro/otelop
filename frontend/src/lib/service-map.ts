@@ -269,7 +269,7 @@ export function truncateLabel(label: string, chars: number): string {
 
 // The server counts a call to a system that sends no spans once its span was
 // stored for this long, so a map read sooner lacks those calls.
-const SETTLE_MS = 10_000;
+const SETTLE_MS = 30_000;
 // How long after a span ends it can take to be stored: the SDK's batch delay
 // with room to spare.
 const EXPORT_MS = 10_000;

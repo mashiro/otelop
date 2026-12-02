@@ -215,7 +215,7 @@ describe("traceMapRefetchMs", () => {
 
   it("reads a trace again once the spans it just received have settled", () => {
     expect(traceMapRefetchMs({ fetchedAt: ended + 2_000, traceEndMs: ended, live: false })).toBe(
-      10_000,
+      30_000,
     );
   });
 

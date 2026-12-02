@@ -234,10 +234,11 @@ ORDER BY is_operation, count(*) DESC, source, target_kind, target, target_detail
 `
 
 // serviceMapSettle is how long a calling span waits for its callee's spans
-// before it counts as a call to a system that sends none. Twice the SDK's
-// default batch export delay (OTEL_BSP_SCHEDULE_DELAY, 5s), which bounds how
-// far behind the caller's span a callee's usually arrives.
-const serviceMapSettle = 10 * time.Second
+// before it counts as a call to a system that sends none. The SDK's default
+// batch export timeout (OTEL_BSP_EXPORT_TIMEOUT, 30s): a callee's batch that
+// is going to arrive has arrived by then, and a map has no use for a call
+// sooner than that.
+const serviceMapSettle = 30 * time.Second
 
 const (
 	serviceMapWindowTraces = `SELECT trace_id FROM trace_summaries WHERE start_ts >= make_timestamp_ns(?) AND start_ts < make_timestamp_ns(?)`

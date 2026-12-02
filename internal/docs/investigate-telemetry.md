@@ -184,7 +184,7 @@ consumers).
 Read the map with these limits in mind:
 
 - A call to a system that sends no spans is counted once its span was stored
-  10 seconds ago. Until then the callee's spans may still be on their way,
+  30 seconds ago. Until then the callee's spans may still be on their way,
   and the call is on no edge.
 - A callee whose spans were not received by then looks like a system that
   sends none.
