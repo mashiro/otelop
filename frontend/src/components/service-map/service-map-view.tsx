@@ -68,14 +68,7 @@ export function ServiceMapView({
     setSelectedId(null);
   }
   if (error && !graph) {
-    return (
-      <div role="alert" className="flex items-center gap-3 p-4 text-sm">
-        <span className="text-destructive">Could not load the service map.</span>
-        <Button variant="outline" size="sm" onClick={retry}>
-          Retry
-        </Button>
-      </div>
-    );
+    return <LoadError message="Could not load the service map." retry={retry} className="p-4" />;
   }
   if (!graph) {
     return loading ? (
@@ -86,14 +79,11 @@ export function ServiceMapView({
     ) : null;
   }
   const stale = error && (
-    <div role="alert" className="flex items-center gap-3 border-b border-border px-4 py-2 text-sm">
-      <span className="text-destructive">
-        Could not refresh the service map. Showing the last result.
-      </span>
-      <Button variant="outline" size="sm" onClick={retry}>
-        Retry
-      </Button>
-    </div>
+    <LoadError
+      message="Could not refresh the service map. Showing the last result."
+      retry={retry}
+      className="border-b border-border px-4 py-2"
+    />
   );
   if (graph.nodes.length === 0) {
     return (
@@ -138,6 +128,25 @@ export function ServiceMapView({
         remote={layout.nodes.some((node) => node.kind !== "SERVICE")}
         async={layout.links.some((link) => link.edge.async)}
       />
+    </div>
+  );
+}
+
+function LoadError({
+  message,
+  retry,
+  className,
+}: {
+  message: string;
+  retry: () => void;
+  className: string;
+}) {
+  return (
+    <div role="alert" className={cn("flex items-center gap-3 text-sm", className)}>
+      <span className="text-destructive">{message}</span>
+      <Button variant="outline" size="sm" onClick={retry}>
+        Retry
+      </Button>
     </div>
   );
 }

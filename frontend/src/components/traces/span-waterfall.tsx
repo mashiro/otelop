@@ -59,9 +59,19 @@ function WaterfallInner({
   const flatSpans = buildTree(trace.spans);
   const [hoveredSpanId, setHoveredSpanId] = useState<string | null>(null);
   const selectedId = selectedSpan?.spanId;
+  const [search, setSearch] = useState("");
+  const [errorsOnly, setErrorsOnly] = useState(false);
   const [collapse, setCollapse] = useState(() => ({ selectedId, collapsed: new Set<string>() }));
   let collapsedSet = collapse.collapsed;
   if (collapse.selectedId !== selectedId) {
+    // A selection made elsewhere (the trace's map, a link) must have a row:
+    // a filter left behind that hides it gives way. Filtering afterwards
+    // still narrows the list around a selection.
+    const shown = matchingSpanIds(trace.spans, { query: search, errorsOnly });
+    if (selectedId && shown && !shown.has(selectedId)) {
+      setSearch("");
+      setErrorsOnly(false);
+    }
     collapsedSet = new Set(collapsedSet);
     for (const id of spanPath(trace.spans, selectedId)) {
       if (id !== selectedId) collapsedSet.delete(id);
@@ -69,8 +79,6 @@ function WaterfallInner({
     setCollapse({ selectedId, collapsed: collapsedSet });
   }
   const setCollapsedSet = (collapsed: Set<string>) => setCollapse({ selectedId, collapsed });
-  const [search, setSearch] = useState("");
-  const [errorsOnly, setErrorsOnly] = useState(false);
   const matchingIds = matchingSpanIds(trace.spans, { query: search, errorsOnly });
   const visibleSpans = computeVisibleSpans(flatSpans, collapsedSet, matchingIds);
   const serviceColorMap = traceServiceColors(trace.spans);

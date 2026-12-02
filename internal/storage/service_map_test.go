@@ -393,6 +393,27 @@ func TestServiceMapDrawsALinkedProducerOnceToItsConsumer(t *testing.T) {
 	}})
 }
 
+func TestServiceMapKeepsAConsumersOwnCallToTheBroker(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	kafka := map[string]string{"messaging.system.name": "kafka", "messaging.destination.name": "orders"}
+	addMapSpans(s, mapStart,
+		mapSpan{service: "orders", trace: 1, id: 1, name: "send orders", kind: ptrace.SpanKindProducer, attrs: kafka},
+		// A receive is the consumer's own call to the broker, as it is when
+		// the send is its parent: only the producer's broker edge gives way
+		// to the consumer.
+		mapSpan{service: "shipping", trace: 2, id: 1, name: "receive orders", kind: ptrace.SpanKindClient, attrs: kafka,
+			links: [][2]byte{{1, 1}}},
+	)
+	s.Sync()
+
+	one := flatStats(1, 1)
+	receive := []ServiceMapOperation{{Name: "receive orders", SpanService: "shipping", SpanKind: "Client", ServiceMapStats: one}}
+	assertServiceMap(t, serviceMap(t, s, mapFrom, mapTo), []ServiceMapEdge{
+		{Source: "orders", TargetKind: ServiceMapTargetService, Target: "shipping", Async: true, ServiceMapStats: one, Operations: receive},
+		{Source: "shipping", TargetKind: ServiceMapTargetMessaging, Target: "kafka", TargetDetail: "orders", ServiceMapStats: one, Operations: receive},
+	})
+}
+
 func TestServiceMapSkipsUnnamedServices(t *testing.T) {
 	s := openTestStorage(t, Options{})
 	addMapSpans(s, mapStart,
