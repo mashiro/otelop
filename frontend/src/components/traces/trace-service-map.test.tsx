@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { queryClient } from "@/lib/query-client";
 import type { ServiceMapEdge } from "@/lib/service-map";
 import { makeServiceMapEdge, makeServiceMapOperation, makeSpan, makeTrace } from "@/test/factories";
@@ -234,6 +234,33 @@ describe("TraceServiceMap", () => {
     expect(open("a to b: ×1", "process")).toBe("from-a");
     expect(open("c to b: ×1", "process")).toBe("from-c");
     expect(open("z to b: ×1", "process")).toBe("from-c");
+  });
+
+  it("waits for the trace's spans before saying what it holds", async () => {
+    requestMock.mockResolvedValue({ trace: { serviceMap: [] } });
+    render(
+      <TraceServiceMap
+        trace={makeTrace({ spanCount: 4, spans: [] })}
+        live={false}
+        onSelectSpan={() => {}}
+      />,
+    );
+    await waitFor(() => expect(requestMock).toHaveBeenCalled());
+    expect(screen.queryByText("No services in this trace")).toBeNull();
+    expect(document.querySelector("[aria-busy=true]")).toBeTruthy();
+  });
+
+  it("closes the selected call, and nothing else, on Escape", async () => {
+    const { map } = await renderMap();
+    // The trace's detail around the map ignores a key that was handled.
+    const handled: boolean[] = [];
+    const outer = (event: KeyboardEvent) => handled.push(event.defaultPrevented);
+    window.addEventListener("keydown", outer);
+    fireEvent.click(within(map).getByRole("button", { name: /^checkout to pay.example.com/ }));
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    window.removeEventListener("keydown", outer);
+    expect(screen.queryByRole("region", { name: "Selected call" })).toBeNull();
+    expect(handled).toEqual([true]);
   });
 
   it("says a trace without named services has none, not that a search missed", async () => {

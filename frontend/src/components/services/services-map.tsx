@@ -22,7 +22,6 @@ import { sdkLanguageLabel } from "@/lib/sdk-language";
 import { buildServiceMap, matchServiceMap, operationTraceFilters } from "@/lib/service-map";
 import type { ServicesQuery } from "@/gql/graphql";
 
-// Every listed service and the calls between them in the window.
 export function ServicesMap({
   services,
   servicesLoading,

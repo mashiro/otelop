@@ -89,7 +89,6 @@ const WHEEL_PAGE = 800;
 // A pointer that travels less than this is a press, not a drag.
 const DRAG_THRESHOLD = 4;
 
-// Screen pixels per map unit, and the map point under a screen position.
 function screenToMap(svg: SVGSVGElement, clientX: number, clientY: number) {
   const matrix = svg.getScreenCTM?.();
   if (!matrix) return null;

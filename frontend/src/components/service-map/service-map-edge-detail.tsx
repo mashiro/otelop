@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useKeyboardShortcut } from "@/hooks/use-keyboard-shortcut";
 import {
   Table,
   TableBody,
@@ -11,7 +12,6 @@ import {
 import type { ServiceMapEdge, ServiceMapLink, ServiceMapOperation } from "@/lib/service-map";
 import { formatCallErrors, formatCalls, formatMs } from "./service-map-format";
 
-// The figures of one edge and the operations behind them.
 export function ServiceMapEdgeDetail({
   link,
   source,
@@ -29,12 +29,17 @@ export function ServiceMapEdgeDetail({
     operation: ServiceMapOperation,
   ) => (() => void) | undefined;
 }) {
+  // In the capture phase, as DetailSidebar does: inside a trace's detail one
+  // Escape closes this panel, not the trace around it.
+  useKeyboardShortcut("Escape", onClose, { capture: true });
   const { edge } = link;
   const hidden = edge.operationCount - edge.operations.length;
   return (
     <section
       aria-label="Selected call"
-      className="flex min-h-0 shrink-0 flex-col gap-4 overflow-y-auto border-t border-border p-4 xl:w-96 xl:border-t-0 xl:border-l"
+      // Stacked under the canvas it takes at most half the height and
+      // scrolls; at full size it would push its last rows out of reach.
+      className="flex max-h-1/2 min-h-0 shrink-0 flex-col gap-4 overflow-y-auto border-t border-border p-4 xl:max-h-none xl:w-96 xl:border-t-0 xl:border-l"
     >
       <div className="flex items-start justify-between gap-2">
         <h3 className="min-w-0 font-mono text-sm font-semibold break-words">

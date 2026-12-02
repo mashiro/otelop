@@ -6,7 +6,6 @@ import { buildServiceMap } from "@/lib/service-map";
 import { earliestSpan, operationSpan } from "@/lib/trace-call-span";
 import type { SpanData, TraceData } from "@/types/telemetry";
 
-// The services of one trace and the calls it records between them.
 export function TraceServiceMap({
   trace,
   live,
@@ -30,9 +29,11 @@ export function TraceServiceMap({
   const spansLoaded = trace.spans.length >= trace.spanCount;
   return (
     <ServiceMapView
-      graph={edges && buildServiceMap(edges, [...spansByService.keys()])}
+      // The spans bring the nodes: without them a trace of one service
+      // would be told it has none.
+      graph={spansLoaded && edges ? buildServiceMap(edges, [...spansByService.keys()]) : undefined}
       label="Trace service map"
-      loading={loading}
+      loading={loading || !spansLoaded}
       error={error}
       retry={retry}
       empty={
@@ -48,7 +49,7 @@ export function TraceServiceMap({
         const count = spansByService.get(node.label)?.length;
         if (count) return `${count} ${count === 1 ? "span" : "spans"}`;
         // A service known only through a span link has its spans elsewhere.
-        return spansLoaded ? "Linked trace" : "Service";
+        return "Linked trace";
       }}
       onOpenNode={(node) => {
         const span =

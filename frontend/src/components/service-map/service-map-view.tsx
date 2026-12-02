@@ -13,9 +13,10 @@ import { cn } from "@/lib/utils";
 import { ServiceMapEdgeDetail } from "./service-map-edge-detail";
 import { ServiceMapGraph, ServiceMapLegend } from "./service-map-graph";
 
-// The canvas takes the room it is given, with a floor for hosts that give it
-// none; its size never depends on the map inside.
-const CANVAS = "flex min-h-80 min-w-0 flex-1";
+// The canvas takes the room it is given; its size never depends on the map
+// inside. The floor is low enough to leave the selected call its half when
+// the two are stacked in a short panel.
+const CANVAS = "flex min-h-40 min-w-0 flex-1";
 
 // The canvas, its legend, and the detail of the selected call. Used by the
 // services page and by a single trace, which differ in what a node and a

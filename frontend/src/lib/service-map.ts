@@ -73,7 +73,7 @@ export function buildServiceMap(
   return { nodes: [...nodes.values()], links };
 }
 
-// Nodes whose label contains the query, plus the other end of their calls.
+// A match keeps the other end of its calls too: a service alone says little.
 export function matchServiceMap(graph: ServiceMapGraph, query: string): ServiceMapGraph {
   const needle = query.trim().toLowerCase();
   if (!needle) return graph;
@@ -233,7 +233,7 @@ export function zoomMapView(
   );
 }
 
-// Moves the center by a distance in map units.
+// dx and dy are in map units, not screen pixels.
 export function panMapView(view: MapView | null, frame: MapBox, dx: number, dy: number): MapView {
   const from = resolveMapView(view, frame);
   return clampMapView({ zoom: from.zoom, x: from.x + dx, y: from.y + dy }, frame);
