@@ -1283,3 +1283,17 @@ func TestServiceMapOperationsRejectsOutOfRangeFirst(t *testing.T) {
 		t.Fatal("operations(first: 101) succeeded, want an error")
 	}
 }
+
+func TestStatusQuery_StartedAtIsUTC(t *testing.T) {
+	runtime := testRuntime()
+	runtime.StartedAt = time.Date(2026, 8, 2, 15, 7, 0, 0, time.FixedZone("JST", 9*60*60))
+
+	schema := otelopgraphql.MustNewSchema(seedStorage(t), runtime)
+	resp := schema.Exec(context.Background(), `{ status { startedAt } }`, "", nil)
+	if len(resp.Errors) > 0 {
+		t.Fatalf("graphql errors: %+v", resp.Errors)
+	}
+	if got, want := string(resp.Data), `{"status":{"startedAt":"2026-08-02T06:07:00Z"}}`; got != want {
+		t.Errorf("data = %s, want %s", got, want)
+	}
+}
