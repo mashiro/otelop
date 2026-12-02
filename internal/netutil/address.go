@@ -11,5 +11,5 @@ func Loopback(listenAddr string) (string, error) {
 	if host == "" || host == "0.0.0.0" || host == "::" {
 		host = "localhost"
 	}
-	return host + ":" + port, nil
+	return net.JoinHostPort(host, port), nil
 }
