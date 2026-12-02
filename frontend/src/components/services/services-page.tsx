@@ -97,7 +97,7 @@ export function ServicesPage() {
         </Card>
       </TabsContent>
       <TabsContent value="list" className="flex min-h-0 flex-col">
-        <div className="flex min-h-0 flex-col gap-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-4">
           {!loading && !error && services.length === 0 ? (
             <Card size="flush" className="flex-1">
               <Empty>

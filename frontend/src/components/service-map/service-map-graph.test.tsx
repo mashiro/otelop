@@ -1,24 +1,11 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { buildServiceMap, layoutServiceMap } from "@/lib/service-map";
+import { makeServiceMapEdge } from "@/test/factories";
 import { ServiceMapGraph } from "./service-map-graph";
 
 const layout = layoutServiceMap(
-  buildServiceMap(
-    [
-      {
-        source: "frontend",
-        target: { kind: "SERVICE", name: "checkout", attributes: {} },
-        async: false,
-        calls: 3,
-        errors: 0,
-        p95Ms: 1,
-        operationCount: 0,
-        operations: [],
-      },
-    ],
-    [],
-  ),
+  buildServiceMap([makeServiceMapEdge("frontend", { name: "checkout" }, { calls: 3 })], []),
 );
 
 function renderGraph(onOpen = vi.fn()) {
@@ -55,6 +42,16 @@ describe("ServiceMapGraph", () => {
     expect(width()).toBe(whole);
   });
 
+  it("stops panning when the button was released outside the map", () => {
+    const { map, button } = renderGraph();
+    fireEvent.click(button("Zoom in"));
+    const before = map.getAttribute("viewBox");
+    fireEvent.pointerDown(map, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    // No pointerup reached the map; the pointer comes back with no button held.
+    fireEvent.pointerMove(map, { pointerId: 1, buttons: 0, clientX: 90, clientY: 70 });
+    expect(map.getAttribute("viewBox")).toBe(before);
+  });
+
   it("names a control on hover", async () => {
     const { button } = renderGraph();
     fireEvent.mouseEnter(button("Fit to view"));
@@ -74,7 +71,7 @@ describe("ServiceMapGraph", () => {
     renderGraph(onOpen);
     const node = screen.getByRole("button", { name: "frontend, Go" });
     fireEvent.pointerDown(node, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
-    fireEvent.pointerMove(node, { pointerId: 1, clientX: 60, clientY: 40 });
+    fireEvent.pointerMove(node, { pointerId: 1, buttons: 1, clientX: 60, clientY: 40 });
     fireEvent.pointerUp(node, { pointerId: 1, clientX: 60, clientY: 40 });
     fireEvent.click(node);
     expect(onOpen).not.toHaveBeenCalled();

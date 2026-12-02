@@ -52,6 +52,15 @@ describe("trace views", () => {
       "true",
     );
   });
+
+  it("returns to the waterfall when navigation selects another span", async () => {
+    const router = await setup("/traces/t1/spans/s1");
+    fireEvent.click(screen.getByRole("tab", { name: "Map" }));
+    const map = () => screen.getByRole("tab", { name: "Map" }).getAttribute("aria-selected");
+    expect(map()).toBe("true");
+    await act(() => router.navigate({ to: "/traces/$traceId", params: { traceId: "t1" } }));
+    await waitFor(() => expect(map()).toBe("false"));
+  });
 });
 
 describe("span detail navigation", () => {

@@ -147,6 +147,11 @@ function useMapView(frame: MapBox) {
       onPointerMove: (event: PointerEvent<SVGSVGElement>) => {
         const from = drag.current;
         if (!from || from.id !== event.pointerId) return;
+        // The button was released where no pointerup reached the map.
+        if (event.buttons === 0) {
+          drag.current = null;
+          return;
+        }
         const dx = event.clientX - from.x;
         const dy = event.clientY - from.y;
         if (!from.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;

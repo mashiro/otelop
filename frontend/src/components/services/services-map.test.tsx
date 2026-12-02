@@ -4,19 +4,11 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { createTestRouter } from "@/test/router";
 import { queryClient } from "@/lib/query-client";
 import type { ServiceMapEdge } from "@/lib/service-map";
+import { makeService as service, makeServiceMapEdge } from "@/test/factories";
 import { ServicesPage } from "./services-page";
 
 const { requestMock } = vi.hoisted(() => ({ requestMock: vi.fn() }));
 vi.mock("@/lib/graphql", () => ({ gqlClient: { request: requestMock } }));
-
-const service = (name: string, sdkLanguage: string | null) => ({
-  name,
-  sdkLanguage,
-  traceCount: 1,
-  logCount: 0,
-  metricCount: 0,
-  lastSeen: null,
-});
 
 const edges: ServiceMapEdge[] = [
   {
@@ -164,6 +156,40 @@ describe("services map", () => {
       target: { value: "nothing" },
     });
     expect(await screen.findByText("No matching services")).toBeTruthy();
+  });
+
+  it("does not open a summary from an address that spells a service's name", async () => {
+    requestMock.mockImplementation(async () => ({
+      services: [service("frontend", "nodejs"), service("checkout", "go")],
+      metrics: { items: [], hasNextPage: false, endCursor: null },
+      serviceMap: [
+        makeServiceMapEdge("frontend", {
+          kind: "ADDRESS",
+          name: "checkout",
+          attributes: { "server.address": "checkout" },
+        }),
+      ],
+    }));
+    const { map } = await renderMap();
+    expect(within(map).getByRole("button", { name: "checkout, Go" })).toBeTruthy();
+    expect(within(map).queryByRole("button", { name: "checkout, Remote address" })).toBeNull();
+  });
+
+  it("keeps the map when a refresh fails", async () => {
+    const { map } = await renderMap();
+    requestMock.mockImplementation(async (document: unknown) => {
+      if (JSON.stringify(document).includes('"serviceMap"')) throw new Error("down");
+      return {
+        services: [service("frontend", "nodejs"), service("checkout", "go")],
+        metrics: { items: [], hasNextPage: false, endCursor: null },
+      };
+    });
+    await queryClient.refetchQueries({ queryKey: ["service-map"] });
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Could not refresh the service map.",
+    );
+    expect(map.isConnected).toBe(true);
+    expect(within(map).getByRole("button", { name: "frontend, Node.js" })).toBeTruthy();
   });
 
   it("offers a retry when the map cannot be loaded", async () => {

@@ -49,7 +49,10 @@ function TraceDetailView({ trace, onClose }: { trace: TraceData; onClose: () => 
   const selectedSpan = trace.spans.find((span) => span.spanId === selectedSpanId) ?? null;
 
   const [range, setRange] = useState<TimelineRange>([0, 100]);
-  const [view, setView] = useState<"waterfall" | "map">("waterfall");
+  // The map is remembered with the span selected when it was opened, so a
+  // navigation that selects another span shows that span, in the waterfall.
+  const [mapFor, setMapFor] = useState<{ spanId: string | null } | null>(null);
+  const view = mapFor && mapFor.spanId === selectedSpanId ? "map" : "waterfall";
 
   return (
     <DetailPanel
@@ -105,7 +108,7 @@ function TraceDetailView({ trace, onClose }: { trace: TraceData; onClose: () => 
     >
       <Tabs
         value={view}
-        onValueChange={(value) => setView(value === "map" ? "map" : "waterfall")}
+        onValueChange={(value) => setMapFor(value === "map" ? { spanId: selectedSpanId } : null)}
         className="min-h-0 flex-1 gap-0"
       >
         <div className="shrink-0 border-b border-border px-4 pb-1">
@@ -144,7 +147,7 @@ function TraceDetailView({ trace, onClose }: { trace: TraceData; onClose: () => 
           <TraceServiceMap
             trace={trace}
             onSelectSpan={(span) => {
-              setView("waterfall");
+              setMapFor(null);
               void setSelectedSpanId(span.spanId);
             }}
           />

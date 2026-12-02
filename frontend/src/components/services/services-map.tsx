@@ -75,8 +75,9 @@ export function ServicesMap({
           : REMOTE_KIND_LABELS[node.kind]
       }
       onOpenNode={(node) =>
-        // A linked service may have nothing retained to summarize.
-        languages.has(node.label)
+        // A linked service may have nothing retained to summarize, and an
+        // address that spells a service's name is not that service.
+        node.kind === "SERVICE" && languages.has(node.label)
           ? () =>
               void navigate({
                 to: "/summary",
@@ -91,7 +92,10 @@ export function ServicesMap({
       }
       onOpenOperation={(operation) => {
         const edge = edges?.find((candidate) => candidate.operations.includes(operation));
-        if (edge) void openTraces(operationTraceFilters(edge, operation), operation.spanService);
+        return (
+          edge &&
+          (() => void openTraces(operationTraceFilters(edge, operation), operation.spanService))
+        );
       }}
     />
   );

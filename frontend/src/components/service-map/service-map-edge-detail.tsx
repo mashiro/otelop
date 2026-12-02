@@ -23,8 +23,8 @@ export function ServiceMapEdgeDetail({
   source: string;
   target: string;
   onClose: () => void;
-  // Opens the traces of one operation; absent where there is no list to open.
-  onOpenOperation?: (operation: ServiceMapOperation) => void;
+  // Returns nothing for an operation that leads nowhere.
+  onOpenOperation?: (operation: ServiceMapOperation) => (() => void) | undefined;
 }) {
   const { edge } = link;
   const hidden = edge.operationCount - edge.operations.length;
@@ -82,30 +82,33 @@ export function ServiceMapEdgeDetail({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {edge.operations.map((operation) => (
-              <TableRow
-                key={[operation.spanService, operation.spanKind, operation.name].join("\n")}
-                interactive={!!onOpenOperation}
-                onClick={onOpenOperation && (() => onOpenOperation(operation))}
-              >
-                <TableCell variant="mono" truncate className="max-w-40" title={operation.name}>
-                  {operation.name}
-                </TableCell>
-                <TableCell variant="mono" align="right">
-                  {formatCalls(operation.calls)}
-                </TableCell>
-                <TableCell
-                  variant="mono"
-                  align="right"
-                  tone={operation.errors > 0 ? "destructive" : "none"}
+            {edge.operations.map((operation) => {
+              const open = onOpenOperation?.(operation);
+              return (
+                <TableRow
+                  key={[operation.spanService, operation.spanKind, operation.name].join("\n")}
+                  interactive={!!open}
+                  onClick={open}
                 >
-                  {formatCallErrors(operation)}
-                </TableCell>
-                <TableCell variant="mono" align="right">
-                  {formatMs(operation.p95Ms)}
-                </TableCell>
-              </TableRow>
-            ))}
+                  <TableCell variant="mono" truncate className="max-w-40" title={operation.name}>
+                    {operation.name}
+                  </TableCell>
+                  <TableCell variant="mono" align="right">
+                    {formatCalls(operation.calls)}
+                  </TableCell>
+                  <TableCell
+                    variant="mono"
+                    align="right"
+                    tone={operation.errors > 0 ? "destructive" : "none"}
+                  >
+                    {formatCallErrors(operation)}
+                  </TableCell>
+                  <TableCell variant="mono" align="right">
+                    {formatMs(operation.p95Ms)}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
         {hidden > 0 && (

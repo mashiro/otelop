@@ -125,6 +125,9 @@ links AS (
 	) t ON t.trace_id = l.trace_id AND t.span_id = l.span_id
 	WHERE t.service_name <> '' AND t.service_name <> h.service
 		AND NOT (l.trace_id = h.trace_id AND l.span_id = h.parent_span_id)
+		-- A span of another trace is here for its links into the scope only;
+		-- its other links are calls of traces the scope does not cover.
+		AND (NOT h.outside OR l.trace_id IN (SELECT trace_id FROM scope_traces))
 ),
 -- Parents of a call: read off the rows already at hand rather than joined.
 wrappers AS (
@@ -149,7 +152,7 @@ calls AS (
 		CASE WHEN db_system IS NOT NULL THEN 'database' WHEN messaging_system IS NOT NULL THEN 'messaging' ELSE 'address' END,
 		coalesce(db_system, messaging_system, address),
 		CASE WHEN db_system IS NOT NULL THEN db_namespace WHEN messaging_system IS NOT NULL THEN messaging_destination ELSE '' END,
-		false, name, service, kind, duration_ms, failed
+		kind = 'Producer', name, service, kind, duration_ms, failed
 	FROM remote
 )
 SELECT
@@ -173,15 +176,16 @@ const (
 
 	// A window attributes a linked call to the linking span's trace, so each
 	// call falls in exactly one window.
-	serviceMapScopeHolders = `SELECT * FROM s`
+	serviceMapScopeHolders = `SELECT *, false AS outside FROM s`
 	// One trace also shows who linked to it: a producer's trace would
 	// otherwise never show its consumers.
 	serviceMapLinkedHolders = `
-	SELECT * FROM s
+	SELECT *, false AS outside FROM s
 	UNION
-	SELECT p.* EXCLUDE (attributes), NULL, NULL, NULL, NULL, NULL FROM projected p
+	SELECT p.* EXCLUDE (attributes), NULL, NULL, NULL, NULL, NULL, true FROM projected p
 	JOIN span_links l ON l.source_trace_id = p.trace_id AND l.source_span_id = p.span_id
-	JOIN scope_traces w ON w.trace_id = l.trace_id`
+	JOIN scope_traces w ON w.trace_id = l.trace_id
+	ANTI JOIN scope_traces own ON own.trace_id = p.trace_id`
 )
 
 // ServiceMap aggregates the calls recorded by traces that start in

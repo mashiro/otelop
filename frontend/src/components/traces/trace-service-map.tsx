@@ -23,9 +23,11 @@ export function TraceServiceMap({
     else spansByService.set(span.serviceName, [span]);
   }
   const first = (spans: readonly SpanData[] | undefined) =>
-    spans?.reduce((earliest, span) =>
-      span.startEpochNs < earliest.startEpochNs ? span : earliest,
-    );
+    spans?.length
+      ? spans.reduce((earliest, span) =>
+          span.startEpochNs < earliest.startEpochNs ? span : earliest,
+        )
+      : undefined;
   return (
     <ServiceMapView
       graph={edges && buildServiceMap(edges, [...spansByService.keys()])}
@@ -56,7 +58,8 @@ export function TraceServiceMap({
               candidate.name === operation.name,
           ),
         );
-        if (span) onSelectSpan(span);
+        // The read span of a linked call lies in the other trace.
+        return span && (() => onSelectSpan(span));
       }}
     />
   );

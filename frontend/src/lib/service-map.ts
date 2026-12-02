@@ -24,11 +24,21 @@ export interface ServiceMapGraph {
 }
 
 // The naming attribute first, then what narrows it (namespace, destination).
-function targetValues(target: ServiceMapEdge["target"]): string[] {
+function targetLabel(target: ServiceMapEdge["target"]): string {
   const rest = Object.values(target.attributes).filter(
     (value): value is string => typeof value === "string" && value !== target.name,
   );
-  return [target.name, ...rest];
+  return [target.name, ...rest].join(" · ");
+}
+
+// Every attribute takes part, named: a namespace that repeats the system's
+// name is still a different target from no namespace at all.
+function targetId(target: ServiceMapEdge["target"]): string {
+  const attributes = Object.entries(target.attributes)
+    .map(([key, value]) => `${key}=${String(value)}`)
+    .toSorted();
+  // The kind is part of the identity: an address may spell a service's name.
+  return [target.kind, target.name, ...attributes].join(":");
 }
 
 // Services that made no call in the window still get a node, so the map
@@ -38,16 +48,16 @@ export function buildServiceMap(
   services: readonly string[],
 ): ServiceMapGraph {
   const nodes = new Map<string, ServiceMapNode>();
-  const node = (kind: ServiceMapTargetKind, values: string[]) => {
-    // The kind is part of the identity: an address may spell a service's name.
-    const id = [kind, ...values].join(":");
-    if (!nodes.has(id)) nodes.set(id, { id, kind, label: values.join(" · ") });
+  const node = (target: ServiceMapEdge["target"]) => {
+    const id = targetId(target);
+    if (!nodes.has(id)) nodes.set(id, { id, kind: target.kind, label: targetLabel(target) });
     return id;
   };
-  for (const service of services) node("SERVICE", [service]);
+  const service = (name: string) => node({ kind: "SERVICE", name, attributes: {} });
+  for (const name of services) service(name);
   const links = edges.map((edge): ServiceMapLink => {
-    const source = node("SERVICE", [edge.source]);
-    const target = node(edge.target.kind, targetValues(edge.target));
+    const source = service(edge.source);
+    const target = node(edge.target);
     return { id: [source, target, edge.async ? "async" : "sync"].join("→"), source, target, edge };
   });
   return { nodes: [...nodes.values()], links };

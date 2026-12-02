@@ -11,24 +11,7 @@ import {
   zoomMapView,
   type ServiceMapEdge,
 } from "./service-map";
-
-function edge(
-  source: string,
-  target: Partial<ServiceMapEdge["target"]> & { name: string },
-  overrides: Partial<ServiceMapEdge> = {},
-): ServiceMapEdge {
-  return {
-    source,
-    target: { kind: "SERVICE", attributes: {}, ...target },
-    async: false,
-    calls: 1,
-    errors: 0,
-    p95Ms: 1,
-    operationCount: 0,
-    operations: [],
-    ...overrides,
-  };
-}
+import { makeServiceMapEdge as edge } from "@/test/factories";
 
 const database = {
   kind: "DATABASE" as const,
@@ -74,6 +57,22 @@ describe("buildServiceMap", () => {
       [],
     );
     expect(map.nodes).toHaveLength(3);
+  });
+
+  it("keeps systems apart that differ only in an attribute equal to their name", () => {
+    const map = buildServiceMap(
+      [
+        edge("app", { kind: "DATABASE", name: "mysql", attributes: { "db.system.name": "mysql" } }),
+        edge("app", {
+          kind: "DATABASE",
+          name: "mysql",
+          attributes: { "db.system.name": "mysql", "db.namespace": "mysql" },
+        }),
+      ],
+      [],
+    );
+    expect(map.nodes.filter((node) => node.kind === "DATABASE")).toHaveLength(2);
+    expect(new Set(map.links.map((link) => link.id)).size).toBe(2);
   });
 
   it("keeps a synchronous and an asynchronous call between one pair apart", () => {

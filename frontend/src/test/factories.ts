@@ -1,6 +1,7 @@
 import type { SpanData, TraceData, LogData, MetricData, DataPoint } from "@/types/telemetry";
 import type { AggregatePointData, AggregateSeriesData } from "@/hooks/use-metric-aggregate-series";
-import type { ServerInfoQuery } from "@/gql/graphql";
+import type { ServerInfoQuery, ServicesQuery } from "@/gql/graphql";
+import type { ServiceMapEdge, ServiceMapOperation } from "@/lib/service-map";
 import { act, fireEvent, within } from "@testing-library/react";
 import {
   normalizeSpan,
@@ -62,6 +63,47 @@ export function makeTrace(overrides: Partial<TraceData> = {}): TraceData {
     duration: 1_000_000,
     ...overrides,
   });
+}
+
+export function makeService(
+  name: string,
+  sdkLanguage: string | null = null,
+): ServicesQuery["services"][number] {
+  return { name, sdkLanguage, traceCount: 1, logCount: 0, metricCount: 0, lastSeen: null };
+}
+
+export function makeServiceMapOperation(
+  overrides: Partial<ServiceMapOperation> = {},
+): ServiceMapOperation {
+  return {
+    name: "GET",
+    spanService: "",
+    spanKind: "Client",
+    calls: 1,
+    errors: 0,
+    p95Ms: 1,
+    ...overrides,
+  };
+}
+
+// A call to a service unless the target says otherwise. operationCount
+// follows the operations given.
+export function makeServiceMapEdge(
+  source: string,
+  target: Partial<ServiceMapEdge["target"]> & { name: string },
+  overrides: Partial<ServiceMapEdge> = {},
+): ServiceMapEdge {
+  return {
+    source,
+    target: { kind: "SERVICE", attributes: {}, ...target },
+    async: false,
+    calls: 1,
+    errors: 0,
+    p95Ms: 1,
+    operationCount: overrides.operations?.length ?? 0,
+    operations: [],
+    ...overrides,
+  };
 }
 
 export function makeLog(overrides: Partial<LogData> = {}): LogData {

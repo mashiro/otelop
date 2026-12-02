@@ -42,10 +42,12 @@ export function ServiceMapView({
   nodeDetail: (node: PlacedNode) => string;
   onOpenNode?: (node: PlacedNode) => (() => void) | undefined;
   linkLabel: (link: PlacedLink) => string;
-  onOpenOperation?: (operation: ServiceMapOperation) => void;
+  onOpenOperation?: (operation: ServiceMapOperation) => (() => void) | undefined;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  if (error) {
+  // A failed refresh leaves the last map in place: replacing it would also
+  // drop where the user had zoomed to.
+  if (error && !graph) {
     return (
       <div role="alert" className="flex items-center gap-3 p-4 text-sm">
         <span className="text-destructive">Could not load the service map.</span>
@@ -71,6 +73,19 @@ export function ServiceMapView({
   const name = (id: string) => layout.nodes.find((node) => node.id === id)?.label ?? "";
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {error && (
+        <div
+          role="alert"
+          className="flex items-center gap-3 border-b border-border px-4 py-2 text-sm"
+        >
+          <span className="text-destructive">
+            Could not refresh the service map. Showing the last result.
+          </span>
+          <Button variant="outline" size="sm" onClick={retry}>
+            Retry
+          </Button>
+        </div>
+      )}
       <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
         <div className={CANVAS}>
           <ServiceMapGraph

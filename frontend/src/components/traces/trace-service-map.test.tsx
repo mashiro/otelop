@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { queryClient } from "@/lib/query-client";
 import type { ServiceMapEdge } from "@/lib/service-map";
-import { makeSpan, makeTrace } from "@/test/factories";
+import { makeServiceMapEdge, makeServiceMapOperation, makeSpan, makeTrace } from "@/test/factories";
 import { TraceServiceMap } from "./trace-service-map";
 
 const { requestMock } = vi.hoisted(() => ({ requestMock: vi.fn() }));
@@ -13,17 +13,11 @@ const call = (
   target: ServiceMapEdge["target"],
   operation: { name: string; spanService: string; spanKind: string },
   overrides: Partial<ServiceMapEdge> = {},
-): ServiceMapEdge => ({
-  source,
-  target,
-  async: false,
-  calls: 1,
-  errors: 0,
-  p95Ms: 2,
-  operationCount: 1,
-  operations: [{ ...operation, calls: 1, errors: 0, p95Ms: 2 }],
-  ...overrides,
-});
+) =>
+  makeServiceMapEdge(source, target, {
+    operations: [makeServiceMapOperation(operation)],
+    ...overrides,
+  });
 
 const trace = makeTrace({
   spanCount: 3,
@@ -106,12 +100,19 @@ describe("TraceServiceMap", () => {
     expect(onSelectSpan).toHaveBeenCalledWith(expect.objectContaining({ spanId: "db" }));
   });
 
-  it("stays on the map when an operation's span is not loaded", async () => {
+  it("offers no jump from an operation whose span is not in this trace", async () => {
     const { map, onSelectSpan } = await renderMap();
     fireEvent.click(within(map).getByRole("button", { name: /^orders to frontend/ }));
-    fireEvent.click(
-      within(screen.getByRole("region", { name: "Selected call" })).getByText("process"),
-    );
+    const detail = screen.getByRole("region", { name: "Selected call" });
+    const row = within(detail).getByText("process").closest("tr")!;
+    expect(row.getAttribute("tabindex")).toBeNull();
+    fireEvent.click(row);
     expect(onSelectSpan).not.toHaveBeenCalled();
+
+    fireEvent.click(within(map).getByRole("button", { name: /^checkout to pay.example.com/ }));
+    const open = within(screen.getByRole("region", { name: "Selected call" }))
+      .getByText("SELECT")
+      .closest("tr")!;
+    expect(open.getAttribute("tabindex")).toBe("0");
   });
 });

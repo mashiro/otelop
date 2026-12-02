@@ -168,7 +168,8 @@ func TestServiceMapNamesRemoteSystemsOfUnansweredClientSpans(t *testing.T) {
 			Operations: []ServiceMapOperation{{Name: "GET", SpanService: "api", SpanKind: "Client", ServiceMapStats: one}}},
 		{Source: "api", TargetKind: ServiceMapTargetDatabase, Target: "postgresql", TargetDetail: "shop", ServiceMapStats: one,
 			Operations: []ServiceMapOperation{{Name: "SELECT shop.orders", SpanService: "api", SpanKind: "Client", ServiceMapStats: one}}},
-		{Source: "api", TargetKind: ServiceMapTargetMessaging, Target: "kafka", TargetDetail: "orders", ServiceMapStats: one,
+		// A producer does not wait for whoever reads the message.
+		{Source: "api", TargetKind: ServiceMapTargetMessaging, Target: "kafka", TargetDetail: "orders", Async: true, ServiceMapStats: one,
 			Operations: []ServiceMapOperation{{Name: "send orders", SpanService: "api", SpanKind: "Producer", ServiceMapStats: one}}},
 	})
 }
@@ -363,6 +364,37 @@ func TestTraceServiceMapShowsWhoLinkedToTheTrace(t *testing.T) {
 		Source: "orders", TargetKind: ServiceMapTargetService, Target: "shipping", Async: true, ServiceMapStats: stats,
 		Operations: []ServiceMapOperation{{Name: "process orders", SpanService: "shipping", SpanKind: "Consumer", ServiceMapStats: stats}},
 	}})
+}
+
+func TestTraceServiceMapLeavesOutAConsumersOtherTraces(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	addMapSpans(s, mapStart,
+		mapSpan{service: "orders", trace: 1, id: 1, name: "send orders", kind: ptrace.SpanKindProducer},
+		mapSpan{service: "billing", trace: 2, id: 1, name: "send invoices", kind: ptrace.SpanKindProducer},
+		// One batch reads messages of two traces.
+		mapSpan{service: "shipping", trace: 3, id: 1, name: "process batch", kind: ptrace.SpanKindConsumer,
+			links: [][2]byte{{1, 1}, {2, 1}}},
+	)
+	s.Sync()
+
+	got, err := s.TraceServiceMap(context.Background(), traceIDHex(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	one := flatStats(1, 1)
+	assertServiceMap(t, got, []ServiceMapEdge{{
+		Source: "orders", TargetKind: ServiceMapTargetService, Target: "shipping", Async: true, ServiceMapStats: one,
+		Operations: []ServiceMapOperation{{Name: "process batch", SpanService: "shipping", SpanKind: "Consumer", ServiceMapStats: one}},
+	}})
+
+	// The consumer's own trace shows every producer it read from.
+	got, err = s.TraceServiceMap(context.Background(), traceIDHex(3))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("consumer trace: got %d edges, want 2: %+v", len(got), got)
+	}
 }
 
 func traceIDHex(first byte) string {
