@@ -469,8 +469,11 @@ type SpanLink {
  spanId: ID!
  sourceTraceId: ID!
  sourceSpanId: ID!
+ "Received trace state of the linked context. Always present; empty when the sender set none."
  traceState: String
+ "Received OTLP link flags, including unknown bits. Always present."
  flags: UInt32
+ "Low eight bits of flags. Always present."
  traceFlags: Int
  "Null when the sender did not specify whether the linked context is remote."
  isRemote: Boolean
