@@ -14,6 +14,7 @@ func TestLoopback(t *testing.T) {
 		{"localhost:4317", "localhost:4317", false},
 		{"127.0.0.1:5317", "127.0.0.1:5317", false},
 		{"192.168.1.1:9317", "192.168.1.1:9317", false},
+		{"[::1]:4317", "[::1]:4317", false},
 		{"invalid", "", true},
 	}
 
