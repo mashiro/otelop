@@ -1,5 +1,30 @@
 # Changelog
 
+## [3.0.0](https://github.com/mashiro/otelop/compare/v2.5.4...v3.0.0) (2026-12-02)
+
+
+### Features
+
+* add a service map derived from trace spans ([#514](https://github.com/mashiro/otelop/issues/514)) ([625fe93](https://github.com/mashiro/otelop/commit/625fe9336d3b657e3fa3a6c6ef19219a6e81861f))
+* add a services list and a per-service APM summary ([4598432](https://github.com/mashiro/otelop/commit/45984322a62e990e705a914462b9e1d697be88f9))
+* **cli:** add a query command and align the investigation guide with the GraphQL API ([#518](https://github.com/mashiro/otelop/issues/518)) ([95a2fe5](https://github.com/mashiro/otelop/commit/95a2fe53d349e96e5c36e78a0a93d6172174fb3a))
+* **exporters:** replace [proxy] with named [exporters.&lt;name&gt;] tables ([#502](https://github.com/mashiro/otelop/issues/502)) ([b330b55](https://github.com/mashiro/otelop/commit/b330b5521ebc0df0a2217d95711512f93349620d))
+
+
+### Bug Fixes
+
+* **cli:** keep brackets around IPv6 loopback addresses ([#517](https://github.com/mashiro/otelop/issues/517)) ([de2db6d](https://github.com/mashiro/otelop/commit/de2db6d5c874e085f1d13a5f55129d3cdd10694f))
+* **deps:** update all non-major dependencies ([#501](https://github.com/mashiro/otelop/issues/501)) ([bac7ac8](https://github.com/mashiro/otelop/commit/bac7ac8c08da3b467842a9be7861fb59b11c44d6))
+* **deps:** update all non-major dependencies ([#504](https://github.com/mashiro/otelop/issues/504)) ([86c2b71](https://github.com/mashiro/otelop/commit/86c2b71fa5144cc84567c479e5a51b4c38f8a360))
+* **deps:** update all non-major dependencies ([#505](https://github.com/mashiro/otelop/issues/505)) ([b406e19](https://github.com/mashiro/otelop/commit/b406e19ab041208cf4d110c8509019ac6d4fc0bc))
+* **deps:** update all non-major dependencies ([#507](https://github.com/mashiro/otelop/issues/507)) ([db947b6](https://github.com/mashiro/otelop/commit/db947b62e3fa7e1e99fea3fca57960dce11be502))
+* **deps:** update all non-major dependencies ([#509](https://github.com/mashiro/otelop/issues/509)) ([82e30ef](https://github.com/mashiro/otelop/commit/82e30ef871cd27d27f05882f60b4c273cb901026))
+* **deps:** update all non-major dependencies ([#510](https://github.com/mashiro/otelop/issues/510)) ([3b0be99](https://github.com/mashiro/otelop/commit/3b0be996348d9ce9aef21af476f2a21b5916e55e))
+* **deps:** update dependency @tanstack/react-query to v5.108.1 ([#499](https://github.com/mashiro/otelop/issues/499)) ([fa79974](https://github.com/mashiro/otelop/commit/fa799742f1f48e6c2007fa2e5798076e5c922df7))
+* **deps:** update dependency lucide-react to v1.76.0 ([#497](https://github.com/mashiro/otelop/issues/497)) ([5d38047](https://github.com/mashiro/otelop/commit/5d380471c18ade1f917dd4456c283b3ff461dcd5))
+* **deps:** update opentelemetry-collector ([#506](https://github.com/mashiro/otelop/issues/506)) ([779a522](https://github.com/mashiro/otelop/commit/779a522d67e2ff4a1fea649c5ed4105be50e76b4))
+* **graphql:** report status timestamps in UTC and keep nextSweepAt in the future ([#516](https://github.com/mashiro/otelop/issues/516)) ([386aebd](https://github.com/mashiro/otelop/commit/386aebdcb7500838a69bb4859bfdc5c6565178a7))
+
 ## [2.5.4](https://github.com/mashiro/otelop/compare/v2.5.3...v2.5.4) (2026-11-21)
 
 
