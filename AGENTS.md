@@ -20,10 +20,13 @@ mise run build    # Build
 - Auto-format: `golangci-lint fmt ./...`
 - Tests: `go test ./...`
 - Tests live alongside their packages; DuckDB storage coverage is in `internal/storage/`
+- Keep `cmd/otelop/` to flag definitions and wiring. Put the logic a command runs in a package under `internal/`
 
 ## Documentation
 
 - `internal/docs/` holds only the Markdown bundled into the binary and served by `otelop docs` (every file needs `description` frontmatter). Anything placed there ships to users
+- When a change alters the GraphQL API (`internal/graphql/schema.graphql`, resolver behaviour, the `search` grammar or the fields it covers, limits), update `internal/docs/investigate-telemetry.md` in the same change. Document the whole API surface there: nothing in it is private, including queries the UI is the main consumer of. Keep it one page: an investigation rarely stays within one signal. It is read by AI agents that query the API directly, so leave the browser UI out of it, and leave field-by-field reference to the schema descriptions, which agents read through introspection
+- `skills/otelop-inspect/SKILL.md` is the entry point an agent loads when it needs to inspect telemetry in otelop. Keep its `description` narrow: it must not trigger on a vague remark such as "this is slow" and start investigating unasked. Keep the body to the steps and safety rules; API detail belongs in the bundled docs
 - `docs/` is for repository-facing material (design notes, README images). It is not embedded
 
 ## Frontend

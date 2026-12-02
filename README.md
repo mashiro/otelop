@@ -213,6 +213,7 @@ otelop logs [-f]       # print the daemon log, or follow it with -f
 otelop version
 otelop docs list       # list documentation bundled with this binary (--json for JSON)
 otelop docs show <name> # print one document as Markdown
+otelop query <query>   # send a GraphQL query and print the JSON response (-f/-F set variables)
 ```
 
 `start` flags:

@@ -32,6 +32,7 @@ func newApp(version string) *cli.Command {
 			logsCommand(),
 			versionCommand(version),
 			docsCommand(),
+			queryCommand(),
 		},
 	}
 }

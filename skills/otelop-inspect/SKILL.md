@@ -14,17 +14,11 @@ description: Investigate OpenTelemetry signals (traces, metrics, logs) retained 
 4. Follow the bundled documentation to query the GraphQL API. Request only the
    fields and time range needed for the investigation.
 
-Prefer read-only public surfaces: `otelop status`, the GraphQL API, and the
-browser UI. For an instance on this machine, use the address reported by
-`otelop status`; do not assume the default port. `otelop status` only sees
-instances started on this machine, so for a hosted instance ask the user for
-its URL. Send GraphQL requests to that URL with `/graphql` appended, after
-removing any trailing slash.
+Prefer read-only public surfaces: `otelop status` and the GraphQL API. Send
+queries with `otelop query`. Without `--url` it reaches the background instance
+on this machine, which `otelop status` reports. For any other instance, ask the
+user for its URL and pass it with `--url`.
 
 Do not start, restart, or stop otelop without the user's permission. Never call
 the irreversible `clearSignals` mutation unless the user explicitly requests
 deletion of all retained telemetry.
-
-If the installed CLI does not support `otelop docs`, report that its bundled
-documentation is unavailable instead of relying on potentially mismatched
-schema details from the skill.
