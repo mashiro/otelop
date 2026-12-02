@@ -1163,7 +1163,16 @@ func TestMetrics_SumTemporalityAndMonotonicity(t *testing.T) {
 
 func seedServiceMap(t *testing.T) *storage.Storage {
 	t.Helper()
-	s := newTestStorage(t)
+	// Read a minute on, when the spans' callees have had time to arrive.
+	s, err := storage.Open(context.Background(), storage.Options{Now: func() time.Time { return time.Now().Add(time.Minute) }})
+	if err != nil {
+		t.Fatalf("storage.Open: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Errorf("storage.Close: %v", err)
+		}
+	})
 	start := time.Date(2026, 4, 11, 12, 0, 0, 0, time.UTC)
 	td := ptrace.NewTraces()
 	add := func(service string, id, parent byte, name string, kind ptrace.SpanKind, attrs map[string]string) {

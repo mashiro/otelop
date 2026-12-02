@@ -109,6 +109,9 @@ type Options struct {
 	// (up to metricCommitBatchSize); other signals remain one item per call.
 	// OnCommit and OnCommitBatch are mutually exclusive.
 	OnCommitBatch OnCommitBatchFunc
+	// Now replaces the clock read when a query depends on how long ago a
+	// span was stored. Nil reads time.Now.
+	Now func() time.Time
 }
 
 // SignalKind identifies which fact table a CommitEvent covers.

@@ -70,6 +70,8 @@ type ServiceMapEdge struct {
 //     system: the child is the request carrying that call, not a call.
 //     A span answered by a SERVER or CONSUMER span of its own service is a
 //     call the service makes to itself, which the map does not draw.
+//     A span stored less than serviceMapSettle ago is not read yet: whether
+//     it goes unanswered is not known until the callee had time to export.
 //
 // Spans without a service.name take no part: the UI has no node for them.
 // The first %s selects the traces to read, the second the spans whose links
@@ -83,6 +85,7 @@ projected AS (
 		coalesce(sp.status_code = 'Error', false) AS failed,
 		r.service_name AS service,
 		coalesce(sp.kind IN ('Client', 'Producer'), false) AS calls_out,
+		sp.ingested_at,
 		sp.attributes
 	FROM spans sp
 	JOIN resources r ON r.resource_hash = sp.resource_hash
@@ -198,6 +201,9 @@ remote AS (
 	ANTI JOIN wrappers w ON w.trace_id = c.trace_id AND w.span_id = c.span_id
 	ANTI JOIN self_calls o ON o.trace_id = c.trace_id AND o.span_id = c.span_id
 	ANTI JOIN linked k ON k.trace_id = c.trace_id AND k.span_id = c.span_id
+	-- Until then a callee's spans may still be on their way, and the call
+	-- would show as a system that sends none.
+	WHERE c.ingested_at <= make_timestamp_ns(?)
 ),
 calls AS (
 	SELECT source, 'service' AS target_kind, target, '' AS target_detail, async, op_name, op_service, op_kind, duration_ms, failed FROM pairs
@@ -226,6 +232,12 @@ GROUP BY GROUPING SETS (
 )
 ORDER BY is_operation, count(*) DESC, source, target_kind, target, target_detail, async, 7, 8, 9
 `
+
+// serviceMapSettle is how long a calling span waits for its callee's spans
+// before it counts as a call to a system that sends none. Twice the SDK's
+// default batch export delay (OTEL_BSP_SCHEDULE_DELAY, 5s), which bounds how
+// far behind the caller's span a callee's usually arrives.
+const serviceMapSettle = 10 * time.Second
 
 const (
 	serviceMapWindowTraces = `SELECT trace_id FROM trace_summaries WHERE start_ts >= make_timestamp_ns(?) AND start_ts < make_timestamp_ns(?)`
@@ -273,7 +285,11 @@ type serviceMapEdgeKey struct {
 }
 
 func (s *Storage) serviceMap(ctx context.Context, scope, holders string, scopeArgs []any, service string) ([]ServiceMapEdge, error) {
-	args := append(scopeArgs, service, service, service)
+	now := time.Now
+	if s.opts.Now != nil {
+		now = s.opts.Now
+	}
+	args := append(scopeArgs, timestampNanos(now().Add(-serviceMapSettle)), service, service, service)
 	rows, err := s.DB().QueryContext(ctx, fmt.Sprintf(serviceMapQuery, scope, holders), args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: service map: %w", err)

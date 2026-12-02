@@ -183,7 +183,11 @@ consumers).
 
 Read the map with these limits in mind:
 
-- A callee whose spans were not received looks like a system that sends none.
+- A call to a system that sends no spans is counted once its span was stored
+  10 seconds ago. Until then the callee's spans may still be on their way,
+  and the call is on no edge.
+- A callee whose spans were not received by then looks like a system that
+  sends none.
   The same service can then appear both as a `SERVICE` target and as an
   `ADDRESS` target of the same name; the `ADDRESS` edge counts the calls
   whose callee span is missing from the trace.

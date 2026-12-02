@@ -343,8 +343,10 @@ no part. A call is one of:
   same service, names only an address: that child is the request carrying it.
   A call a service makes to itself (the span's child is a Server or Consumer
   span of the same service) is not an edge.
-  A callee whose spans were not received is such a remote system too, so a
-  service can also appear as an ADDRESS target of the same name.
+  Such a span is counted once it was stored 10 seconds ago: until then the
+  callee's spans may still be on their way. A callee whose spans are not
+  received by then is such a remote system too, so a service can also appear
+  as an ADDRESS target of the same name.
 """
 type ServiceMapEdge {
   "service.name of the caller."

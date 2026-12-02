@@ -61,6 +61,16 @@ func addMapSpans(s *Storage, start time.Time, spans ...mapSpan) {
 	s.AddTraces(context.Background(), td)
 }
 
+// settled reads the clock once every span stored so far has waited out
+// serviceMapSettle.
+func settled() time.Time { return time.Now().Add(serviceMapSettle) }
+
+// openMapStorage reads spans as settled: their callees had time to arrive.
+func openMapStorage(t *testing.T) *Storage {
+	t.Helper()
+	return openTestStorage(t, Options{Now: settled})
+}
+
 func serviceMap(t *testing.T, s *Storage, from, to time.Time) []ServiceMapEdge {
 	t.Helper()
 	s.Sync()
@@ -103,7 +113,7 @@ var (
 )
 
 func TestServiceMapCountsOneCallPerCrossServiceChild(t *testing.T) {
-	s := openTestStorage(t, Options{})
+	s := openMapStorage(t)
 	addMapSpans(s, mapStart,
 		mapSpan{service: "frontend", trace: 1, id: 1, name: "GET /", kind: ptrace.SpanKindServer},
 		// The caller's client span carries the call's figures.
@@ -129,7 +139,7 @@ func TestServiceMapCountsOneCallPerCrossServiceChild(t *testing.T) {
 }
 
 func TestServiceMapReadsCalleeSpanWhenCallerIsNotAClient(t *testing.T) {
-	s := openTestStorage(t, Options{})
+	s := openMapStorage(t)
 	addMapSpans(s, mapStart,
 		mapSpan{service: "frontend", trace: 1, id: 1, name: "handler", kind: ptrace.SpanKindInternal, duration: 90 * time.Millisecond},
 		mapSpan{service: "checkout", trace: 1, id: 2, parent: 1, name: "POST /charge", kind: ptrace.SpanKindServer, duration: 10 * time.Millisecond},
@@ -146,7 +156,7 @@ func TestServiceMapReadsCalleeSpanWhenCallerIsNotAClient(t *testing.T) {
 }
 
 func TestServiceMapNamesRemoteSystemsOfUnansweredClientSpans(t *testing.T) {
-	s := openTestStorage(t, Options{})
+	s := openMapStorage(t)
 	addMapSpans(s, mapStart,
 		mapSpan{service: "api", trace: 1, id: 1, name: "GET", kind: ptrace.SpanKindClient,
 			attrs: map[string]string{"server.address": "pay.example.com", "http.request.method": "GET"}},
@@ -174,8 +184,47 @@ func TestServiceMapNamesRemoteSystemsOfUnansweredClientSpans(t *testing.T) {
 	})
 }
 
-func TestServiceMapReadsTheInnermostClientSpan(t *testing.T) {
+func TestServiceMapWaitsForACalleesSpansBeforeNamingARemoteSystem(t *testing.T) {
+	now := time.Now
+	s := openTestStorage(t, Options{Now: func() time.Time { return now() }})
+	addMapSpans(s, mapStart,
+		mapSpan{service: "frontend", trace: 1, id: 1, name: "POST /charge", kind: ptrace.SpanKindClient,
+			attrs: map[string]string{"server.address": "checkout.example.com"}},
+		mapSpan{service: "frontend", trace: 2, id: 1, name: "POST /charge", kind: ptrace.SpanKindClient,
+			attrs: map[string]string{"server.address": "checkout.example.com"}},
+		// An answer counts as soon as it is here.
+		mapSpan{service: "checkout", trace: 2, id: 2, parent: 1, name: "POST /charge", kind: ptrace.SpanKindServer},
+	)
+	answered := ServiceMapEdge{Source: "frontend", TargetKind: ServiceMapTargetService, Target: "checkout", ServiceMapStats: flatStats(1, 1),
+		Operations: []ServiceMapOperation{{Name: "POST /charge", SpanService: "frontend", SpanKind: "Client", ServiceMapStats: flatStats(1, 1)}}}
+	unanswered := ServiceMapEdge{Source: "frontend", TargetKind: ServiceMapTargetAddress, Target: "checkout.example.com", ServiceMapStats: flatStats(1, 1),
+		Operations: []ServiceMapOperation{{Name: "POST /charge", SpanService: "frontend", SpanKind: "Client", ServiceMapStats: flatStats(1, 1)}}}
+
+	// Just stored: checkout's span for trace 1 may still be on its way, so
+	// the address is not yet a system that sends none.
+	assertServiceMap(t, serviceMap(t, s, mapFrom, mapTo), []ServiceMapEdge{answered})
+
+	now = settled
+	assertServiceMap(t, serviceMap(t, s, mapFrom, mapTo), []ServiceMapEdge{unanswered, answered})
+}
+
+func TestTraceServiceMapWaitsForACalleesSpansToo(t *testing.T) {
 	s := openTestStorage(t, Options{})
+	addMapSpans(s, mapStart,
+		mapSpan{service: "frontend", trace: 1, id: 1, name: "POST /charge", kind: ptrace.SpanKindClient,
+			attrs: map[string]string{"server.address": "checkout.example.com"}},
+	)
+	s.Sync()
+
+	got, err := s.TraceServiceMap(context.Background(), traceIDHex(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertServiceMap(t, got, []ServiceMapEdge{})
+}
+
+func TestServiceMapReadsTheInnermostClientSpan(t *testing.T) {
+	s := openMapStorage(t)
 	rpc := map[string]string{"rpc.system.name": "grpc", "server.address": "flagd.example.com"}
 	addMapSpans(s, mapStart,
 		// An RPC client span wraps the HTTP client span that carries it.
@@ -209,7 +258,7 @@ func TestServiceMapReadsTheInnermostClientSpan(t *testing.T) {
 }
 
 func TestServiceMapCountsACallerSpanOncePerCallee(t *testing.T) {
-	s := openTestStorage(t, Options{})
+	s := openMapStorage(t)
 	addMapSpans(s, mapStart,
 		// One message, taken as their parent by three consumers of one service
 		// and by one of another.
@@ -235,7 +284,7 @@ func TestServiceMapCountsACallerSpanOncePerCallee(t *testing.T) {
 }
 
 func TestServiceMapKeepsTheDatabaseOverTheRequestThatCarriesIt(t *testing.T) {
-	s := openTestStorage(t, Options{})
+	s := openMapStorage(t)
 	addMapSpans(s, mapStart,
 		// A database client that speaks HTTP: its request span names only the host.
 		mapSpan{service: "api", trace: 1, id: 1, name: "search products", kind: ptrace.SpanKindClient, duration: 5 * time.Millisecond,
@@ -252,7 +301,7 @@ func TestServiceMapKeepsTheDatabaseOverTheRequestThatCarriesIt(t *testing.T) {
 }
 
 func TestServiceMapDrawsNoCallFromAServiceToItself(t *testing.T) {
-	s := openTestStorage(t, Options{})
+	s := openMapStorage(t)
 	addMapSpans(s, mapStart,
 		// Replicas of one service call each other: the callee's spans are here,
 		// so the address is not a system that sends none.
@@ -266,7 +315,7 @@ func TestServiceMapDrawsNoCallFromAServiceToItself(t *testing.T) {
 }
 
 func TestServiceMapCallsAMixedAnswerAsynchronous(t *testing.T) {
-	s := openTestStorage(t, Options{})
+	s := openMapStorage(t)
 	// Whichever span id sorts first, a caller answered by a consumer is one
 	// asynchronous call.
 	for trace, ids := range map[byte][2]byte{1: {2, 3}, 2: {3, 2}} {
@@ -284,7 +333,7 @@ func TestServiceMapCallsAMixedAnswerAsynchronous(t *testing.T) {
 }
 
 func TestServiceMapFollowsSpanLinksAcrossTraces(t *testing.T) {
-	s := openTestStorage(t, Options{})
+	s := openMapStorage(t)
 	addMapSpans(s, mapStart,
 		mapSpan{service: "orders", trace: 1, id: 1, name: "send orders", kind: ptrace.SpanKindProducer},
 		mapSpan{service: "orders", trace: 2, id: 1, name: "send orders", kind: ptrace.SpanKindProducer},
@@ -303,7 +352,7 @@ func TestServiceMapFollowsSpanLinksAcrossTraces(t *testing.T) {
 }
 
 func TestServiceMapCountsALinkedParentOnce(t *testing.T) {
-	s := openTestStorage(t, Options{})
+	s := openMapStorage(t)
 	addMapSpans(s, mapStart,
 		mapSpan{service: "orders", trace: 1, id: 1, name: "send orders", kind: ptrace.SpanKindProducer, duration: 2 * time.Millisecond},
 		mapSpan{service: "shipping", trace: 1, id: 2, parent: 1, name: "process orders", kind: ptrace.SpanKindConsumer, links: [][2]byte{{1, 1}}},
@@ -317,7 +366,7 @@ func TestServiceMapCountsALinkedParentOnce(t *testing.T) {
 }
 
 func TestServiceMapCountsAReceiveLinkedToItsCallersOtherSpansOnce(t *testing.T) {
-	s := openTestStorage(t, Options{})
+	s := openMapStorage(t)
 	addMapSpans(s, mapStart,
 		mapSpan{service: "orders", trace: 1, id: 1, name: "send orders", kind: ptrace.SpanKindProducer, duration: 2 * time.Millisecond},
 		mapSpan{service: "orders", trace: 1, id: 2, name: "send orders", kind: ptrace.SpanKindProducer, duration: 2 * time.Millisecond},
@@ -336,7 +385,7 @@ func TestServiceMapCountsAReceiveLinkedToItsCallersOtherSpansOnce(t *testing.T) 
 }
 
 func TestServiceMapCountsAMessageOnceWhenItsProcessingLinksBack(t *testing.T) {
-	s := openTestStorage(t, Options{})
+	s := openMapStorage(t)
 	addMapSpans(s, mapStart,
 		mapSpan{service: "orders", trace: 1, id: 1, name: "send orders", kind: ptrace.SpanKindProducer, duration: 2 * time.Millisecond},
 		mapSpan{service: "shipping", trace: 1, id: 2, parent: 1, name: "receive orders", kind: ptrace.SpanKindConsumer},
@@ -355,7 +404,7 @@ func TestServiceMapCountsAMessageOnceWhenItsProcessingLinksBack(t *testing.T) {
 }
 
 func TestServiceMapCountsAMessageOnceAcrossWindows(t *testing.T) {
-	s := openTestStorage(t, Options{})
+	s := openMapStorage(t)
 	// The send and its receive start before the window; the processing that
 	// links back to the send starts inside it.
 	addMapSpans(s, mapFrom.Add(-time.Minute),
@@ -376,7 +425,7 @@ func TestServiceMapCountsAMessageOnceAcrossWindows(t *testing.T) {
 }
 
 func TestServiceMapDrawsALinkedProducerOnceToItsConsumer(t *testing.T) {
-	s := openTestStorage(t, Options{})
+	s := openMapStorage(t)
 	addMapSpans(s, mapStart,
 		mapSpan{service: "orders", trace: 1, id: 1, name: "send orders", kind: ptrace.SpanKindProducer,
 			attrs: map[string]string{"messaging.system.name": "kafka", "messaging.destination.name": "orders"}},
@@ -394,7 +443,7 @@ func TestServiceMapDrawsALinkedProducerOnceToItsConsumer(t *testing.T) {
 }
 
 func TestServiceMapKeepsAConsumersOwnCallToTheBroker(t *testing.T) {
-	s := openTestStorage(t, Options{})
+	s := openMapStorage(t)
 	kafka := map[string]string{"messaging.system.name": "kafka", "messaging.destination.name": "orders"}
 	addMapSpans(s, mapStart,
 		mapSpan{service: "orders", trace: 1, id: 1, name: "send orders", kind: ptrace.SpanKindProducer, attrs: kafka},
@@ -415,7 +464,7 @@ func TestServiceMapKeepsAConsumersOwnCallToTheBroker(t *testing.T) {
 }
 
 func TestServiceMapSkipsUnnamedServices(t *testing.T) {
-	s := openTestStorage(t, Options{})
+	s := openMapStorage(t)
 	addMapSpans(s, mapStart,
 		mapSpan{trace: 1, id: 1, name: "GET", kind: ptrace.SpanKindClient, attrs: map[string]string{"server.address": "pay.example.com"}},
 		mapSpan{service: "checkout", trace: 1, id: 2, parent: 1, name: "GET /", kind: ptrace.SpanKindServer},
@@ -424,7 +473,7 @@ func TestServiceMapSkipsUnnamedServices(t *testing.T) {
 }
 
 func TestServiceMapWindowsByTraceStart(t *testing.T) {
-	s := openTestStorage(t, Options{})
+	s := openMapStorage(t)
 	spans := func(trace byte) []mapSpan {
 		return []mapSpan{
 			{service: "frontend", trace: trace, id: 1, name: "GET", kind: ptrace.SpanKindClient},
@@ -443,7 +492,7 @@ func TestServiceMapWindowsByTraceStart(t *testing.T) {
 }
 
 func TestServiceMapOrdersByCalls(t *testing.T) {
-	s := openTestStorage(t, Options{})
+	s := openMapStorage(t)
 	client := func(id byte, name, address string) mapSpan {
 		return mapSpan{service: "api", trace: 1, id: id, name: name, kind: ptrace.SpanKindClient,
 			attrs: map[string]string{"server.address": address}}
@@ -467,7 +516,7 @@ func TestServiceMapOrdersByCalls(t *testing.T) {
 }
 
 func TestServiceMapNarrowsToOneServicesCalls(t *testing.T) {
-	s := openTestStorage(t, Options{})
+	s := openMapStorage(t)
 	addMapSpans(s, mapStart,
 		mapSpan{service: "frontend", trace: 1, id: 1, name: "GET", kind: ptrace.SpanKindClient},
 		mapSpan{service: "checkout", trace: 1, id: 2, parent: 1, name: "GET /", kind: ptrace.SpanKindServer},
@@ -495,7 +544,7 @@ func TestServiceMapNarrowsToOneServicesCalls(t *testing.T) {
 }
 
 func TestTraceServiceMapCoversOneTrace(t *testing.T) {
-	s := openTestStorage(t, Options{})
+	s := openMapStorage(t)
 	addMapSpans(s, mapStart,
 		mapSpan{service: "orders", trace: 1, id: 1, name: "send orders", kind: ptrace.SpanKindProducer},
 		mapSpan{service: "frontend", trace: 2, id: 1, name: "GET", kind: ptrace.SpanKindClient},
@@ -517,7 +566,7 @@ func TestTraceServiceMapCoversOneTrace(t *testing.T) {
 }
 
 func TestTraceServiceMapShowsWhoLinkedToTheTrace(t *testing.T) {
-	s := openTestStorage(t, Options{})
+	s := openMapStorage(t)
 	addMapSpans(s, mapStart,
 		mapSpan{service: "orders", trace: 1, id: 1, name: "send orders", kind: ptrace.SpanKindProducer},
 		mapSpan{service: "shipping", trace: 3, id: 1, name: "process orders", kind: ptrace.SpanKindConsumer, duration: 4 * time.Millisecond,
@@ -540,7 +589,7 @@ func TestTraceServiceMapShowsWhoLinkedToTheTrace(t *testing.T) {
 }
 
 func TestTraceServiceMapLeavesOutAConsumersOtherTraces(t *testing.T) {
-	s := openTestStorage(t, Options{})
+	s := openMapStorage(t)
 	addMapSpans(s, mapStart,
 		mapSpan{service: "orders", trace: 1, id: 1, name: "send orders", kind: ptrace.SpanKindProducer},
 		mapSpan{service: "billing", trace: 2, id: 1, name: "send invoices", kind: ptrace.SpanKindProducer},
