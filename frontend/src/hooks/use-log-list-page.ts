@@ -14,6 +14,8 @@ import type { EventTimeWindow } from "@/lib/event-time-window";
 import { normalizeLog } from "@/lib/normalize";
 import {
   useSignalListPage,
+  prepareSignalPage,
+  type PreparedSignalPage,
   type FetchPageArgs,
   type ReplacementPage,
   type SignalListPage,
@@ -51,6 +53,42 @@ const LogsPageQuery = graphql(`
   }
 `);
 
+async function fetchLogPage(args: FetchPageArgs, traceId: string | null = null) {
+  const data = await gqlClient.request(LogsPageQuery, { ...args, traceId });
+  return {
+    items: data.logs.items.map(normalizeLog),
+    hasNextPage: data.logs.hasNextPage,
+    endCursor: data.logs.endCursor ?? null,
+  };
+}
+
+async function hasLogsBefore(before: string, scope: string) {
+  const data = await gqlClient.request(LogsPageQuery, {
+    from: undefined,
+    to: before,
+    after: null,
+    limit: 1,
+    search: scope,
+    traceId: null,
+  });
+  return data.logs.items.length > 0;
+}
+
+export function prepareLogList(
+  store: ReturnType<typeof useStore>,
+  window: EventTimeWindow,
+  search: string,
+  scope: string,
+) {
+  return prepareSignalPage(
+    window,
+    combineSearch(scope, search),
+    new Set(store.get(logsAtom).map((item) => item.id)),
+    fetchLogPage,
+    search ? undefined : (before) => hasLogsBefore(before, scope),
+  );
+}
+
 // Fetches the logs tab page-by-page: browsing starts within `range`, then
 // Load more can continue into older retained history. Search stays inside
 // the selected window, including subsequent pages. Trace correlation without
@@ -63,45 +101,18 @@ const LogsPageQuery = graphql(`
 export function useLogListPage(
   window: EventTimeWindow,
   search: string,
-  { scope = "", traceId = null }: { scope?: string; traceId?: string | null } = {},
+  {
+    scope = "",
+    traceId = null,
+    prepared,
+  }: { scope?: string; traceId?: string | null; prepared?: PreparedSignalPage<LogData> } = {},
 ): SignalListPage {
   const replaceLogPage = useSetAtom(replaceLogPageAtom);
   const appendLogs = useSetAtom(appendLogsAtom);
   const appendSearchResults = useSetAtom(appendLogSearchResultsAtom);
   const store = useStore();
 
-  const fetchPage = useCallback(
-    async ({ from, to, after, limit, search }: FetchPageArgs) => {
-      const data = await gqlClient.request(LogsPageQuery, {
-        from,
-        to,
-        after,
-        limit,
-        search,
-        traceId,
-      });
-      return {
-        items: data.logs.items.map(normalizeLog),
-        hasNextPage: data.logs.hasNextPage,
-        endCursor: data.logs.endCursor ?? null,
-      };
-    },
-    [traceId],
-  );
-  const hasLogsBefore = useCallback(
-    async (before: string) => {
-      const data = await gqlClient.request(LogsPageQuery, {
-        from: undefined,
-        to: before,
-        after: null,
-        limit: 1,
-        search: scope,
-        traceId: null,
-      });
-      return data.logs.items.length > 0;
-    },
-    [scope],
-  );
+  const fetchPage = useCallback((args: FetchPageArgs) => fetchLogPage(args, traceId), [traceId]);
   const getCurrentIds = useCallback(
     () => new Set(store.get(logsAtom).map((log) => log.id)),
     [store],
@@ -119,6 +130,7 @@ export function useLogListPage(
   );
 
   return useSignalListPage({
+    prepared,
     queryScope: ["logs", traceId],
     window,
     search: combineSearch(scope, search),
@@ -127,7 +139,7 @@ export function useLogListPage(
     replacePage,
     onAppend: appendPage,
     loadOlderBeyondWindow: !traceId && !search.trim(),
-    hasItemsBefore: traceId ? undefined : hasLogsBefore,
+    hasItemsBefore: traceId ? undefined : (before) => hasLogsBefore(before, scope),
     retainedHistory: Boolean(traceId) && !search.trim(),
     searchWithinWindow: true,
   });

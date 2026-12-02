@@ -17,6 +17,8 @@ import { MS_TO_NS } from "@/lib/span-mapping";
 import { normalizeTrace } from "@/lib/normalize";
 import {
   useSignalListPage,
+  prepareSignalPage,
+  type PreparedSignalPage,
   type FetchPageArgs,
   type ReplacementPage,
   type SignalListPage,
@@ -71,6 +73,42 @@ function toTraceData({
   });
 }
 
+async function fetchTracePage(args: FetchPageArgs) {
+  const { from, to, after, limit, search } = args;
+  const data = await gqlClient.request(TracesPageQuery, { from, to, after, limit, search });
+  return {
+    items: data.traces.items.map(toTraceData),
+    hasNextPage: data.traces.hasNextPage,
+    endCursor: data.traces.endCursor ?? null,
+  };
+}
+
+async function hasTracesBefore(before: string, scope: string) {
+  const data = await gqlClient.request(TracesPageQuery, {
+    from: undefined,
+    to: before,
+    after: null,
+    limit: 1,
+    search: scope,
+  });
+  return data.traces.items.length > 0;
+}
+
+export function prepareTraceList(
+  store: ReturnType<typeof useStore>,
+  window: EventTimeWindow,
+  search: string,
+  scope: string,
+) {
+  return prepareSignalPage(
+    window,
+    combineSearch(scope, search),
+    new Set(store.get(tracesAtom).map((item) => item.traceId)),
+    fetchTracePage,
+    search ? undefined : (before) => hasTracesBefore(before, scope),
+  );
+}
+
 // Fetches the traces tab page-by-page: browsing starts within `range`, then
 // Load more can continue into older retained history. Search stays within
 // the selected time window. Mount this once from
@@ -83,6 +121,7 @@ export function useTraceListPage(
   window: EventTimeWindow,
   search: string,
   scope = "",
+  prepared?: PreparedSignalPage<TraceData>,
 ): SignalListPage {
   const query = combineSearch(scope, search);
   useLiveTraceSearch(window, query);
@@ -91,27 +130,6 @@ export function useTraceListPage(
   const appendSearchResults = useSetAtom(appendTraceSearchResultsAtom);
   const store = useStore();
 
-  const fetchPage = useCallback(async ({ from, to, after, limit, search }: FetchPageArgs) => {
-    const data = await gqlClient.request(TracesPageQuery, { from, to, after, limit, search });
-    return {
-      items: data.traces.items.map(toTraceData),
-      hasNextPage: data.traces.hasNextPage,
-      endCursor: data.traces.endCursor ?? null,
-    };
-  }, []);
-  const hasTracesBefore = useCallback(
-    async (before: string) => {
-      const data = await gqlClient.request(TracesPageQuery, {
-        from: undefined,
-        to: before,
-        after: null,
-        limit: 1,
-        search: scope,
-      });
-      return data.traces.items.length > 0;
-    },
-    [scope],
-  );
   const getCurrentIds = useCallback(
     () => new Set(store.get(tracesAtom).map((trace) => trace.traceId)),
     [store],
@@ -129,15 +147,16 @@ export function useTraceListPage(
   );
 
   return useSignalListPage({
+    prepared,
     queryScope: ["traces"],
     window,
     search: query,
-    fetchPage,
+    fetchPage: fetchTracePage,
     getCurrentIds,
     replacePage,
     onAppend: appendPage,
     loadOlderBeyondWindow: !search.trim(),
     searchWithinWindow: true,
-    hasItemsBefore: hasTracesBefore,
+    hasItemsBefore: (before) => hasTracesBefore(before, scope),
   });
 }

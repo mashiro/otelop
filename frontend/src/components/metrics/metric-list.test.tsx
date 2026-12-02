@@ -506,3 +506,14 @@ it("keeps buffered rows in place while the scoped search is in flight", async ()
   expect(screen.getByText("http.requests")).toBeTruthy();
   expect(screen.queryByRole("status")).toBeNull();
 });
+
+it("keeps the scoped empty result in place when only other services have metrics", async () => {
+  const store = getDefaultStore();
+  store.set(metricsAtom, [makeMetric({ serviceName: "other" })]);
+  await routing.router.navigate({ to: ".", search: { service: "api" } });
+  render(<MetricList />);
+  const empty = screen.getByText("No matching metrics");
+  expect(screen.queryByRole("status")).toBeNull();
+  await waitFor(() => expect(store.get(metricSearchResultAtom).search).toContain("api"));
+  expect(screen.getByText("No matching metrics")).toBe(empty);
+});

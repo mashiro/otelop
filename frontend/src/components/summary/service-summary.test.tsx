@@ -262,10 +262,12 @@ describe("ServiceSummary", () => {
     const http = await screen.findByRole("region", { name: "HTTP" });
     const alert = await within(http).findByRole("alert");
     expect(alert.textContent).toContain("Could not load http.");
+    const header = within(http).getByRole("columnheader", { name: "Calls" });
 
     failing = () => false;
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
     expect(await within(http).findByText("payments.example.com")).toBeTruthy();
+    expect(within(http).getByRole("columnheader", { name: "Calls" })).toBe(header);
   });
 
   it("fails an inbound card when its figure cannot be loaded", async () => {

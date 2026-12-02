@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useLayoutEffect } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { queryClient } from "@/lib/query-client";
 import { eventWindowBounds, eventWindowKey, type EventTimeWindow } from "@/lib/event-time-window";
@@ -45,7 +45,39 @@ interface FetchPageResult<T> {
   endCursor: string | null;
 }
 
+export interface PreparedSignalPage<T> extends ReplacementPage<T> {
+  bounds: ReturnType<typeof eventWindowBounds>;
+  page: FetchPageResult<T> & { hasMore: boolean };
+}
+
+async function withOlderHistory<T>(
+  page: FetchPageResult<T>,
+  before?: string,
+  hasItemsBefore?: (before: string) => Promise<boolean>,
+) {
+  const hasMore =
+    page.hasNextPage ||
+    Boolean(before && hasItemsBefore && (await hasItemsBefore(before).catch(() => true)));
+  return { ...page, hasMore };
+}
+
+// Route loaders only read. The destination publishes the snapshot on commit,
+// so a cancelled navigation cannot replace the active tab's live buffer.
+export async function prepareSignalPage<T>(
+  window: EventTimeWindow,
+  search: string,
+  idsBeforeRequest: ReadonlySet<string>,
+  fetchPage: SignalListPageOptions<T>["fetchPage"],
+  hasItemsBefore?: (before: string) => Promise<boolean>,
+): Promise<PreparedSignalPage<T>> {
+  const bounds = eventWindowBounds(window);
+  const result = await fetchPage({ ...bounds, search, after: null, limit: SIGNAL_PAGE_SIZE });
+  const page = await withOlderHistory(result, bounds.from, hasItemsBefore);
+  return { bounds, window, idsBeforeRequest, page, items: page.items };
+}
+
 interface SignalListPageOptions<T> {
+  prepared?: PreparedSignalPage<T>;
   queryScope: readonly unknown[];
   window: EventTimeWindow;
   search: string;
@@ -81,6 +113,7 @@ export interface ReplacementPage<T> {
 // the keep-previous-data style used elsewhere (see
 // hooks/use-metric-range-points.ts).
 export function useSignalListPage<T>({
+  prepared,
   queryScope,
   window,
   search,
@@ -102,12 +135,21 @@ export function useSignalListPage<T>({
   // Resolve a relative range once per browsing scope so every cursor uses
   // the same time bounds, including when new live deliveries arrive.
   const bounds = useMemo(
-    () => (acrossHistory ? { from: undefined, to: undefined } : eventWindowBounds(window)),
-    [requestKey],
+    () =>
+      prepared?.bounds ??
+      (acrossHistory ? { from: undefined, to: undefined } : eventWindowBounds(window)),
+    [requestKey, prepared],
   );
+  useLayoutEffect(() => {
+    if (prepared) replacePage(prepared);
+  }, [prepared, replacePage]);
   const query = useInfiniteQuery(
     {
       queryKey: ["signal-pages", ...queryScope, requestKey, bounds],
+      initialData: prepared
+        ? { pages: [prepared.page], pageParams: [{ after: null, initial: true }] }
+        : undefined,
+      refetchOnMount: !prepared,
       initialPageParam: { after: null as string | null, initial: true },
       queryFn: async ({ pageParam, signal }) => {
         const beyondWindow =
@@ -120,24 +162,18 @@ export function useSignalListPage<T>({
           limit: SIGNAL_PAGE_SIZE,
           search: normalizedSearch,
         });
-        const hasOlder =
-          pageParam.initial &&
-          !page.hasNextPage &&
-          loadOlderBeyondWindow &&
-          bounds.from !== undefined &&
-          hasItemsBefore
-            ? await hasItemsBefore(bounds.from).catch(() => true)
-            : false;
+        const result = await withOlderHistory(
+          page,
+          pageParam.initial && loadOlderBeyondWindow ? bounds.from : undefined,
+          hasItemsBefore,
+        );
         // Consumers slide the render window when Query finishes. Publish the
         // rows first, and ignore requests abandoned by a scope change/unmount.
         if (!signal.aborted) {
           if (pageParam.initial) replacePage({ items: page.items, idsBeforeRequest, window });
           else onAppend(page.items);
         }
-        return {
-          ...page,
-          hasMore: page.hasNextPage || hasOlder,
-        };
+        return result;
       },
       getNextPageParam: (page) =>
         page.hasMore ? { after: page.endCursor, initial: false } : undefined,

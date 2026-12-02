@@ -7,7 +7,6 @@ import { createFilteredMetricsAtom } from "@/stores/filters";
 import { ScrollableTable } from "@/components/common/scrollable-table";
 import { SearchFilter } from "@/components/filters/search-filter";
 import { ListPanel } from "@/components/common/list-panel";
-import { EmptyMatches } from "@/components/common/empty-state";
 import { LoadMoreRow } from "@/components/common/load-more-row";
 import { BackToLatestRow } from "@/components/common/back-to-latest-row";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -31,7 +30,7 @@ function metricRowId(metric: MetricData): string {
 export function MetricList() {
   const allMetrics = useAtomValue(metricsAtom);
   const { state, search, setText } = useSignalQuery("metrics");
-  const { query: scope } = useScope();
+  const { query: scope, scope: serviceScope } = useScope();
   const searchRequest = useMetricListSearch(combineSearch(scope, search));
   const filtered = useAtomValue(
     useMemo(() => createFilteredMetricsAtom(search, scope), [search, scope]),
@@ -62,15 +61,10 @@ export function MetricList() {
     return <MetricDetail key={selectedMetric.name} />;
   }
 
-  // Only the true "nothing has ever arrived" case gets the full EmptyState;
-  // an active search must keep the toolbar (and its search box) mounted even
-  // when allMetrics is otherwise empty, matching filteredMetricsAtom's own
-  // zero-hit case below (EmptyMatches) — see stores/filters.ts's
-  // filteredMetricsAtom and hooks/use-metric-list-search.ts for the bug this
-  // guards against.
-  if (allMetrics.length === 0 && !search && state.filters.length === 0) {
-    return <EmptyState signal={SIGNALS.metrics} />;
-  }
+  const hasSearch = Boolean(search) || serviceScope.filters.some((filter) => filter.enabled);
+  // Opening the tab refreshes the service scope in the background. Keep its
+  // empty result mounted just as we keep buffered rows in place.
+  const showSearching = hasSearch && searchRequest.isSearching && metrics.length === 0;
 
   return (
     <ListPanel
@@ -87,10 +81,7 @@ export function MetricList() {
         </div>
       }
     >
-      {/* Only an empty list reports the search: a status line above buffered
-          rows would push them down and back once the search settles, which a
-          service scope triggers on every open. */}
-      {searchRequest.isSearching && metrics.length === 0 ? (
+      {showSearching ? (
         <p role="status" className="p-4 text-sm text-muted-foreground">
           Searching metrics…
         </p>
@@ -103,8 +94,11 @@ export function MetricList() {
         </div>
       ) : null}
       {metrics.length === 0 ? (
-        !searchRequest.isSearching && !searchRequest.isError ? (
-          <EmptyMatches label="metrics" />
+        !showSearching && !searchRequest.isError ? (
+          <EmptyState
+            signal={SIGNALS.metrics}
+            filtered={allMetrics.length !== 0 || hasSearch || state.filters.length > 0}
+          />
         ) : null
       ) : (
         <ScrollableTable
@@ -160,7 +154,7 @@ interface MetricRowProps {
 // Row bail-out is provided by React Compiler.
 function MetricRow({ metric, onSelect }: MetricRowProps) {
   return (
-    <TableRow tone="metric" interactive stagger onClick={() => onSelect(metric)}>
+    <TableRow tone="metric" interactive onClick={() => onSelect(metric)}>
       <TableCell emphasis="strong">{metric.serviceName || "-"}</TableCell>
       <TableCell emphasis="secondary">{metric.name}</TableCell>
       <TableCell emphasis="muted" truncate className="max-w-xs">

@@ -238,43 +238,14 @@
   animation: fade-in 0.2s ease-out forwards;
 }
 
-/* ── Staggered row animation ── */
-.stagger-row {
-  opacity: 0;
-  animation: fade-in 0.3s ease-out forwards;
+.tab-loading {
+  animation: fade-in 120ms ease-out 400ms both;
 }
-.stagger-row:nth-child(1) {
-  animation-delay: 0ms;
-}
-.stagger-row:nth-child(2) {
-  animation-delay: 20ms;
-}
-.stagger-row:nth-child(3) {
-  animation-delay: 40ms;
-}
-.stagger-row:nth-child(4) {
-  animation-delay: 60ms;
-}
-.stagger-row:nth-child(5) {
-  animation-delay: 80ms;
-}
-.stagger-row:nth-child(6) {
-  animation-delay: 100ms;
-}
-.stagger-row:nth-child(7) {
-  animation-delay: 120ms;
-}
-.stagger-row:nth-child(8) {
-  animation-delay: 140ms;
-}
-.stagger-row:nth-child(9) {
-  animation-delay: 160ms;
-}
-.stagger-row:nth-child(10) {
-  animation-delay: 180ms;
-}
-.stagger-row:nth-child(n + 11) {
-  animation-delay: 200ms;
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-loading {
+    animation-timing-function: step-end;
+  }
 }
 
 /* ── Custom scrollbar ── */

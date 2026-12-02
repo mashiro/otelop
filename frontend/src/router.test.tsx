@@ -5,7 +5,8 @@ import { createStore, Provider } from "jotai";
 import { useWebSocket } from "@/hooks/use-websocket";
 import { createAppRouter } from "./router";
 
-vi.mock("@/lib/graphql", () => ({ gqlClient: { request: async () => ({ trace: null }) } }));
+const { request } = vi.hoisted(() => ({ request: vi.fn() }));
+vi.mock("@/lib/graphql", () => ({ gqlClient: { request } }));
 vi.mock("@/hooks/use-initial-load", () => ({
   useInitialLoad: () => {},
   initialLoadOptions: { queryKey: ["router-test-bootstrap"], queryFn: async () => ({}) },
@@ -23,6 +24,12 @@ vi.mock("./components/summary/service-summary", () => ({
 }));
 let router: ReturnType<typeof createAppRouter>;
 beforeEach(async () => {
+  request.mockReset().mockResolvedValue({
+    trace: null,
+    logs: { items: [] },
+    traces: { items: [] },
+    metrics: { items: [] },
+  });
   router = createAppRouter(createMemoryHistory({ initialEntries: ["/"] }), createStore());
   await router.load();
 });
@@ -217,4 +224,44 @@ describe("application routing", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/traces"));
     expect(router.state.location.search.q).toBe("checkout");
   });
+});
+
+it.each(["Traces", "Logs", "Metrics", "Summary"])(
+  "keeps the current tab visible until the first %s result is ready",
+  async (name) => {
+    const source = name === "Summary" ? "Logs" : "Summary";
+    await show("/" + source.toLowerCase() + "?service=cold");
+    await screen.findByRole("tab", { name: source, selected: true });
+    let finish!: () => void;
+    request.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve({ traces: { items: [] }, logs: { items: [] }, metrics: { items: [] } });
+        }),
+    );
+    fireEvent.click(screen.getByRole("tab", { name }));
+    await waitFor(() => expect(finish).toBeDefined());
+    expect(screen.getByRole("tab", { name: source, selected: true })).toBeTruthy();
+    await act(async () => finish());
+    await screen.findByRole("tab", { name, selected: true });
+  },
+);
+
+it("lets a later tab win when an earlier list request finishes last", async () => {
+  await show("/summary?service=race");
+  await screen.findByText("Summary route");
+  let finish!: () => void;
+  request.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ logs: { items: [], hasNextPage: true } });
+      }),
+  );
+  fireEvent.click(screen.getByRole("tab", { name: "Logs" }));
+  await waitFor(() => expect(finish).toBeDefined());
+  fireEvent.click(screen.getByRole("tab", { name: "Metrics" }));
+  await screen.findByText("Metric route");
+  await act(async () => finish());
+  expect(screen.getByRole("tab", { name: "Metrics", selected: true })).toBeTruthy();
 });

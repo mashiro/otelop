@@ -47,3 +47,7 @@ export function serializeFilters(filters: readonly LogFilter[]) {
     disabled: filters.filter((filter) => !filter.enabled).map(serializeLogTerm),
   };
 }
+
+export function signalSearchText(state: LogQueryState) {
+  return [state.text, ...serializeFilters(state.filters).enabled].filter(Boolean).join(" ");
+}

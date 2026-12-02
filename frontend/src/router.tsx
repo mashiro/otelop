@@ -1,3 +1,7 @@
+import { combineSearch, readScope, scopeQuery } from "@/lib/scope";
+import { readFilterQuery, signalSearchText } from "@/lib/log-query-state";
+import { metricFields } from "@/lib/metric-search";
+import { traceFields } from "@/lib/trace-search";
 import { parseSpanLink } from "@/lib/span-link-selection";
 import { traceByIdOptions } from "@/hooks/use-trace-by-id";
 import { tracesAtom } from "@/stores/telemetry";
@@ -45,6 +49,26 @@ function requireService(search: SignalSearch, isLeaf: boolean) {
   }
 }
 
+function listDeps(search: SignalSearch, fields?: readonly string[]) {
+  return {
+    window: eventWindowFromSearch(search),
+    scope: scopeQuery(readScope(search)),
+    query: signalSearchText(readFilterQuery(search, fields)),
+  };
+}
+
+// A tab switch commits when its first result is ready. The existing panel
+// stays on screen while the router loads both code and data.
+const tabLoad = {
+  errorComponent: lazyRouteComponent(
+    () => import("./components/common/tab-load-error"),
+    "TabLoadError",
+  ),
+  staleReloadMode: "blocking",
+  shouldReload: false,
+  gcTime: 0,
+} as const;
+
 export function createAppRouter(history?: RouterHistory, store = getDefaultStore()) {
   const rootRoute = createRootRouteWithContext<RouterContext>()({
     component: lazyRouteComponent(() => import("./App")),
@@ -82,6 +106,15 @@ export function createAppRouter(history?: RouterHistory, store = getDefaultStore
       requireService(search, true);
       if (!preload) remember(context, "summary", { to: "/summary", search });
     },
+    ...tabLoad,
+    loaderDeps: ({ search }) => ({
+      scope: scopeQuery(readScope(search)),
+      window: eventWindowFromSearch(search),
+    }),
+    loader: async ({ deps }) => {
+      const { reportedMetricsOptions } = await import("./hooks/use-service-summary");
+      await queryClient.prefetchQuery(reportedMetricsOptions(deps.scope, deps.window));
+    },
   });
   const tracesRoute = createRoute({
     staticData: { tab: "traces" },
@@ -92,6 +125,13 @@ export function createAppRouter(history?: RouterHistory, store = getDefaultStore
       const isLeaf = matches.at(-1)?.routeId === "/traces";
       requireService(search, isLeaf);
       if (!preload && isLeaf) remember(context, "traces", { to: "/traces", search });
+    },
+    ...tabLoad,
+    loaderDeps: ({ search }) => listDeps(search, traceFields),
+    loader: async ({ context, deps, location }) => {
+      if (location.pathname !== "/traces") return;
+      const { prepareTraceList } = await import("./hooks/use-trace-list-page");
+      return prepareTraceList(context.store, deps.window, deps.query, deps.scope);
     },
   });
   const traceRoute = createRoute({
@@ -136,6 +176,13 @@ export function createAppRouter(history?: RouterHistory, store = getDefaultStore
       requireService(search, isLeaf);
       if (!preload && isLeaf) remember(context, "logs", { to: "/logs", search });
     },
+    ...tabLoad,
+    loaderDeps: ({ search }) => listDeps(search),
+    loader: async ({ context, deps, location }) => {
+      if (location.pathname !== "/logs") return;
+      const { prepareLogList } = await import("./hooks/use-log-list-page");
+      return prepareLogList(context.store, deps.window, deps.query, deps.scope);
+    },
   });
   const logRoute = createRoute({
     staticData: { tab: "logs" },
@@ -154,6 +201,18 @@ export function createAppRouter(history?: RouterHistory, store = getDefaultStore
       const isLeaf = matches.at(-1)?.routeId === "/metrics";
       requireService(search, isLeaf);
       if (!preload && isLeaf) remember(context, "metrics", { to: "/metrics", search });
+    },
+    ...tabLoad,
+    loaderDeps: ({ search }) => ({
+      query: combineSearch(
+        scopeQuery(readScope(search)),
+        signalSearchText(readFilterQuery(search, metricFields)),
+      ),
+    }),
+    loader: async ({ deps, location }) => {
+      if (location.pathname !== "/metrics" || !deps.query) return;
+      const { metricSearchOptions } = await import("./hooks/use-metric-list-search");
+      await queryClient.prefetchQuery(metricSearchOptions(deps.query));
     },
   });
   const metricRoute = createRoute({

@@ -1,6 +1,5 @@
 import { SearchX } from "lucide-react";
 import type { SignalConfig } from "@/lib/signals";
-import { Card } from "@/components/ui/card";
 import {
   Empty,
   EmptyHeader,
@@ -10,19 +9,18 @@ import {
 } from "@/components/ui/empty";
 import { SignalIcon } from "./signal-icon";
 
-export function EmptyState({ signal }: { signal: SignalConfig }) {
+export function EmptyState({ signal, filtered }: { signal: SignalConfig; filtered: boolean }) {
+  if (filtered) return <EmptyMatches label={signal.key} />;
   return (
-    <Card size="flush" className="h-full">
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia variant="signal" tone={signal.token} aria-hidden="true">
-            <SignalIcon signal={signal} />
-          </EmptyMedia>
-          <EmptyTitle>{signal.emptyTitle}</EmptyTitle>
-          <EmptyDescription>{signal.emptyHint}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    </Card>
+    <Empty>
+      <EmptyHeader>
+        <EmptyMedia variant="signal" tone={signal.token} aria-hidden="true">
+          <SignalIcon signal={signal} />
+        </EmptyMedia>
+        <EmptyTitle>{signal.emptyTitle}</EmptyTitle>
+        <EmptyDescription>{signal.emptyHint}</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
   );
 }
 

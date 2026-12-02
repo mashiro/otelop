@@ -1,3 +1,4 @@
+import { useMatch } from "@tanstack/react-router";
 import { HelpTooltip } from "@/components/common/help-tooltip";
 import {
   useScope,
@@ -19,7 +20,7 @@ import {
   EVENT_LIST_TOOLBAR_CLASSNAME,
 } from "@/components/filters/event-list-toolbar";
 import { ListPanel } from "@/components/common/list-panel";
-import { EmptyState, EmptyMatches } from "@/components/common/empty-state";
+import { EmptyState } from "@/components/common/empty-state";
 import { LoadMoreRow } from "@/components/common/load-more-row";
 import { BackToLatestRow } from "@/components/common/back-to-latest-row";
 import { Badge, BadgeDot } from "@/components/ui/badge";
@@ -42,7 +43,12 @@ export function LogList() {
   const { navigateToTrace } = useRelatedSignals();
   const { log: selectedLog, selectLog: setSelectedLog, showSurroundingLogs } = useLogSelection();
   const [window] = useTimeWindow();
-  const page = useLogListPage(window, search, { scope });
+  const prepared = useMatch({
+    from: "/logs",
+    shouldThrow: false,
+    select: (match) => match.loaderData,
+  });
+  const page = useLogListPage(window, search, { scope, prepared });
   const renderWindowMax = useAtomValue(renderWindowMaxAtom);
   const renderWindow = useRenderWindow({
     items: logs,
@@ -56,10 +62,6 @@ export function LogList() {
     page,
     items: logs,
   });
-
-  if (logCount === 0 && allLogs.length === 0 && !search && state.filters.length === 0) {
-    return <EmptyState signal={SIGNALS.logs} />;
-  }
 
   return (
     <ListPanel
@@ -77,7 +79,12 @@ export function LogList() {
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden xl:flex-row">
         {logs.length === 0 ? (
           <div className="flex min-h-0 flex-1 flex-col">
-            <EmptyMatches label="logs" />
+            <EmptyState
+              signal={SIGNALS.logs}
+              filtered={
+                logCount > 0 || allLogs.length > 0 || Boolean(search) || state.filters.length > 0
+              }
+            />
             <LoadMoreRow
               visible={canLoadMore}
               loadingMore={page.loadingMore}
@@ -158,7 +165,6 @@ function LogRow({ log, isSelected, onSelect, onNavigateToTrace }: LogRowProps) {
     <TableRow
       tone="log"
       interactive
-      stagger
       selected={isSelected}
       onClick={() => onSelect(isSelected ? null : log)}
     >
