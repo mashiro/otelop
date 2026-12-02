@@ -61,68 +61,69 @@ function TraceDetailView({ trace, onClose }: { trace: TraceData; onClose: () => 
   }
 
   return (
-    <DetailPanel
-      onClose={onClose}
-      header={
-        <>
-          <DetailHeaderText primary>
-            {trace.rootSpan?.name ?? trace.spans[0]?.name ?? "-"}
-          </DetailHeaderText>
-          {trace.serviceName && <DetailHeaderText>{trace.serviceName}</DetailHeaderText>}
-          <span className="font-mono text-xs text-muted-foreground">{shortId(trace.traceId)}</span>
-          {trace.spans.some((span) => span.statusCode === "Error") && (
-            <Badge variant="soft" size="sm" tone="destructive">
-              Error
-            </Badge>
-          )}
-          <Badge variant="soft" size="sm" tone="trace">
-            {trace.spanCount} spans
-          </Badge>
-          <span className="text-xs text-muted-foreground">
-            {new Set(trace.spans.map((span) => span.serviceName)).size} services
-          </span>
-          <span className="font-mono text-xs text-trace">{formatDuration(trace.duration)}</span>
-        </>
-      }
-      actions={
-        <>
-          <CopyJsonButton data={trace} />
-          <HelpTooltip content="Download trace as JSON">
-            <Button
-              aria-label="Download trace as JSON"
-              variant="ghost-muted"
-              size="sm"
-              onClick={() => downloadJson(trace, `trace-${trace.traceId.slice(0, 8)}.json`)}
-            >
-              <Download className="h-3.5 w-3.5" />
-            </Button>
-          </HelpTooltip>
-          <HelpTooltip content="View related logs">
-            <Button
-              aria-label="View related logs"
-              variant="ghost"
-              tone="log"
-              size="sm"
-              onClick={() => navigateToLogs(trace.traceId)}
-            >
-              <FileText className="h-3.5 w-3.5" />
-              Logs
-            </Button>
-          </HelpTooltip>
-        </>
-      }
+    // Around the panel: the tabs sit in its header, beside the actions.
+    <Tabs
+      value={view}
+      onValueChange={(value) => setView(value === "map" ? "map" : "waterfall")}
+      className="h-full gap-0"
     >
-      <Tabs
-        value={view}
-        onValueChange={(value) => setView(value === "map" ? "map" : "waterfall")}
-        className="min-h-0 flex-1 gap-0"
+      <DetailPanel
+        onClose={onClose}
+        header={
+          <>
+            <DetailHeaderText primary>
+              {trace.rootSpan?.name ?? trace.spans[0]?.name ?? "-"}
+            </DetailHeaderText>
+            {trace.serviceName && <DetailHeaderText>{trace.serviceName}</DetailHeaderText>}
+            <span className="font-mono text-xs text-muted-foreground">
+              {shortId(trace.traceId)}
+            </span>
+            {trace.spans.some((span) => span.statusCode === "Error") && (
+              <Badge variant="soft" size="sm" tone="destructive">
+                Error
+              </Badge>
+            )}
+            <Badge variant="soft" size="sm" tone="trace">
+              {trace.spanCount} spans
+            </Badge>
+            <span className="text-xs text-muted-foreground">
+              {new Set(trace.spans.map((span) => span.serviceName)).size} services
+            </span>
+            <span className="font-mono text-xs text-trace">{formatDuration(trace.duration)}</span>
+          </>
+        }
+        actions={
+          <>
+            <TabsList aria-label="Trace view" className="mr-1">
+              <TabsTrigger value="waterfall">Waterfall</TabsTrigger>
+              <TabsTrigger value="map">Map</TabsTrigger>
+            </TabsList>
+            <CopyJsonButton data={trace} />
+            <HelpTooltip content="Download trace as JSON">
+              <Button
+                aria-label="Download trace as JSON"
+                variant="ghost-muted"
+                size="sm"
+                onClick={() => downloadJson(trace, `trace-${trace.traceId.slice(0, 8)}.json`)}
+              >
+                <Download className="h-3.5 w-3.5" />
+              </Button>
+            </HelpTooltip>
+            <HelpTooltip content="View related logs">
+              <Button
+                aria-label="View related logs"
+                variant="ghost"
+                tone="log"
+                size="sm"
+                onClick={() => navigateToLogs(trace.traceId)}
+              >
+                <FileText className="h-3.5 w-3.5" />
+                Logs
+              </Button>
+            </HelpTooltip>
+          </>
+        }
       >
-        <div className="shrink-0 border-b border-border px-4 pb-1">
-          <TabsList variant="line" aria-label="Trace view">
-            <TabsTrigger value="waterfall">Waterfall</TabsTrigger>
-            <TabsTrigger value="map">Map</TabsTrigger>
-          </TabsList>
-        </div>
         {/* Kept mounted: the waterfall's collapsed spans and search are its own. */}
         <TabsContent value="waterfall" keepMounted className="flex min-h-0 flex-col">
           <TraceOverview trace={trace} range={range} onRangeChange={setRange} />
@@ -161,8 +162,8 @@ function TraceDetailView({ trace, onClose }: { trace: TraceData; onClose: () => 
             }}
           />
         </TabsContent>
-      </Tabs>
-    </DetailPanel>
+      </DetailPanel>
+    </Tabs>
   );
 }
 
