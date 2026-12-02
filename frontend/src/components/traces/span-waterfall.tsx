@@ -32,10 +32,14 @@ interface Props {
 
 export function SpanWaterfall(props: Props) {
   const { parentRef, width } = useParentSize();
+  // Hidden behind another tab the waterfall measures no width. It keeps the
+  // last one, so its collapsed spans and search are there when it returns.
+  const [shownWidth, setShownWidth] = useState(0);
+  if (width > 0 && width !== shownWidth) setShownWidth(width);
 
   return (
     <div ref={parentRef} className="h-full">
-      {width > 0 && <WaterfallInner key={props.trace.traceId} {...props} width={width} />}
+      {shownWidth > 0 && <WaterfallInner key={props.trace.traceId} {...props} width={shownWidth} />}
     </div>
   );
 }

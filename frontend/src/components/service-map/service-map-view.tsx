@@ -63,6 +63,11 @@ export function ServiceMapView({
   }
   // A failed refresh leaves the last map in place: replacing it would also
   // drop where the user had zoomed to.
+  // A call that left the map is forgotten, so its panel does not open by
+  // itself when a later poll brings the call back.
+  if (selectedId && graph && !graph.links.some((link) => link.id === selectedId)) {
+    setSelectedId(null);
+  }
   if (error && !graph) {
     return (
       <div role="alert" className="flex items-center gap-3 p-4 text-sm">
@@ -103,9 +108,6 @@ export function ServiceMapView({
   const layout = layoutServiceMap(graph);
   // A selected call can leave the window while its panel is open.
   const selected = layout.links.find((link) => link.id === selectedId) ?? null;
-  // Forgotten once gone, so its panel does not open by itself when a later
-  // poll brings the call back.
-  if (selectedId && !selected) setSelectedId(null);
   const name = (id: string) => layout.nodes.find((node) => node.id === id)?.label ?? "";
   return (
     <div className="flex min-h-0 flex-1 flex-col">

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { graphql } from "@/gql";
+import type { ServiceMapEdgeFieldsFragment } from "@/gql/graphql";
 import { gqlClient } from "@/lib/graphql";
 import { queryClient } from "@/lib/query-client";
 import { eventWindowBounds, eventWindowKey, type EventTimeWindow } from "@/lib/event-time-window";
@@ -65,7 +66,7 @@ export function useServiceMap(window: EventTimeWindow) {
 export function useTraceServiceMap(traceId: string, spanCount: number, live: boolean) {
   const { data, isPending, isError, refetch } = useQuery(
     {
-      queryKey: ["trace-service-map", traceId, spanCount],
+      queryKey: [TRACE_MAP_KEY, traceId, spanCount],
       queryFn: async () =>
         (await gqlClient.request(TraceServiceMapQuery, { traceId })).trace?.serviceMap ?? [],
       placeholderData: (previous) => previous,
@@ -75,5 +76,21 @@ export function useTraceServiceMap(traceId: string, spanCount: number, live: boo
     },
     queryClient,
   );
-  return { edges: data, loading: isPending, error: isError, retry: () => void refetch() };
+  // A placeholder lasts only while a request is pending. When the request
+  // for a new span count fails, the map of the count before is still the
+  // last result, and showing it keeps the view the user had.
+  const edges = data ?? (isError ? lastTraceMap(traceId) : undefined);
+  return { edges, loading: isPending, error: isError, retry: () => void refetch() };
+}
+
+const TRACE_MAP_KEY = "trace-service-map";
+
+function lastTraceMap(traceId: string): ServiceMapEdgeFieldsFragment[] | undefined {
+  return queryClient
+    .getQueryCache()
+    .findAll({ queryKey: [TRACE_MAP_KEY, traceId] })
+    .filter((query) => query.state.data !== undefined)
+    .toSorted((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)[0]?.state.data as
+    | ServiceMapEdgeFieldsFragment[]
+    | undefined;
 }

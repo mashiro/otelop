@@ -261,6 +261,23 @@ describe("TraceServiceMap", () => {
     expect(await screen.findByRole("group", { name: "Trace service map" })).toBeTruthy();
   });
 
+  it("keeps the map when the request for a new span count fails", async () => {
+    const view = render(<TraceServiceMap trace={trace} live onSelectSpan={() => {}} />);
+    await screen.findByRole("group", { name: "Trace service map" });
+    requestMock.mockRejectedValue(new Error("down"));
+    view.rerender(
+      <TraceServiceMap
+        trace={{ ...trace, spanCount: trace.spanCount + 1 }}
+        live
+        onSelectSpan={() => {}}
+      />,
+    );
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Could not refresh the service map.",
+    );
+    expect(screen.getByRole("group", { name: "Trace service map" })).toBeTruthy();
+  });
+
   it("closes the selected call, and nothing else, on Escape", async () => {
     const { map } = await renderMap();
     // The trace's detail around the map ignores a key that was handled.

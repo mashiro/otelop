@@ -38,6 +38,11 @@ export function operationSpan(
   edge: ServiceMapEdge,
   operation: Pick<ServiceMapOperation, "name" | "spanService" | "spanKind">,
 ): SpanData | undefined {
+  return operationSpanFinder(spans)(edge, operation);
+}
+
+// Indexes the spans once for every operation of a panel.
+export function operationSpanFinder(spans: readonly SpanData[]) {
   const byId = new Map(spans.map((span) => [span.spanId, span]));
   const children = new Map<string, SpanData[]>();
   for (const span of spans) {
@@ -63,56 +68,62 @@ export function operationSpan(
   const isRemoteCall = (span: SpanData) =>
     callsOut(span) && !!remoteTargetOf(span) && !carries(span);
 
-  const { target } = edge;
-  const isCall = (span: SpanData) => {
-    if (target.kind !== "SERVICE") {
-      const named = remoteTargetOf(span);
+  return (
+    edge: ServiceMapEdge,
+    operation: Pick<ServiceMapOperation, "name" | "spanService" | "spanKind">,
+  ): SpanData | undefined => {
+    const { target } = edge;
+    const isCall = (span: SpanData) => {
+      if (target.kind !== "SERVICE") {
+        const named = remoteTargetOf(span);
+        return (
+          named?.kind === target.kind &&
+          named.keys.every((key) => text(span, key) === (target.attributes[key] || undefined)) &&
+          !carries(span) &&
+          !callsAnotherService(span) &&
+          // Neither a wrapper around the call its child makes, nor a call the
+          // service makes to itself.
+          !childrenOf(span).some(
+            (child) =>
+              isRemoteCall(child) ||
+              callsAnotherService(child) ||
+              (child.serviceName === span.serviceName &&
+                (child.kind === "Server" || child.kind === "Consumer")),
+          )
+        );
+      }
+      if (span.serviceName === edge.source) {
+        const answers = childrenOf(span).filter((child) => child.serviceName === target.name);
+        const async =
+          span.kind === "Producer" || answers.some((child) => child.kind === "Consumer");
+        return answers.length > 0 && async === edge.async;
+      }
+      // Read from the callee only when the caller's span was not: a client
+      // or producer span carries the call's figures itself.
+      const parent = parentOf(span);
       return (
-        named?.kind === target.kind &&
-        named.keys.every((key) => text(span, key) === (target.attributes[key] || undefined)) &&
-        !carries(span) &&
-        !callsAnotherService(span) &&
-        // Neither a wrapper around the call its child makes, nor a call the
-        // service makes to itself.
-        !childrenOf(span).some(
-          (child) =>
-            isRemoteCall(child) ||
-            callsAnotherService(child) ||
-            (child.serviceName === span.serviceName &&
-              (child.kind === "Server" || child.kind === "Consumer")),
-        )
+        parent?.serviceName === edge.source &&
+        !callsOut(parent) &&
+        (span.kind === "Consumer") === edge.async
       );
-    }
-    if (span.serviceName === edge.source) {
-      const answers = childrenOf(span).filter((child) => child.serviceName === target.name);
-      const async = span.kind === "Producer" || answers.some((child) => child.kind === "Consumer");
-      return answers.length > 0 && async === edge.async;
-    }
-    // Read from the callee only when the caller's span was not: a client
-    // or producer span carries the call's figures itself.
-    const parent = parentOf(span);
-    return (
-      parent?.serviceName === edge.source &&
-      !callsOut(parent) &&
-      (span.kind === "Consumer") === edge.async
-    );
-  };
-  // A span link does not say here which service it points at, so a linking
-  // span stands in for a call only when no parent-child call matches.
-  const isLinkedCall = (span: SpanData) =>
-    edge.async &&
-    target.kind === "SERVICE" &&
-    span.serviceName === target.name &&
-    span.linkCount > 0 &&
-    parentOf(span)?.serviceName !== edge.source;
+    };
+    // A span link does not say here which service it points at, so a linking
+    // span stands in for a call only when no parent-child call matches.
+    const isLinkedCall = (span: SpanData) =>
+      edge.async &&
+      target.kind === "SERVICE" &&
+      span.serviceName === target.name &&
+      span.linkCount > 0 &&
+      parentOf(span)?.serviceName !== edge.source;
 
-  const named = spans.filter(
-    (span) =>
-      span.serviceName === operation.spanService &&
-      span.kind === operation.spanKind &&
-      span.name === operation.name,
-  );
-  return earliestSpan(named.filter(isCall)) ?? earliestSpan(named.filter(isLinkedCall));
+    const named = spans.filter(
+      (span) =>
+        span.serviceName === operation.spanService &&
+        span.kind === operation.spanKind &&
+        span.name === operation.name,
+    );
+    return earliestSpan(named.filter(isCall)) ?? earliestSpan(named.filter(isLinkedCall));
+  };
 }
 
 export function earliestSpan(spans: readonly SpanData[] | undefined): SpanData | undefined {

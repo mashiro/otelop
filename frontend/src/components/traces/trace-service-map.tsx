@@ -3,7 +3,7 @@ import { REMOTE_KIND_LABELS } from "@/components/service-map/service-map-format"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { useTraceServiceMap } from "@/hooks/use-service-map";
 import { buildServiceMap } from "@/lib/service-map";
-import { earliestSpan, operationSpan } from "@/lib/trace-call-span";
+import { earliestSpan, operationSpanFinder } from "@/lib/trace-call-span";
 import type { SpanData, TraceData } from "@/types/telemetry";
 
 export function TraceServiceMap({
@@ -29,6 +29,7 @@ export function TraceServiceMap({
   // (retention removes old spans) or for a moment (a batch on its way), and
   // the map drawn so far is better than a skeleton.
   const spansLoaded = trace.spans.length > 0 || trace.spanCount === 0;
+  const findOperationSpan = operationSpanFinder(trace.spans);
   return (
     <ServiceMapView
       // The spans bring the nodes: without them a trace of one service
@@ -62,7 +63,7 @@ export function TraceServiceMap({
         edge.errors > 0 ? `×${edge.calls} · ${edge.errors} err` : `×${edge.calls}`
       }
       onOpenOperation={(edge, operation) => {
-        const span = operationSpan(trace.spans, edge, operation);
+        const span = findOperationSpan(edge, operation);
         return span && (() => onSelectSpan(span));
       }}
     />

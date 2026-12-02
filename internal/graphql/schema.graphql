@@ -312,7 +312,8 @@ type Trace {
   with span links followed in both directions: a span this trace links to
   adds its service as a source, and a span of another trace that links into
   this one adds its service as a target. Either may have no span in this
-  trace.
+  trace. Computed per trace: select it on one trace, and use the serviceMap
+  query rather than this field on every item of traces.
   """
   serviceMap: [ServiceMapEdge!]!
 }
