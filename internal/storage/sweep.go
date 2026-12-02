@@ -29,12 +29,14 @@ func (s *Storage) SweepInterval() time.Duration { return sweepInterval }
 
 // NextSweepAt is derived from when the sweep ticker started, since it fires
 // every SweepInterval from that instant regardless of any manual Sweep
-// calls in between.
+// calls in between. The ticker and time.Since both follow the monotonic
+// clock, which can stop while the machine sleeps, so the remaining time is
+// added to the current wall-clock time rather than to the start time.
 func (s *Storage) NextSweepAt() (time.Time, bool) {
 	if s.sweepTickerStartedAt.IsZero() {
 		return time.Time{}, false
 	}
-	elapsed := time.Since(s.sweepTickerStartedAt)
-	n := elapsed/sweepInterval + 1
-	return s.sweepTickerStartedAt.Add(sweepInterval * n), true
+	now := time.Now()
+	elapsed := now.Sub(s.sweepTickerStartedAt)
+	return now.Add(sweepInterval - elapsed%sweepInterval), true
 }
