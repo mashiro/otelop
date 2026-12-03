@@ -1,5 +1,21 @@
 # Changelog
 
+## [3.0.1](https://github.com/mashiro/otelop/compare/v3.0.0...v3.0.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **deps:** update all non-major dependencies ([#515](https://github.com/mashiro/otelop/issues/515)) ([ffdfda7](https://github.com/mashiro/otelop/commit/ffdfda73b21928f8fb3c00353fda24326fa33dc3))
+* **frontend:** improve mobile details and virtualize trace waterfalls ([#522](https://github.com/mashiro/otelop/issues/522)) ([e10a5de](https://github.com/mashiro/otelop/commit/e10a5defc8be92d2116c03edb05245e74e52f24f))
+* **frontend:** prevent layout shifts when switching service tabs ([#520](https://github.com/mashiro/otelop/issues/520)) ([c8ff8e5](https://github.com/mashiro/otelop/commit/c8ff8e5f67408b665a0fbbf8df20f38f2f48430c))
+* **frontend:** simplify the service summary empty state ([#524](https://github.com/mashiro/otelop/issues/524)) ([9766272](https://github.com/mashiro/otelop/commit/976627272becf8cbadbe7f5d48604d9e2759a3e6))
+* **frontend:** suppress Chrome translation prompts ([#523](https://github.com/mashiro/otelop/issues/523)) ([aed9c3a](https://github.com/mashiro/otelop/commit/aed9c3ab7503b6a9a27703189a5cc84821771cf7))
+
+
+### Performance Improvements
+
+* reduce telemetry ingestion and GraphQL query overhead ([#525](https://github.com/mashiro/otelop/issues/525)) ([5c50231](https://github.com/mashiro/otelop/commit/5c502318d845a9e538b4095c3461f2e598932dfa))
+
 ## [3.0.0](https://github.com/mashiro/otelop/compare/v2.5.4...v3.0.0) (2026-12-02)
 
 
