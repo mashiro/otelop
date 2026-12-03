@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { ChartLine } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -51,7 +50,7 @@ export function ServiceSummary() {
     );
   }
   const plan = summaryPlan(reported);
-  if (plan.isEmpty) return <NoStandardMetrics service={service} />;
+  if (plan.isEmpty) return <NoStandardMetrics />;
   const place = (panels: readonly RuntimePanel[]) =>
     panels.map((panel) => ({ panel, limit: panelLimit(panel, reported) }));
 
@@ -124,7 +123,7 @@ const EXPECTED = [
   },
 ];
 
-function NoStandardMetrics({ service }: { service: string }) {
+function NoStandardMetrics() {
   return (
     <Card size="flush" className="flex-1 overflow-y-auto">
       <Empty>
@@ -134,23 +133,11 @@ function NoStandardMetrics({ service }: { service: string }) {
           </EmptyMedia>
           <EmptyTitle>No standard metrics from this service</EmptyTitle>
           <EmptyDescription>
-            The summary is built from OpenTelemetry semantic-convention metrics. Metrics and logs
-            that {service} sends in its own names are in the Metrics and Logs tabs.
+            The summary requires OpenTelemetry semantic-convention metrics. View this service’s
+            signals in the Traces, Metrics, and Logs tabs.
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
-          <div className="flex gap-2">
-            <Button nativeButton={false} role="link" render={<Link to="/metrics" search={true} />}>
-              Open Metrics
-            </Button>
-            <Button
-              variant="outline"
-              nativeButton={false}
-              render={<Link to="/logs" search={true} />}
-            >
-              Open Logs
-            </Button>
-          </div>
           <div className="flex w-full max-w-xl flex-col gap-2 border-t border-border pt-4 text-left text-sm">
             <p className="text-xs text-muted-foreground">
               Each section appears when the service sends

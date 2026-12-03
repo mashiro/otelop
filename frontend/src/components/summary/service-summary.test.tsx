@@ -293,8 +293,10 @@ describe("ServiceSummary", () => {
     reported = ["claude_code.token.usage"];
     await renderSummary("/summary?service=claude-code");
     expect(await screen.findByText("No standard metrics from this service")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open Metrics" }).getAttribute("href")).toContain(
-      "/metrics?service=claude-code",
-    );
+    expect(
+      screen.getByText(/View this service’s signals in the Traces, Metrics, and Logs tabs\./),
+    ).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Open Metrics" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Open Logs" })).toBeNull();
   });
 });
