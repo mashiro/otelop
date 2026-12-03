@@ -31,6 +31,9 @@ export function ScrollableTable({
     const headerTable = heading.querySelector<HTMLTableElement>("table");
     if (!viewport || !bodyTable || !headerTable) return;
 
+    const syncScroll = () => {
+      heading.scrollLeft = viewport.scrollLeft;
+    };
     const sync = () => {
       const widths = Array.from(
         bodyTable.querySelectorAll("thead th"),
@@ -40,16 +43,16 @@ export function ScrollableTable({
       headerTable.querySelectorAll("th").forEach((cell, index) => {
         cell.style.width = `${widths[index]}px`;
       });
-      heading.scrollLeft = viewport.scrollLeft;
+      syncScroll();
     };
     const observer = new ResizeObserver(sync);
     observer.observe(bodyTable);
     bodyTable.querySelectorAll("thead th").forEach((cell) => observer.observe(cell));
-    viewport.addEventListener("scroll", sync, { passive: true });
+    viewport.addEventListener("scroll", syncScroll, { passive: true });
     sync();
     return () => {
       observer.disconnect();
-      viewport.removeEventListener("scroll", sync);
+      viewport.removeEventListener("scroll", syncScroll);
     };
   }, []);
 

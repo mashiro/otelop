@@ -46,16 +46,16 @@ function App() {
   };
 
   return (
-    <div className="flex h-screen flex-col bg-background text-foreground">
+    <div className="flex h-dvh flex-col bg-background text-foreground">
       <Header />
       {activeTab ? (
         <Tabs
           value={activeTab}
           onValueChange={(v) => setActiveTab(v as ServiceTab)}
-          className="flex flex-1 flex-col gap-3 overflow-hidden px-5 pb-4 pt-3"
+          className="flex flex-1 flex-col gap-2 overflow-hidden px-2 pb-2 pt-2 sm:gap-3 sm:px-5 sm:pb-4 sm:pt-3"
         >
           <ServiceHeader tab={activeTab} />
-          <TabsList variant="pill" className="shrink-0">
+          <TabsList variant="pill" className="max-w-full shrink-0">
             {SERVICE_TABS.map((tab) => (
               <TabsTrigger key={tab.key} value={tab.key} size="lg" tone={tab.tone}>
                 {tab.label}
@@ -70,7 +70,7 @@ function App() {
           </TabsContent>
         </Tabs>
       ) : (
-        <main className="flex flex-1 flex-col overflow-hidden px-5 pb-4 pt-5">
+        <main className="flex flex-1 flex-col overflow-hidden px-2 pb-2 pt-3 sm:px-5 sm:pb-4 sm:pt-5">
           <Outlet />
         </main>
       )}

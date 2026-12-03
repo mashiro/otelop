@@ -1,3 +1,5 @@
+vi.mock("@/hooks/use-breakpoint", () => ({ useBreakpoint: () => true }));
+
 import { createTestRouter } from "@/test/router";
 import type { ReactElement } from "react";
 let routing: Awaited<ReturnType<typeof createTestRouter>>;

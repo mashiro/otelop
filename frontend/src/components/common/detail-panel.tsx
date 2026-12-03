@@ -20,8 +20,8 @@ export function DetailPanel({ header, actions, onClose, children }: DetailPanelP
   return (
     <Card size="flush" className="h-full">
       <CardHeader className="shrink-0">
-        <div className="flex w-full flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex w-full flex-col gap-2 border-b border-border px-4 py-2.5 @min-[48rem]/card-header:flex-row @min-[48rem]/card-header:items-center @min-[48rem]/card-header:justify-between">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 whitespace-nowrap @min-[48rem]/card-header:flex-1">
             <Button
               variant="ghost-muted"
               size="icon-sm"
@@ -34,7 +34,9 @@ export function DetailPanel({ header, actions, onClose, children }: DetailPanelP
             </Button>
             {header}
           </div>
-          {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
+          {actions && (
+            <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1">{actions}</div>
+          )}
         </div>
       </CardHeader>
       <CardContent className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</CardContent>
