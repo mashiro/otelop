@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { describe, it, expect, vi, afterEach } from "vite-plus/test";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vite-plus/test";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { DetailSidebar } from "./detail-sidebar";
 import { useKeyboardShortcut } from "@/hooks/use-keyboard-shortcut";
 
@@ -13,9 +13,37 @@ vi.mock("@/components/ui/scroll-area", () => ({
   ),
 }));
 
+const layout = vi.hoisted(() => ({ desktop: true }));
+vi.mock("@/hooks/use-breakpoint", () => ({ useBreakpoint: () => layout.desktop }));
+beforeEach(() => {
+  layout.desktop = true;
+});
 afterEach(cleanup);
 
 describe("DetailSidebar", () => {
+  it("uses a dismissible dialog on mobile without closing the enclosing trace", async () => {
+    layout.desktop = false;
+    const close = vi.fn();
+    const panelClose = vi.fn();
+    function Panel() {
+      useKeyboardShortcut("Escape", panelClose);
+      return (
+        <DetailSidebar title="Payment" tone="trace" onClose={close}>
+          <p>Attributes</p>
+        </DetailSidebar>
+      );
+    }
+    render(<Panel />);
+    const dialog = await screen.findByRole("dialog", { name: "Payment" });
+    expect(dialog.textContent).toContain("Attributes");
+    expect(document.activeElement).not.toBe(
+      screen.getByRole("heading", { name: "Payment", level: 3 }),
+    );
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+    expect(panelClose).not.toHaveBeenCalled();
+  });
+
   it("renders the title, tone color, and children", () => {
     render(
       <DetailSidebar title="Span Details" tone="trace" onClose={() => {}}>

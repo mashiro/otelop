@@ -1,13 +1,99 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { makeSpan, makeTrace } from "@/test/factories";
 import { SpanWaterfall } from "./span-waterfall";
 
+const size = vi.hoisted(() => ({ width: 900, height: 600 }));
 vi.mock("@visx/responsive", () => ({
-  useParentSize: () => ({ parentRef: { current: null }, width: 900, height: 600 }),
+  useParentSize: () => ({ parentRef: { current: null }, ...size }),
 }));
+beforeEach(() => {
+  size.width = 900;
+  size.height = 600;
+});
 
 describe("SpanWaterfall interactions", () => {
+  it("preserves the top row and its offset across compact breakpoint changes", () => {
+    const spans = Array.from({ length: 500 }, (_, i) =>
+      makeSpan({ spanId: String(i), name: `operation-${i}` }),
+    );
+    const trace = makeTrace({ spans });
+    const props = { trace, selectedSpan: null, onSelectSpan: vi.fn() };
+    const { rerender } = render(<SpanWaterfall {...props} />);
+    const viewport = screen
+      .getByLabelText("Span rows")
+      .querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+    viewport.scrollTop = 100 * 32 + 7;
+    fireEvent.scroll(viewport);
+    size.width = 420;
+    rerender(<SpanWaterfall {...props} />);
+    expect(viewport.scrollTop).toBe(100 * 44 + 7);
+    expect(screen.getByRole("button", { name: "operation-100 timeline" })).toBeTruthy();
+    size.width = 900;
+    rerender(<SpanWaterfall {...props} />);
+    expect(viewport.scrollTop).toBe(100 * 32 + 7);
+  });
+
+  it("bounds mounted rows for large traces and reveals a distant selected span", () => {
+    const spans = Array.from({ length: 2000 }, (_, i) =>
+      makeSpan({ spanId: String(i), name: `operation-${i}` }),
+    );
+    const trace = makeTrace({ spans, spanCount: spans.length });
+    const { rerender } = render(
+      <SpanWaterfall trace={trace} selectedSpan={null} onSelectSpan={vi.fn()} />,
+    );
+    expect(screen.getAllByRole("button", { name: / timeline$/ }).length).toBeLessThan(80);
+    rerender(<SpanWaterfall trace={trace} selectedSpan={spans[1500]} onSelectSpan={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "operation-1500 timeline" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: / timeline$/ }).length).toBeLessThan(80);
+  });
+
+  it("keeps visible selections and collapsed branches at the current scroll position", () => {
+    const spans = Array.from({ length: 200 }, (_, i) =>
+      makeSpan({ spanId: String(i), name: `operation-${i}`, parentSpanId: i === 54 ? "53" : "" }),
+    );
+    const trace = makeTrace({ spans });
+    const { rerender } = render(
+      <SpanWaterfall trace={trace} selectedSpan={null} onSelectSpan={vi.fn()} />,
+    );
+    const viewport = screen
+      .getByLabelText("Span rows")
+      .querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+    Object.defineProperty(viewport, "clientHeight", { configurable: true, value: 320 });
+    viewport.scrollTop = 50 * 32;
+    fireEvent.scroll(viewport);
+    rerender(<SpanWaterfall trace={trace} selectedSpan={spans[52]} onSelectSpan={vi.fn()} />);
+    expect(viewport.scrollTop).toBe(50 * 32);
+    fireEvent.click(screen.getByRole("button", { name: "Collapse operation-53" }));
+    expect(viewport.scrollTop).toBe(50 * 32);
+    expect(screen.queryByRole("button", { name: "operation-54 timeline" })).toBeNull();
+    rerender(<SpanWaterfall trace={trace} selectedSpan={spans[100]} onSelectSpan={vi.fn()} />);
+    expect(viewport.scrollTop).toBe(100 * 32 - 320);
+  });
+
+  it("retains the measured name width when wider rows leave the virtual window", () => {
+    const spans = Array.from({ length: 200 }, (_, i) =>
+      makeSpan({ spanId: String(i), name: `operation-${i}` }),
+    );
+    render(
+      <SpanWaterfall trace={makeTrace({ spans })} selectedSpan={null} onSelectSpan={vi.fn()} />,
+    );
+    const content = screen.getByLabelText("Span tree").firstElementChild as HTMLElement;
+    let naturalWidth = 900;
+    Object.defineProperty(content, "scrollWidth", { configurable: true, get: () => naturalWidth });
+    const viewport = screen
+      .getByLabelText("Span rows")
+      .querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+    viewport.scrollTop = 9 * 32;
+    fireEvent.scroll(viewport);
+    expect(content.style.getPropertyValue("--names-width")).toBe("max(100%, 900px)");
+    naturalWidth = 300;
+    viewport.scrollTop = 100 * 32;
+    fireEvent.scroll(viewport);
+    expect(screen.queryByRole("button", { name: "operation-0 timeline" })).toBeNull();
+    expect(content.style.getPropertyValue("--names-width")).toBe("max(100%, 900px)");
+  });
+
   const parent = makeSpan({ spanId: "parent", name: "checkout" });
   const child = makeSpan({
     spanId: "child",
@@ -17,6 +103,25 @@ describe("SpanWaterfall interactions", () => {
   });
   const sibling = makeSpan({ spanId: "sibling", name: "background job" });
   const trace = makeTrace({ spans: [parent, child, sibling], spanCount: 3 });
+
+  it("mounts a distant span when opening its URL directly", () => {
+    const spans = Array.from({ length: 500 }, (_, i) =>
+      makeSpan({ spanId: String(i), name: `operation-${i}` }),
+    );
+    render(
+      <SpanWaterfall
+        trace={makeTrace({ spans })}
+        selectedSpan={spans[450]}
+        onSelectSpan={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "operation-450 timeline" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "operation-0 timeline" })).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Find span" }), {
+      target: { value: "operation-0" },
+    });
+    expect(screen.getByRole("button", { name: "operation-0 timeline" })).toBeTruthy();
+  });
 
   it("collapses only descendants without selecting a span", () => {
     const select = vi.fn();

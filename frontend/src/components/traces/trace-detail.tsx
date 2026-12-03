@@ -265,6 +265,7 @@ function SpanDetail({ span, traceStart }: { span: SpanData; traceStart: bigint }
         </Alert>
       )}
       <DetailFields title="Overview">
+        <Field label="Operation" value={span.name} action={action("name", span.name)} />
         <Field
           action={action("service_name", span.serviceName)}
           label="Service"

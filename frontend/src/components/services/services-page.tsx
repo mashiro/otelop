@@ -80,7 +80,7 @@ export function ServicesPage() {
             placeholder="Search services…"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            className="w-60"
+            className="min-w-0 flex-1 sm:w-60 sm:flex-none"
           />
           <EventWindowControls />
         </div>

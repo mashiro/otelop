@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useLayoutEffect, type CSSProperties } from "react";
 import { useParentSize } from "@visx/responsive";
 import { ChevronDown, ChevronRight, CircleAlert, Search, Link2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -36,7 +36,7 @@ interface Props {
 }
 
 export function SpanWaterfall(props: Props) {
-  const { parentRef, width } = useParentSize();
+  const { parentRef, width, height } = useParentSize();
   // Hidden behind another tab the waterfall measures no width. It keeps the
   // last one, so its collapsed spans and search are there when it returns.
   const [shownWidth, setShownWidth] = useState(0);
@@ -44,7 +44,9 @@ export function SpanWaterfall(props: Props) {
 
   return (
     <div ref={parentRef} className="h-full">
-      {shownWidth > 0 && <WaterfallInner key={props.trace.traceId} {...props} width={shownWidth} />}
+      {shownWidth > 0 && (
+        <WaterfallInner key={props.trace.traceId} {...props} width={shownWidth} height={height} />
+      )}
     </div>
   );
 }
@@ -56,8 +58,9 @@ function WaterfallInner({
   selectedSpan,
   reveal,
   width,
+  height,
   range = [0, 100],
-}: Props & { width: number }) {
+}: Props & { width: number; height: number }) {
   const selectedRowRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     selectedRowRef.current?.scrollIntoView?.({ block: "nearest" });
@@ -101,8 +104,70 @@ function WaterfallInner({
   const viewEnd = (totalNs * range[1]) / 100;
   const viewDuration = Math.max(1, viewEnd - viewStart);
   const formatTick = createDurationFormatter(Math.min(viewDuration, totalNs));
-  const labelWidth = Math.min(260, Math.max(150, width * 0.27));
-  const serviceWidth = width < 650 ? 100 : 140;
+  const compact = width < 640;
+  const rowHeight = compact ? 44 : 32;
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const [scroll, setScroll] = useState({
+    top:
+      Math.max(
+        0,
+        visibleSpans.findIndex(({ span }) => span.spanId === selectedId),
+      ) * rowHeight,
+    selectedId,
+    revealed,
+    search,
+    errorsOnly,
+    rowHeight,
+  });
+  const resized = scroll.rowHeight !== rowHeight;
+  let top = resized
+    ? Math.floor(scroll.top / scroll.rowHeight) * rowHeight +
+      Math.min(scroll.top % scroll.rowHeight, rowHeight - 1)
+    : scroll.top;
+  const reset = scroll.search !== search || scroll.errorsOnly !== errorsOnly;
+  const selectionChanged = scroll.selectedId !== selectedId || scroll.revealed !== revealed;
+  if (reset || selectionChanged || resized) {
+    top = reset && !selectionChanged ? 0 : top;
+    const index = visibleSpans.findIndex(({ span }) => span.spanId === selectedId);
+    if (selectionChanged && index >= 0) {
+      const viewportHeight = viewportRef.current?.clientHeight || Math.max(height, 320);
+      const rowTop = index * rowHeight;
+      if (rowTop < top) top = rowTop;
+      else if (rowTop + rowHeight > top + viewportHeight) {
+        top = rowTop + rowHeight - viewportHeight;
+      }
+    }
+    setScroll({ top, selectedId, revealed, search, errorsOnly, rowHeight });
+  }
+  // Synchronize programmatic reveals with the native scrollbar, without a second state update.
+  useLayoutEffect(() => {
+    if (viewportRef.current && viewportRef.current.scrollTop !== top) {
+      viewportRef.current.scrollTop = top;
+    }
+  }, [top]);
+  const windowSize = Math.ceil(Math.max(height, 320) / rowHeight) + 16;
+  const first = Math.min(
+    Math.max(0, Math.floor(top / rowHeight) - 8),
+    Math.max(0, visibleSpans.length - windowSize),
+  );
+  const rows = visibleSpans.slice(first, first + windowSize);
+  const namesRef = useRef<HTMLDivElement | null>(null);
+  const widestNames = useRef(0);
+  // Unmounting a wide row must not shrink the horizontal scroll range.
+  useLayoutEffect(() => {
+    const content = namesRef.current;
+    if (!content) return;
+    widestNames.current = Math.max(widestNames.current, content.scrollWidth);
+    content.style.setProperty("--names-width", `max(100%, ${widestNames.current}px)`);
+  }, [first, rows.length, compact, search, errorsOnly, collapsedSet, trace.spans]);
+  const rowPadding = {
+    "--row-top": `${first * rowHeight}px`,
+    "--row-bottom": `${Math.max(0, visibleSpans.length - first - rows.length) * rowHeight + 12}px`,
+  } as CSSProperties;
+  const labelWidth = compact
+    ? Math.round(width * 0.45)
+    : Math.min(260, Math.max(150, width * 0.27));
+  const serviceWidth = compact ? 0 : width < 650 ? 100 : 140;
   const timelineWidth = Math.max(0, width - labelWidth - serviceWidth - 24);
   const tickCount = Math.min(5, Math.max(1, Math.floor(timelineWidth / 100)));
   const gridTemplateColumns = `${labelWidth}px ${serviceWidth}px minmax(0, 1fr)`;
@@ -152,7 +217,12 @@ function WaterfallInner({
         style={{ gridTemplateColumns }}
       >
         <span className="flex items-center px-2 text-xs font-medium">Operation / Span</span>
-        <span className="flex items-center border-x border-border px-3 text-xs font-medium">
+        <span
+          className={cn(
+            "flex items-center border-x border-border px-3 text-xs font-medium",
+            compact && "invisible overflow-hidden px-0",
+          )}
+        >
           Service
         </span>
         <div className="relative mx-3 font-mono">
@@ -194,15 +264,26 @@ function WaterfallInner({
       {visibleSpans.length === 0 && (
         <p className="p-4 text-sm text-muted-foreground">No matching spans.</p>
       )}
-      <ScrollArea className="min-h-0 flex-1" aria-label="Span rows">
+      <ScrollArea
+        className="min-h-0 flex-1"
+        aria-label="Span rows"
+        viewportProps={{
+          ref: viewportRef,
+          onScroll: (event) => setScroll({ ...scroll, top: event.currentTarget.scrollTop }),
+        }}
+      >
         <div className="grid min-h-full" style={{ gridTemplateColumns }}>
           <ScrollAreaPrimitive.Root className="relative flex min-w-0 flex-col">
             <ScrollAreaPrimitive.Viewport
               aria-label="Span tree"
               className="flex-1 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             >
-              <ScrollAreaPrimitive.Content className="w-max min-w-full! pb-3">
-                {visibleSpans.map(({ span, depth, hasChildren }) => {
+              <ScrollAreaPrimitive.Content
+                ref={namesRef}
+                className="w-max min-w-(--names-width)! pt-(--row-top) pb-(--row-bottom)"
+                style={rowPadding}
+              >
+                {rows.map(({ span, depth, hasChildren }) => {
                   const isSelected = selectedSpan?.spanId === span.spanId;
                   const isError = span.statusCode === "Error";
                   const color = isError ? ERROR_COLOR : serviceColorMap.get(span.serviceName)!;
@@ -210,7 +291,8 @@ function WaterfallInner({
                   return (
                     <div
                       key={span.spanId}
-                      className="relative h-8"
+                      className="relative"
+                      style={{ height: rowHeight }}
                       onMouseEnter={() => setHoveredSpanId(span.spanId)}
                       onMouseLeave={() => setHoveredSpanId(null)}
                     >
@@ -247,6 +329,11 @@ function WaterfallInner({
                             )}
                           >
                             {span.name}
+                            {compact && (
+                              <span className="block text-2xs text-muted-foreground">
+                                {span.serviceName || "unknown"}
+                              </span>
+                            )}
                           </span>
                           {isError && (
                             <CircleAlert
@@ -306,33 +393,46 @@ function WaterfallInner({
             </ScrollAreaPrimitive.Viewport>
             <ScrollBar orientation="horizontal" className="sticky! bottom-0 -mt-2.5 shrink-0" />
           </ScrollAreaPrimitive.Root>
-          <div className="min-w-0 border-x border-border pb-3" aria-label="Span services">
-            {visibleSpans.map(({ span }) => (
-              <Tooltip key={span.spanId}>
-                <TooltipTrigger
-                  aria-label={`${span.name} service ${span.serviceName}`}
-                  onClick={() => onSelectSpan(span)}
-                  onMouseEnter={() => setHoveredSpanId(span.spanId)}
-                  onMouseLeave={() => setHoveredSpanId(null)}
-                  render={
-                    <SpanRowButton
-                      variant="service"
-                      hovered={hoveredSpanId === span.spanId}
-                      selected={selectedSpan?.spanId === span.spanId}
+          <div
+            className={cn(
+              "min-w-0 border-x border-border pt-(--row-top) pb-(--row-bottom)",
+              compact && "invisible overflow-hidden",
+            )}
+            style={rowPadding}
+            aria-label="Span services"
+            aria-hidden={compact || undefined}
+          >
+            {!compact &&
+              rows.map(({ span }) => (
+                <Tooltip key={span.spanId}>
+                  <TooltipTrigger
+                    aria-label={`${span.name} service ${span.serviceName}`}
+                    onClick={() => onSelectSpan(span)}
+                    onMouseEnter={() => setHoveredSpanId(span.spanId)}
+                    onMouseLeave={() => setHoveredSpanId(null)}
+                    render={
+                      <SpanRowButton
+                        variant="service"
+                        hovered={hoveredSpanId === span.spanId}
+                        selected={selectedSpan?.spanId === span.spanId}
+                      />
+                    }
+                  >
+                    <span
+                      className="size-2 shrink-0 rounded-full"
+                      style={{ background: serviceColorMap.get(span.serviceName) }}
                     />
-                  }
-                >
-                  <span
-                    className="size-2 shrink-0 rounded-full"
-                    style={{ background: serviceColorMap.get(span.serviceName) }}
-                  />
-                  <span className="truncate">{span.serviceName || "unknown"}</span>
-                </TooltipTrigger>
-                <TooltipContent>{span.serviceName || "unknown"}</TooltipContent>
-              </Tooltip>
-            ))}
+                    <span className="truncate">{span.serviceName || "unknown"}</span>
+                  </TooltipTrigger>
+                  <TooltipContent>{span.serviceName || "unknown"}</TooltipContent>
+                </Tooltip>
+              ))}
           </div>
-          <div className="relative min-w-0 bg-muted/20 pb-3" aria-label="Span timeline">
+          <div
+            className="relative min-w-0 bg-muted/20 pt-(--row-top) pb-(--row-bottom)"
+            style={rowPadding}
+            aria-label="Span timeline"
+          >
             <div className="pointer-events-none absolute inset-y-0 inset-x-3" aria-hidden="true">
               {Array.from({ length: tickCount + 1 }, (_, i) => (
                 <span
@@ -345,7 +445,7 @@ function WaterfallInner({
                 />
               ))}
             </div>
-            {visibleSpans.map(({ span }) => {
+            {rows.map(({ span }) => {
               const isSelected = selectedSpan?.spanId === span.spanId;
               const isError = span.statusCode === "Error";
               const color = isError ? ERROR_COLOR : serviceColorMap.get(span.serviceName)!;
@@ -382,10 +482,11 @@ function WaterfallInner({
                   aria-pressed={isSelected}
                   onClick={() => onSelectSpan(span)}
                   className={cn(
-                    "relative block h-8 w-full cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                    "relative block w-full cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                     hoveredSpanId === span.spanId && "bg-trace/5",
                   )}
                   style={{
+                    height: rowHeight,
                     background: isSelected
                       ? "color-mix(in oklch, var(--trace) 10%, transparent)"
                       : undefined,

@@ -1,6 +1,9 @@
+import { HelpTooltip } from "./help-tooltip";
 import type { ReactNode } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { useBreakpoint } from "@/hooks/use-breakpoint";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useKeyboardShortcut } from "@/hooks/use-keyboard-shortcut";
 import { cn } from "@/lib/utils";
@@ -41,41 +44,75 @@ export function DetailSidebar({
   closeLabel = "Close details",
   children,
 }: DetailSidebarProps) {
+  const desktop = useBreakpoint("sm");
+
   // Nested inside a DetailPanel that also listens for Escape (see
   // detail-panel.tsx): capture phase makes this, the innermost visible
   // layer, see and consume the key first, so one Escape closes only the
   // sidebar instead of both levels at once.
   useKeyboardShortcut("Escape", onClose, { capture: true });
 
-  return (
-    <div className="h-[45%] min-h-0 shrink-0 border-t border-border xl:h-auto xl:w-105 xl:border-t-0 xl:border-l">
-      <div className="flex h-full flex-col">
-        <div className="group/filter-field flex items-center justify-between border-b border-border px-4 py-2">
-          <h3 className={cn("min-w-0 break-words text-sm font-semibold", titleToneClasses[tone])}>
+  const closeButton = (
+    <Button
+      variant="ghost-muted"
+      size="icon-xs"
+      onClick={desktop ? onClose : undefined}
+      aria-label={closeLabel}
+      aria-keyshortcuts="Escape"
+      title={`${closeLabel} (Esc)`}
+    >
+      <X />
+    </Button>
+  );
+  const content = (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="group/filter-field flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-2">
+        <HelpTooltip content={title}>
+          <h3
+            tabIndex={desktop ? 0 : undefined}
+            className={cn("min-w-0 flex-1 truncate text-sm font-semibold", titleToneClasses[tone])}
+          >
             {title}
           </h3>
-          <div className="flex shrink-0 items-center gap-1">
-            {actions}
-            <Button
-              variant="ghost-muted"
-              size="icon-xs"
-              onClick={onClose}
-              aria-label={closeLabel}
-              aria-keyshortcuts="Escape"
-              title={`${closeLabel} (Esc)`}
-            >
-              <X />
-            </Button>
-          </div>
+        </HelpTooltip>
+        <div className="flex shrink-0 items-center gap-1">
+          {actions}
+          {desktop ? closeButton : <DialogClose render={closeButton} />}
         </div>
-        {scrollable ? (
-          <ScrollArea className="min-h-0 flex-1">
-            <div className="animate-slide-up-fade flex flex-col gap-4 p-4">{children}</div>
-          </ScrollArea>
-        ) : (
-          children
-        )}
       </div>
+      {scrollable ? (
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="animate-slide-up-fade flex flex-col gap-4 p-4">{children}</div>
+        </ScrollArea>
+      ) : (
+        children
+      )}
+    </div>
+  );
+
+  if (!desktop) {
+    return (
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+      >
+        <DialogContent
+          className="flex h-5/6 flex-col overflow-hidden"
+          showCloseButton={false}
+          initialFocus={false}
+        >
+          <DialogTitle className="sr-only">{title}</DialogTitle>
+          {content}
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
+  return (
+    <div className="h-[45%] min-h-0 shrink-0 border-t border-border xl:h-auto xl:w-105 xl:border-t-0 xl:border-l">
+      {content}
     </div>
   );
 }

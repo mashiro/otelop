@@ -1,3 +1,5 @@
+vi.mock("@/hooks/use-breakpoint", () => ({ useBreakpoint: () => true }));
+
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createStore } from "jotai";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -87,6 +89,12 @@ describe("trace views", () => {
 });
 
 describe("span detail navigation", () => {
+  it("keeps the full operation name in the scrollable details when the heading is truncated", async () => {
+    await setup("/traces/t1/spans/s1");
+    const label = screen.getByText("Operation");
+    expect(label.nextElementSibling?.textContent).toBe("GET /api");
+  });
+
   it("opens links from their owning waterfall row without nesting another detail view", async () => {
     await setup("/traces/t1");
     fireEvent.click(screen.getByRole("button", { name: "Links for GET /api (2)" }));
