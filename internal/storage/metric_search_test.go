@@ -42,7 +42,7 @@ func TestMetricFilters(t *testing.T) {
 		{"service_name:missing", 0}, {"name:\"http.*\"", 0},
 	} {
 		t.Run(tc.search, func(t *testing.T) {
-			got, _, err := s.MetricsPageSearch(ctx, now.Add(-time.Hour), now.Add(time.Hour), nil, 0, tc.search)
+			got, _, err := s.MetricsPageSearch(ctx, now.Add(-time.Hour), now.Add(time.Hour), nil, 0, tc.search, true)
 			if err != nil {
 				t.Fatal(err)
 			}

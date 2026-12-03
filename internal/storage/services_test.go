@@ -221,7 +221,7 @@ func assertServiceCountsMatchLists(t *testing.T, s *Storage, got []ServiceSummar
 		if err != nil {
 			t.Fatal(err)
 		}
-		metrics, _, err := s.MetricsPageSearch(ctx, from, to, nil, 0, search)
+		metrics, _, err := s.MetricsPageSearch(ctx, from, to, nil, 0, search, true)
 		if err != nil {
 			t.Fatal(err)
 		}

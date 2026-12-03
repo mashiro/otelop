@@ -442,6 +442,9 @@ only their target leaves the recorded reference available for investigation.
 
 ### Read an overview
 
+Queries that select only metric metadata (such as `name` and `unit`) skip
+the point-count and latest-value calculations.
+
 Use `latestValue` and `pointCount` when a summary or current glance value is
 enough. The server resolves both for the whole page without returning point
 history, so do not request `dataPoints` for every item of a metrics page:

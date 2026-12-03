@@ -682,7 +682,7 @@ func TestMetricsPageSearch_FiltersNames(t *testing.T) {
 	s.AddMetrics(ctx, buildCumulativeSum("queue.depth", "worker", 1, now))
 	s.Sync()
 
-	items, hasNextPage, err := s.MetricsPageSearch(ctx, now.Add(-time.Hour), now.Add(time.Hour), nil, 0, "REQUEST")
+	items, hasNextPage, err := s.MetricsPageSearch(ctx, now.Add(-time.Hour), now.Add(time.Hour), nil, 0, "REQUEST", true)
 	if err != nil {
 		t.Fatalf("MetricsPageSearch: %v", err)
 	}
@@ -700,7 +700,7 @@ func TestMetricsPageSearch_DoesNotMatchMetadata(t *testing.T) {
 	s.AddMetrics(ctx, md)
 	s.Sync()
 	for _, query := range []string{"frontend", "sum", "traffic"} {
-		items, _, err := s.MetricsPageSearch(ctx, now.Add(-time.Hour), now.Add(time.Hour), nil, 100, query)
+		items, _, err := s.MetricsPageSearch(ctx, now.Add(-time.Hour), now.Add(time.Hour), nil, 100, query, true)
 		if err != nil || len(items) != 0 {
 			t.Fatalf("%s: items=%v err=%v", query, items, err)
 		}

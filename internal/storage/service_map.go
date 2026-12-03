@@ -80,7 +80,13 @@ type ServiceMapEdge struct {
 // are followed.
 const serviceMapQuery = `
 WITH scope_traces AS (%s),
-projected AS (
+-- Both directions matter: consumers outside the scope can answer its producers.
+scope_links AS MATERIALIZED (
+	SELECT * FROM span_links
+	WHERE source_trace_id IN (SELECT trace_id FROM scope_traces)
+		OR trace_id IN (SELECT trace_id FROM scope_traces)
+),
+projected AS NOT MATERIALIZED (
 	SELECT
 		sp.trace_id, sp.span_id, coalesce(sp.parent_span_id, '') AS parent_span_id, sp.name, coalesce(sp.kind, '') AS kind,
 		(epoch_ns(sp.end_ts) - epoch_ns(sp.start_ts)) / 1000000.0 AS duration_ms,
@@ -91,7 +97,9 @@ projected AS (
 		sp.attributes
 	FROM spans sp
 	JOIN resources r ON r.resource_hash = sp.resource_hash
+	-- Bound this shared input before the optimizer factors it into a full-store join.
 	WHERE r.service_name <> ''
+		AND sp.trace_id IN (SELECT trace_id FROM scope_traces UNION SELECT source_trace_id FROM scope_links)
 ),
 -- Materialized: every later step reads it, and the attribute lookups are the
 -- expensive part of the query.
@@ -137,13 +145,14 @@ pairs AS (
 owners AS (
 	SELECT sp.trace_id, sp.span_id, coalesce(sp.parent_span_id, '') AS parent_span_id, r.service_name
 	FROM spans sp JOIN resources r ON r.resource_hash = sp.resource_hash
+	WHERE sp.trace_id IN (SELECT trace_id FROM scope_links UNION SELECT source_trace_id FROM scope_links)
 ),
 links AS (
 	SELECT DISTINCT
 		h.trace_id, h.span_id, t.service_name AS source, h.service AS target,
 		h.name AS op_name, h.kind AS op_kind, h.duration_ms, h.failed
 	FROM holders h
-	JOIN span_links l ON l.source_trace_id = h.trace_id AND l.source_span_id = h.span_id
+	JOIN scope_links l ON l.source_trace_id = h.trace_id AND l.source_span_id = h.span_id
 	JOIN owners t ON t.trace_id = l.trace_id AND t.span_id = l.span_id
 	LEFT JOIN owners hp ON hp.trace_id = h.trace_id AND hp.span_id = h.parent_span_id
 	-- The linked span already calls this service as a parent: a span deeper
@@ -177,7 +186,7 @@ named AS (
 linked AS (
 	SELECT DISTINCT c.trace_id, c.span_id
 	FROM named c
-	JOIN span_links l ON l.trace_id = c.trace_id AND l.span_id = c.span_id
+	JOIN scope_links l ON l.trace_id = c.trace_id AND l.span_id = c.span_id
 	JOIN owners o ON o.trace_id = l.source_trace_id AND o.span_id = l.source_span_id
 	WHERE o.service_name <> '' AND o.service_name <> c.service
 ),
@@ -255,7 +264,7 @@ const (
 	SELECT *, false AS outside FROM s
 	UNION
 	SELECT p.* EXCLUDE (attributes), NULL, NULL, NULL, NULL, NULL, true FROM projected p
-	JOIN span_links l ON l.source_trace_id = p.trace_id AND l.source_span_id = p.span_id
+	JOIN scope_links l ON l.source_trace_id = p.trace_id AND l.source_span_id = p.span_id
 	JOIN scope_traces w ON w.trace_id = l.trace_id
 	ANTI JOIN scope_traces own ON own.trace_id = p.trace_id`
 )

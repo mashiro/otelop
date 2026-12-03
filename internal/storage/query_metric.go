@@ -161,12 +161,13 @@ LIMIT ?
 // service+metric name pair, most-recently-active first), fetching one extra
 // group to report whether another page exists without an exact count.
 func (s *Storage) MetricsPage(ctx context.Context, from, to time.Time, after *MetricCursor, limit int) ([]MetricSummary, bool, error) {
-	return s.MetricsPageSearch(ctx, from, to, after, limit, "")
+	return s.MetricsPageSearch(ctx, from, to, after, limit, "", true)
 }
 
 // MetricsPageSearch is MetricsPage with a case-insensitive substring search
 // over metric names and structured conditions on individual series.
-func (s *Storage) MetricsPageSearch(ctx context.Context, from, to time.Time, after *MetricCursor, limit int, search string) (items []MetricSummary, hasNextPage bool, err error) {
+// summaryStats includes page-wide point counts and latest values when needed.
+func (s *Storage) MetricsPageSearch(ctx context.Context, from, to time.Time, after *MetricCursor, limit int, search string, summaryStats bool) (items []MetricSummary, hasNextPage bool, err error) {
 	ctx, span := startStorageSpan(ctx, "storage.MetricsPage", attribute.Int("db.limit", limit))
 	defer func() { endStorageSpan(span, err) }()
 	started := time.Now()
@@ -213,8 +214,10 @@ func (s *Storage) MetricsPageSearch(ctx context.Context, from, to time.Time, aft
 		hasNextPage = true
 		items = items[:limit]
 	}
-	if err := s.populateMetricSummaryStats(ctx, items, from, to); err != nil {
-		return nil, false, err
+	if summaryStats {
+		if err := s.populateMetricSummaryStats(ctx, items, from, to); err != nil {
+			return nil, false, err
+		}
 	}
 	return items, hasNextPage, nil
 }

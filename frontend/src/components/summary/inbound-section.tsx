@@ -39,6 +39,7 @@ export function InboundSection({
     section.errorGroupBy,
     window,
     scope,
+    { percentiles: false },
   );
   const percentiles = useSummaryAggregate(service, section.metric, [], window, scope);
   // A card's figure and its chart come from two requests; either failing

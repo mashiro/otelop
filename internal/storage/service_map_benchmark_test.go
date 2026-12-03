@@ -66,6 +66,18 @@ func BenchmarkServiceMap(b *testing.B) {
 					}
 				}
 			})
+			b.Run("narrow_window", func(b *testing.B) {
+				start := from.Add(time.Duration(n/20) * time.Duration(step))
+				for range b.N {
+					edges, err := s.ServiceMap(ctx, start, start.Add(time.Duration(step)), "")
+					if err != nil {
+						b.Fatal(err)
+					}
+					if len(edges) != 2 || edges[0].Calls != 7 || edges[1].Calls != 1 {
+						b.Fatalf("edges = %+v", edges)
+					}
+				}
+			})
 			// One trace of ten spans: the cost must not follow the store's size.
 			b.Run("trace", func(b *testing.B) {
 				for range b.N {
