@@ -32,11 +32,11 @@
     "class-variance-authority": "0.7.1",
     "cn": "0.5.2",
     "jotai": "3.0.2",
-    "lucide-react": "1.83.0",
+    "lucide-react": "1.84.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "shadcn": "4.23.1",
-    "temporal-polyfill": "1.0.8"
+    "temporal-polyfill": "1.0.9"
   },
   "devDependencies": {
     "@graphql-codegen/cli": "8.0.0",
@@ -61,5 +61,5 @@
     "vite": "catalog:",
     "vite-plus": "catalog:"
   },
-  "packageManager": "pnpm@12.24.0"
+  "packageManager": "pnpm@12.25.1"
 }
