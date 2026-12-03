@@ -388,7 +388,8 @@ func (r *Resolver) Metrics(ctx context.Context, args MetricsArgs) (*ConnectionRe
 		return nil, err
 	}
 	limit := clampUnboundedLimit(args.Limit)
-	items, hasNextPage, err := r.storage.MetricsPageSearch(ctx, from, to, after, int(limit), stringArg(args.Search))
+	summaryStats := gql.HasSelectedField(ctx, "items.pointCount") || gql.HasSelectedField(ctx, "items.latestValue")
+	items, hasNextPage, err := r.storage.MetricsPageSearch(ctx, from, to, after, int(limit), stringArg(args.Search), summaryStats)
 	if err != nil {
 		return nil, err
 	}

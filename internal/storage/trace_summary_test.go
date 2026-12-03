@@ -4,8 +4,13 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
+
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 func TestTraceSummaries_IncrementalMatchesFullAggregation(t *testing.T) {
@@ -124,6 +129,14 @@ func TestTraceSummaries_DedupPersistsAcrossReopen(t *testing.T) {
 }
 
 func TestTraceSummaries_DedupLookupBatchesManyExistingTraces(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(provider)
+	t.Cleanup(func() {
+		otel.SetTracerProvider(previous)
+		_ = provider.Shutdown(context.Background())
+	})
 	s := openTestStorage(t, Options{})
 	ctx := context.Background()
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -143,6 +156,16 @@ func TestTraceSummaries_DedupLookupBatchesManyExistingTraces(t *testing.T) {
 	}
 	if err := s.DB().QueryRowContext(ctx, `SELECT sum(span_count) FROM trace_summaries`).Scan(&summarySpanCount); err != nil {
 		t.Fatal(err)
+	}
+	for _, span := range recorder.Ended() {
+		if span.Name() != "storage.deduplicateSpans" {
+			continue
+		}
+		for _, attr := range span.Attributes() {
+			if string(attr.Key) == "storage.dedup.lookup_batches" && attr.Value.AsInt64() > 1 {
+				t.Errorf("40 traces should share one candidate lookup, got %d", attr.Value.AsInt64())
+			}
+		}
 	}
 	if spanCount != 80 || summarySpanCount != 80 {
 		t.Fatalf("counts after batched dedup = spans:%d summaries:%d, want 80", spanCount, summarySpanCount)
@@ -230,5 +253,70 @@ func assertStoredTraceSummariesMatchAggregation(t *testing.T, s *Storage, traceI
 	}
 	if len(storedByID) != 0 {
 		t.Errorf("incremental summaries not present in aggregation: %+v", storedByID)
+	}
+}
+
+func TestFilterNewSpansPreservesCompositeKeysAndFirstOccurrence(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	ctx := context.Background()
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := s.upsertResources(ctx, []ResourceRow{{ResourceHash: 1, ServiceName: "svc"}}); err != nil {
+		t.Fatal(err)
+	}
+	initial := []SpanRow{
+		{TraceID: "a", SpanID: "x", Name: "original", ResourceHash: 1, StartTS: base, EndTS: base.Add(time.Second)},
+		{TraceID: "b", SpanID: "y", Name: "original", ResourceHash: 1, StartTS: base, EndTS: base.Add(time.Second)},
+	}
+	if _, _, _, err := s.writeTraceRowsTransaction(ctx, initial, base); err != nil {
+		t.Fatal(err)
+	}
+	rows := []SpanRow{
+		{TraceID: "a", SpanID: "x", Name: "resend"},
+		{TraceID: "a", SpanID: "y", Name: "first"},
+		{TraceID: "b", SpanID: "x", Name: "first"},
+		{TraceID: "a", SpanID: "y", Name: "duplicate"},
+		{TraceID: "new", SpanID: "x", Name: "first"},
+		{TraceID: "b", SpanID: "y", Name: "resend"},
+		{TraceID: "new", SpanID: "x", Name: "duplicate"},
+	}
+	got, err := s.filterNewSpans(ctx, rows, map[string]*traceSummaryState{"a": {}, "b": {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []SpanRow{rows[1], rows[2], rows[4]}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("filtered spans = %+v, want %+v", got, want)
+	}
+}
+
+func TestFilterNewSpansAcrossCandidateBatches(t *testing.T) {
+	for _, traceCount := range []int{1, 40} {
+		t.Run(fmt.Sprintf("traces_%d", traceCount), func(t *testing.T) {
+			s := openTestStorage(t, Options{})
+			ctx := context.Background()
+			base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+			if err := s.upsertResources(ctx, []ResourceRow{{ResourceHash: 1, ServiceName: "svc"}}); err != nil {
+				t.Fatal(err)
+			}
+			initial := make([]SpanRow, 1001)
+			states := make(map[string]*traceSummaryState)
+			for i := range initial {
+				traceID := fmt.Sprintf("trace-%d", i%traceCount)
+				initial[i] = SpanRow{TraceID: traceID, SpanID: fmt.Sprintf("%016d", i), ResourceHash: 1, StartTS: base, EndTS: base.Add(time.Second)}
+				states[traceID] = &traceSummaryState{}
+			}
+			if _, _, _, err := s.writeTraceRowsTransaction(ctx, initial, base); err != nil {
+				t.Fatal(err)
+			}
+			newRow := SpanRow{TraceID: "trace-0", SpanID: "new", Name: "first"}
+			rows := append(initial, newRow, initial[1000], SpanRow{TraceID: "trace-0", SpanID: "new", Name: "duplicate"})
+			got, err := s.filterNewSpans(ctx, rows, states)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, []SpanRow{newRow}) {
+				t.Fatalf("filtered spans = %+v, want only first new span", got)
+			}
+		})
 	}
 }

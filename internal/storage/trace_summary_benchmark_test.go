@@ -55,7 +55,7 @@ func benchmarkStorageWithRows(b *testing.B, existingRows int) *Storage {
 		b.Fatal(err)
 	}
 	b.Cleanup(func() { _ = s.Close() })
-	if _, err := s.writer.ExecContext(ctx, `INSERT INTO resources VALUES (1, 'bench', '{}')`); err != nil {
+	if _, err := s.writer.ExecContext(ctx, `INSERT INTO resources VALUES (1, 'bench', '', 0, '{}', ''::BLOB)`); err != nil {
 		b.Fatal(err)
 	}
 	if existingRows == 0 {
@@ -77,4 +77,30 @@ func benchmarkStorageWithRows(b *testing.B, existingRows int) *Storage {
 		b.Fatal(err)
 	}
 	return s
+}
+
+// Match a small ingest batch spanning many existing traces in a growing store.
+func BenchmarkFilterNewSpansAtScale(b *testing.B) {
+	for _, existingRows := range []int{100_000, 500_000} {
+		b.Run(fmt.Sprintf("existing_spans_%d", existingRows), func(b *testing.B) {
+			s := benchmarkStorageWithRows(b, existingRows)
+			rows := make([]SpanRow, 0, 93)
+			states := make(map[string]*traceSummaryState)
+			for i := range 93 {
+				traceID := fmt.Sprintf("base-%027d", i%40)
+				states[traceID] = &traceSummaryState{}
+				rows = append(rows, SpanRow{TraceID: traceID, SpanID: fmt.Sprintf("%016d", i/40)})
+			}
+			b.ResetTimer()
+			for range b.N {
+				inserted, err := s.filterNewSpans(context.Background(), rows, states)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if len(inserted) != 0 {
+					b.Fatalf("inserted = %d, want 0", len(inserted))
+				}
+			}
+		})
+	}
 }

@@ -67,6 +67,35 @@ const SummaryAggregateQuery = graphql(`
   }
 `);
 
+const SummaryCountsQuery = graphql(`
+  query SummaryCounts(
+    $serviceName: String!
+    $name: String!
+    $groupBy: [String!]!
+    $bucketSeconds: Int
+    $from: Time
+    $to: Time
+    $search: String
+  ) {
+    metricAggregate(
+      serviceName: $serviceName
+      name: $name
+      groupBy: $groupBy
+      bucketSeconds: $bucketSeconds
+      from: $from
+      to: $to
+      search: $search
+    ) {
+      groupValues
+      points {
+        timestamp
+        value
+        count
+      }
+    }
+  }
+`);
+
 const SummaryBreakdownQuery = graphql(`
   query SummaryBreakdown(
     $serviceName: String!
@@ -200,15 +229,23 @@ export function useSummaryAggregate(
   groupBy: readonly string[],
   window: EventTimeWindow,
   scope: string,
-  enabled = true,
+  { enabled = true, percentiles = true }: { enabled?: boolean; percentiles?: boolean } = {},
 ) {
   const bucketSeconds = summaryBucketSeconds(window);
   const { data, isError, refetch } = useQuery(
     {
-      queryKey: ["summary-aggregate", serviceName, metric, groupBy, eventWindowKey(window), scope],
+      queryKey: [
+        "summary-aggregate",
+        serviceName,
+        metric,
+        groupBy,
+        eventWindowKey(window),
+        scope,
+        percentiles,
+      ],
       queryFn: async () =>
         (
-          await gqlClient.request(SummaryAggregateQuery, {
+          await gqlClient.request(percentiles ? SummaryAggregateQuery : SummaryCountsQuery, {
             serviceName,
             name: metric,
             groupBy: [...groupBy],

@@ -235,44 +235,39 @@ func (s *Storage) filterNewSpans(ctx context.Context, rows []SpanRow, existingSt
 	ctx, span := startStorageSpan(ctx, "storage.deduplicateSpans", attribute.Int("storage.batch.rows", len(rows)))
 	defer func() { endStorageSpan(span, err) }()
 
-	candidatesByTrace := make(map[string]map[string]struct{})
-	traceIDs := distinctTraceIDsForRows(rows)
+	candidates := make([]spanKey, 0, len(rows))
+	candidateKeys := make(map[spanKey]struct{}, len(rows))
+	lookupTraceIDs := make(map[string]struct{})
 	for _, row := range rows {
 		if _, exists := existingStates[row.TraceID]; !exists {
 			continue
 		}
-		spanIDs := candidatesByTrace[row.TraceID]
-		if spanIDs == nil {
-			spanIDs = make(map[string]struct{})
-			candidatesByTrace[row.TraceID] = spanIDs
+		key := spanKey{traceID: row.TraceID, spanID: row.SpanID}
+		if _, exists := candidateKeys[key]; exists {
+			continue
 		}
-		spanIDs[row.SpanID] = struct{}{}
-	}
-
-	lookupTraceIDs := make([]string, 0, len(candidatesByTrace))
-	for _, traceID := range traceIDs {
-		if len(candidatesByTrace[traceID]) > 0 {
-			lookupTraceIDs = append(lookupTraceIDs, traceID)
-		}
+		candidateKeys[key] = struct{}{}
+		candidates = append(candidates, key)
+		lookupTraceIDs[row.TraceID] = struct{}{}
 	}
 	existingKeys := make(map[spanKey]struct{})
-	const traceLookupBatchSize = 32
+	// Bound SQL size by candidate count, while sharing one table lookup across
+	// traces instead of a UNION branch (and possible scan) per trace.
+	const candidateLookupBatchSize = 1000
 	lookupBatches := 0
-	for start := 0; start < len(lookupTraceIDs); start += traceLookupBatchSize {
-		end := min(start+traceLookupBatchSize, len(lookupTraceIDs))
-		parts := make([]string, 0, end-start)
-		args := make([]any, 0)
-		for _, traceID := range lookupTraceIDs[start:end] {
-			candidateIDs := candidatesByTrace[traceID]
-			marks := strings.TrimSuffix(strings.Repeat("?,", len(candidateIDs)), ",")
-			parts = append(parts, `SELECT trace_id, span_id FROM spans WHERE trace_id = ? AND span_id IN (`+marks+`)`)
-			args = append(args, traceID)
-			for spanID := range candidateIDs {
-				args = append(args, spanID)
-			}
+	for start := 0; start < len(candidates); start += candidateLookupBatchSize {
+		end := min(start+candidateLookupBatchSize, len(candidates))
+		args := make([]any, 0, 2*(end-start))
+		for _, key := range candidates[start:end] {
+			args = append(args, key.traceID, key.spanID)
 		}
+		values := strings.TrimSuffix(strings.Repeat("(?, ?),", end-start), ",")
+		query := `WITH candidates(trace_id, span_id) AS (VALUES ` + values + `)
+SELECT s.trace_id, s.span_id FROM spans s
+JOIN candidates c USING (trace_id, span_id)`
+
 		lookupBatches++
-		existingRows, queryErr := s.writer.QueryContext(ctx, strings.Join(parts, " UNION ALL "), args...)
+		existingRows, queryErr := s.writer.QueryContext(ctx, query, args...)
 		if queryErr != nil {
 			return nil, fmt.Errorf("storage: query existing candidate spans: %w", queryErr)
 		}

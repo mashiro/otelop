@@ -104,7 +104,7 @@ function RuntimeCard({
     groupByFor(limit),
     window,
     scope,
-    limit !== undefined,
+    { enabled: limit !== undefined },
   );
   const limitSeries = limitUsage.series;
   const retry =
