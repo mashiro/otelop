@@ -1,7 +1,7 @@
 [tools]
 go = "1.27.4"
 golangci-lint = "2.15.0"
-node = "26.13.1"
-pnpm = "12.24.0"
+node = "26.14.0"
+pnpm = "12.25.1"
 goreleaser = "2.20.3"
 air = "1.67.4"
