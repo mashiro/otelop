@@ -1,13 +1,39 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { makeSpan, makeTrace } from "@/test/factories";
 import { SpanWaterfall } from "./span-waterfall";
 
+const size = vi.hoisted(() => ({ width: 900, height: 600 }));
 vi.mock("@visx/responsive", () => ({
-  useParentSize: () => ({ parentRef: { current: null }, width: 900, height: 600 }),
+  useParentSize: () => ({ parentRef: { current: null }, ...size }),
 }));
+beforeEach(() => {
+  size.width = 900;
+  size.height = 600;
+});
 
 describe("SpanWaterfall interactions", () => {
+  it("preserves the top row and its offset across compact breakpoint changes", () => {
+    const spans = Array.from({ length: 500 }, (_, i) =>
+      makeSpan({ spanId: String(i), name: `operation-${i}` }),
+    );
+    const trace = makeTrace({ spans });
+    const props = { trace, selectedSpan: null, onSelectSpan: vi.fn() };
+    const { rerender } = render(<SpanWaterfall {...props} />);
+    const viewport = screen
+      .getByLabelText("Span rows")
+      .querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+    viewport.scrollTop = 100 * 32 + 7;
+    fireEvent.scroll(viewport);
+    size.width = 420;
+    rerender(<SpanWaterfall {...props} />);
+    expect(viewport.scrollTop).toBe(100 * 44 + 7);
+    expect(screen.getByRole("button", { name: "operation-100 timeline" })).toBeTruthy();
+    size.width = 900;
+    rerender(<SpanWaterfall {...props} />);
+    expect(viewport.scrollTop).toBe(100 * 32 + 7);
+  });
+
   it("bounds mounted rows for large traces and reveals a distant selected span", () => {
     const spans = Array.from({ length: 2000 }, (_, i) =>
       makeSpan({ spanId: String(i), name: `operation-${i}` }),

@@ -117,11 +117,16 @@ function WaterfallInner({
     revealed,
     search,
     errorsOnly,
+    rowHeight,
   });
-  let top = scroll.top;
+  const resized = scroll.rowHeight !== rowHeight;
+  let top = resized
+    ? Math.floor(scroll.top / scroll.rowHeight) * rowHeight +
+      Math.min(scroll.top % scroll.rowHeight, rowHeight - 1)
+    : scroll.top;
   const reset = scroll.search !== search || scroll.errorsOnly !== errorsOnly;
   const selectionChanged = scroll.selectedId !== selectedId || scroll.revealed !== revealed;
-  if (reset || selectionChanged) {
+  if (reset || selectionChanged || resized) {
     top = reset && !selectionChanged ? 0 : top;
     const index = visibleSpans.findIndex(({ span }) => span.spanId === selectedId);
     if (selectionChanged && index >= 0) {
@@ -132,7 +137,7 @@ function WaterfallInner({
         top = rowTop + rowHeight - viewportHeight;
       }
     }
-    setScroll({ top, selectedId, revealed, search, errorsOnly });
+    setScroll({ top, selectedId, revealed, search, errorsOnly, rowHeight });
   }
   // Synchronize programmatic reveals with the native scrollbar, without a second state update.
   useLayoutEffect(() => {
