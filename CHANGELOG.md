@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.0.2](https://github.com/mashiro/otelop/compare/v3.0.1...v3.0.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* **deps:** update all non-major dependencies ([#526](https://github.com/mashiro/otelop/issues/526)) ([888728a](https://github.com/mashiro/otelop/commit/888728aef6fd4302be6622fc295c092f796784ac))
+* **deps:** update all non-major dependencies ([#530](https://github.com/mashiro/otelop/issues/530)) ([12d2771](https://github.com/mashiro/otelop/commit/12d27718210fa0fdb1c7aed20ae7ecdc09e564f3))
+
 ## [3.0.1](https://github.com/mashiro/otelop/compare/v3.0.0...v3.0.1) (2026-12-03)
 
 
