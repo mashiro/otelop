@@ -1,5 +1,7 @@
-import { describe, it, expect, afterEach } from "vite-plus/test";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import type { MetricFacet } from "@/lib/metric-catalog";
+import { page } from "vite-plus/test/browser";
+import { describe, it, expect } from "vite-plus/test";
+import { render } from "vitest-browser-react/pure";
 import { MetricSummary } from "./metric-summary";
 import {
   makeDataPoint,
@@ -7,13 +9,8 @@ import {
   makeAggregatePoint,
   makeAggregateSeries,
 } from "@/test/factories";
-import type { MetricFacet } from "@/lib/metric-catalog";
-
 const MODEL_FACET: MetricFacet = { attributes: ["model"], label: "Model" };
 const liveWindow = (range: "5m" | "1h" | "all") => ({ mode: "live" as const, range });
-
-afterEach(cleanup);
-
 describe("MetricSummary", () => {
   it("reveals the full series label on keyboard focus", async () => {
     const label = "334b1a14-ba25-4e0d-8af3-73b867de3c51";
@@ -21,7 +18,7 @@ describe("MetricSummary", () => {
       type: "Gauge",
       dataPoints: [makeDataPoint({ attributes: { model: label }, value: 5 })],
     });
-    render(
+    await render(
       <MetricSummary
         metric={metric}
         facet={MODEL_FACET}
@@ -30,19 +27,17 @@ describe("MetricSummary", () => {
         aggregatedSeries={null}
       />,
     );
-    const trigger = screen.getByText(label);
-    expect(trigger.tabIndex).toBe(0);
-    fireEvent.focus(trigger);
-    await waitFor(() => expect(screen.getAllByText(label)).toHaveLength(2));
+    const trigger = page.getByText(label, { exact: true });
+    expect(trigger.element().tabIndex).toBe(0);
+    trigger.element().focus();
+    await expect.poll(() => page.getByText(label, { exact: true }).elements()).toHaveLength(2);
   });
-
-  it("renders 'Increase · <range label>' for a monotonic sum", () => {
+  it("renders 'Increase · <range label>' for a monotonic sum", async () => {
     const metric = makeMetric({
       type: "Sum",
       dataPoints: [makeDataPoint({ id: "a", value: 5, cumulative: 5 })],
     });
-
-    render(
+    await render(
       <MetricSummary
         metric={metric}
         facet={null}
@@ -51,12 +46,14 @@ describe("MetricSummary", () => {
         aggregatedSeries={null}
       />,
     );
-
-    expect(screen.getByText("Increase · 5 minutes")).toBeTruthy();
-    expect(screen.queryByText(/Since observing/)).toBeNull();
+    await expect
+      .element(page.getByText("Increase · 5 minutes", { exact: true }))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByText(/Since observing/, { exact: true }))
+      .not.toBeInTheDocument();
   });
-
-  it("shows the latest value for a Gauge", () => {
+  it("shows the latest value for a Gauge", async () => {
     const metric = makeMetric({
       type: "Gauge",
       dataPoints: [
@@ -64,8 +61,7 @@ describe("MetricSummary", () => {
         makeDataPoint({ id: "b", timestamp: "2024-01-01T00:00:30Z", value: 2 }),
       ],
     });
-
-    render(
+    await render(
       <MetricSummary
         metric={metric}
         facet={null}
@@ -74,12 +70,10 @@ describe("MetricSummary", () => {
         aggregatedSeries={null}
       />,
     );
-
-    expect(screen.getByText("Latest · All")).toBeTruthy();
-    expect(screen.getByText("2")).toBeTruthy();
+    await expect.element(page.getByText("Latest · All", { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByText("2", { exact: true })).toBeInTheDocument();
   });
-
-  it("uses the latest Gauge observation in a breakdown, not the latest bucket mean", () => {
+  it("uses the latest Gauge observation in a breakdown, not the latest bucket mean", async () => {
     const rangeDataPoints = [
       makeDataPoint({
         id: "a",
@@ -95,8 +89,7 @@ describe("MetricSummary", () => {
       }),
     ];
     const metric = makeMetric({ type: "Gauge", dataPoints: rangeDataPoints });
-
-    render(
+    await render(
       <MetricSummary
         metric={metric}
         facet={MODEL_FACET}
@@ -110,12 +103,10 @@ describe("MetricSummary", () => {
         ]}
       />,
     );
-
-    expect(screen.getByText("100")).toBeTruthy();
-    expect(screen.queryByText("50")).toBeNull();
+    await expect.element(page.getByText("100", { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByText("50", { exact: true })).not.toBeInTheDocument();
   });
-
-  it("sums the latest observation from every underlying Gauge series in a breakdown", () => {
+  it("sums the latest observation from every underlying Gauge series in a breakdown", async () => {
     const rangeDataPoints = [
       makeDataPoint({
         id: "worker-1-old",
@@ -140,8 +131,7 @@ describe("MetricSummary", () => {
       }),
     ];
     const metric = makeMetric({ type: "Gauge", dataPoints: rangeDataPoints });
-
-    render(
+    await render(
       <MetricSummary
         metric={metric}
         facet={MODEL_FACET}
@@ -150,20 +140,17 @@ describe("MetricSummary", () => {
         aggregatedSeries={null}
       />,
     );
-
-    expect(screen.getByText("30")).toBeTruthy();
-    expect(screen.queryByText("20")).toBeNull();
+    await expect.element(page.getByText("30", { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByText("20", { exact: true })).not.toBeInTheDocument();
   });
-
-  it("sums range-scoped raw point values per attribute combo for facet=All", () => {
+  it("sums range-scoped raw point values per attribute combo for facet=All", async () => {
     const rangeDataPoints = [
       makeDataPoint({ id: "a", attributes: { model: "opus" }, value: 2, cumulative: 100 }),
       makeDataPoint({ id: "b", attributes: { model: "opus" }, value: 3, cumulative: 101 }),
       makeDataPoint({ id: "c", attributes: { model: "haiku" }, value: 1, cumulative: 50 }),
     ];
     const metric = makeMetric({ type: "Sum", dataPoints: rangeDataPoints });
-
-    render(
+    await render(
       <MetricSummary
         metric={metric}
         facet={null}
@@ -172,14 +159,12 @@ describe("MetricSummary", () => {
         aggregatedSeries={null}
       />,
     );
-
-    expect(screen.getByText('model="opus"')).toBeTruthy();
-    expect(screen.getByText("5")).toBeTruthy();
-    expect(screen.getByText('model="haiku"')).toBeTruthy();
-    expect(screen.getByText("1")).toBeTruthy();
+    await expect.element(page.getByText('model="opus"', { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByText("5", { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByText('model="haiku"', { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByText("1", { exact: true })).toBeInTheDocument();
   });
-
-  it("keeps every point from an arbitrary fixed window in the Increase total", () => {
+  it("keeps every point from an arbitrary fixed window in the Increase total", async () => {
     const rangeDataPoints = [
       makeDataPoint({
         id: "older",
@@ -195,26 +180,19 @@ describe("MetricSummary", () => {
       }),
     ];
     const metric = makeMetric({ type: "Sum", unit: "USD", dataPoints: rangeDataPoints });
-
-    render(
+    await render(
       <MetricSummary
         metric={metric}
         facet={null}
-        window={{
-          mode: "fixed",
-          from: "2024-01-01T00:00:00Z",
-          to: "2024-01-01T02:00:00Z",
-        }}
+        window={{ mode: "fixed", from: "2024-01-01T00:00:00Z", to: "2024-01-01T02:00:00Z" }}
         rangeDataPoints={rangeDataPoints}
         aggregatedSeries={null}
       />,
     );
-
-    expect(screen.getByText("Increase · Custom")).toBeTruthy();
-    expect(screen.getByText("7.1 USD")).toBeTruthy();
+    await expect.element(page.getByText("Increase · Custom", { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByText("7.1 USD", { exact: true })).toBeInTheDocument();
   });
-
-  it("sums the fetched aggregate series' value per group when a facet is active", () => {
+  it("sums the fetched aggregate series' value per group when a facet is active", async () => {
     const rangeDataPoints = [
       makeDataPoint({ id: "a", attributes: { model: "opus" }, cumulative: 1 }),
       makeDataPoint({ id: "b", attributes: { model: "haiku" }, cumulative: 1 }),
@@ -227,8 +205,7 @@ describe("MetricSummary", () => {
       makeAggregateSeries({ groupValues: ["haiku"], points: [makeAggregatePoint({ value: 2 })] }),
     ];
     const metric = makeMetric({ type: "Sum", dataPoints: rangeDataPoints });
-
-    render(
+    await render(
       <MetricSummary
         metric={metric}
         facet={MODEL_FACET}
@@ -237,14 +214,12 @@ describe("MetricSummary", () => {
         aggregatedSeries={aggregatedSeries}
       />,
     );
-
-    expect(screen.getByText("opus")).toBeTruthy();
-    expect(screen.getByText("10")).toBeTruthy();
-    expect(screen.getByText("haiku")).toBeTruthy();
-    expect(screen.getByText("2")).toBeTruthy();
+    await expect.element(page.getByText("opus", { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByText("10", { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByText("haiku", { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByText("2", { exact: true })).toBeInTheDocument();
   });
-
-  it("shows the latest mean and its count for distribution metrics", () => {
+  it("shows the latest mean and its count for distribution metrics", async () => {
     const rangeDataPoints = [
       makeDataPoint({
         id: "a",
@@ -263,8 +238,7 @@ describe("MetricSummary", () => {
       }),
     ];
     const metric = makeMetric({ type: "Histogram", dataPoints: rangeDataPoints });
-
-    render(
+    await render(
       <MetricSummary
         metric={metric}
         facet={MODEL_FACET}
@@ -273,20 +247,17 @@ describe("MetricSummary", () => {
         aggregatedSeries={aggregatedSeries}
       />,
     );
-
-    expect(screen.getByText("Latest · All")).toBeTruthy();
-    expect(screen.getByText("20")).toBeTruthy();
-    expect(screen.getByText("count 2")).toBeTruthy();
+    await expect.element(page.getByText("Latest · All", { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByText("20", { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByText("count 2", { exact: true })).toBeInTheDocument();
   });
-
-  it("shows window-wide histogram percentiles instead of the latest point", () => {
+  it("shows window-wide histogram percentiles instead of the latest point", async () => {
     const metric = makeMetric({
       type: "Histogram",
       unit: "ms",
       dataPoints: [makeDataPoint({ value: 999, count: 1 })],
     });
-
-    render(
+    await render(
       <MetricSummary
         metric={metric}
         facet={null}
@@ -310,23 +281,24 @@ describe("MetricSummary", () => {
         ]}
       />,
     );
-
-    expect(screen.getByText("Distribution · 1 hour")).toBeTruthy();
-    expect(screen.getByText("100")).toBeTruthy();
+    await expect
+      .element(page.getByText("Distribution · 1 hour", { exact: true }))
+      .toBeInTheDocument();
+    await expect.element(page.getByText("100", { exact: true })).toBeInTheDocument();
     for (const label of ["Average", "Median", "P90", "P95", "P99", "Min", "Max"]) {
-      expect(screen.getByText(label)).toBeTruthy();
+      await expect.element(page.getByText(label, { exact: true })).toBeInTheDocument();
     }
-    expect(screen.queryByText("Latest · 1 hour")).toBeNull();
+    await expect
+      .element(page.getByText("Latest · 1 hour", { exact: true }))
+      .not.toBeInTheDocument();
   });
-
-  it("renders histogram statistics per selected breakdown group", () => {
+  it("renders histogram statistics per selected breakdown group", async () => {
     const rangeDataPoints = [
       makeDataPoint({ id: "a", attributes: { model: "opus", worker: "1" } }),
       makeDataPoint({ id: "b", attributes: { model: "haiku", worker: "2" } }),
     ];
     const metric = makeMetric({ type: "Histogram", dataPoints: rangeDataPoints });
-
-    render(
+    await render(
       <MetricSummary
         metric={metric}
         facet={MODEL_FACET}
@@ -362,21 +334,22 @@ describe("MetricSummary", () => {
         ]}
       />,
     );
-
-    expect(screen.getByText("haiku")).toBeTruthy();
-    expect(screen.getByText("opus")).toBeTruthy();
-    expect(screen.getAllByText("20").length).toBeGreaterThan(0);
-    expect(screen.getByText("40")).toBeTruthy();
-    expect(screen.queryByText(/60 observations/)).toBeNull();
+    await expect.element(page.getByText("haiku", { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByText("opus", { exact: true })).toBeInTheDocument();
+    await expect
+      .poll(() => page.getByText("20", { exact: true }).elements().length)
+      .toBeGreaterThan(0);
+    await expect.element(page.getByText("40", { exact: true })).toBeInTheDocument();
+    await expect
+      .element(page.getByText(/60 observations/, { exact: true }))
+      .not.toBeInTheDocument();
   });
-
-  it("renders the tile's main value without font-mono / tabular-nums (proportional sans figures)", () => {
+  it("renders the tile's main value without font-mono / tabular-nums (proportional sans figures)", async () => {
     const metric = makeMetric({
       type: "Sum",
       dataPoints: [makeDataPoint({ id: "a", value: 5, cumulative: 5 })],
     });
-
-    render(
+    await render(
       <MetricSummary
         metric={metric}
         facet={null}
@@ -385,10 +358,9 @@ describe("MetricSummary", () => {
         aggregatedSeries={null}
       />,
     );
-
-    const value = screen.getByText("5");
-    expect(value.className).not.toContain("font-mono");
-    expect(value.className).not.toContain("tabular-nums");
-    expect(value.className).toContain("font-semibold");
+    const value = page.getByText("5", { exact: true });
+    await expect.poll(() => value.element().className).not.toContain("font-mono");
+    await expect.poll(() => value.element().className).not.toContain("tabular-nums");
+    await expect.poll(() => value.element().className).toContain("font-semibold");
   });
 });

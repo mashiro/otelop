@@ -1,6 +1,7 @@
-import { act, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { Subscriber } from "@/lib/websocket-manager";
+import { flushSync } from "react-dom";
+import { renderHook } from "vitest-browser-react/pure";
+import { afterEach, expect, it, vi } from "vite-plus/test";
 import { queryClient } from "@/lib/query-client";
 import { makeTrace } from "@/test/factories";
 import { useSpanLinks } from "./use-span-links";
@@ -13,7 +14,6 @@ afterEach(() => {
   vi.restoreAllMocks();
   queryClient.clear();
 });
-
 it("refreshes referenced-by only for relevant targets and cancels pending refresh on unmount", async () => {
   let subscriber!: Subscriber;
   mocks.subscribe.mockImplementation((value: Subscriber) => {
@@ -23,8 +23,8 @@ it("refreshes referenced-by only for relevant targets and cancels pending refres
   mocks.request.mockResolvedValue({
     trace: { span: { incomingLinks: { items: [], hasNextPage: false, endCursor: null } } },
   });
-  const view = renderHook(() => useSpanLinks("target", "span", true));
-  await waitFor(() => expect(view.result.current.isSuccess).toBe(true));
+  const view = await renderHook(() => useSpanLinks("target", "span", true));
+  await expect.poll(() => view.result.current.isSuccess).toBe(true);
   const invalidate = vi.spyOn(queryClient, "invalidateQueries");
   vi.useFakeTimers();
   const send = (linkTargets: { traceId: string; spanId: string }[]) =>
@@ -32,26 +32,25 @@ it("refreshes referenced-by only for relevant targets and cancels pending refres
       type: "traces",
       data: { ...makeTrace({ traceId: "source", linkCount: 128 }), linkTargets },
     });
-  act(() => {
+  flushSync(() => {
     send([{ traceId: "other", spanId: "span" }]);
     send([{ traceId: "target", spanId: "other" }]);
     vi.advanceTimersByTime(1100);
   });
   expect(invalidate).not.toHaveBeenCalled();
-  act(() => {
+  flushSync(() => {
     send([{ traceId: "target", spanId: "span" }]);
     send([{ traceId: "target", spanId: "span" }]);
     vi.advanceTimersByTime(1000);
   });
   expect(invalidate).toHaveBeenCalledTimes(1);
-  act(() => send([{ traceId: "target", spanId: "span" }]));
-  view.unmount();
-  act(() => {
+  flushSync(() => send([{ traceId: "target", spanId: "span" }]));
+  await view.unmount();
+  flushSync(() => {
     vi.advanceTimersByTime(1000);
   });
   expect(invalidate).toHaveBeenCalledTimes(1);
 });
-
 it("refreshes outgoing links when a displayed target arrives or is removed", async () => {
   let subscriber!: Subscriber;
   mocks.subscribe.mockImplementation((value: Subscriber) => {
@@ -69,11 +68,11 @@ it("refreshes outgoing links when a displayed target arrives or is removed", asy
       },
     },
   });
-  const view = renderHook(() => useSpanLinks("source", "origin", false));
-  await waitFor(() => expect(view.result.current.isSuccess).toBe(true));
+  const view = await renderHook(() => useSpanLinks("source", "origin", false));
+  await expect.poll(() => view.result.current.isSuccess).toBe(true);
   const invalidate = vi.spyOn(queryClient, "invalidateQueries");
   vi.useFakeTimers();
-  act(() => {
+  flushSync(() => {
     subscriber.onMessage({
       type: "traces",
       data: makeTrace({ traceId: "unrelated", linkCount: 10 }),
@@ -81,19 +80,18 @@ it("refreshes outgoing links when a displayed target arrives or is removed", asy
     vi.advanceTimersByTime(1000);
   });
   expect(invalidate).not.toHaveBeenCalled();
-  act(() => {
+  flushSync(() => {
     subscriber.onMessage({ type: "traces", data: makeTrace({ traceId: "target" }) });
     vi.advanceTimersByTime(1000);
   });
   expect(invalidate).toHaveBeenCalledTimes(1);
-  act(() => {
+  flushSync(() => {
     subscriber.onMessage({ type: "trace-deletes", data: { traceId: "target" } });
     vi.advanceTimersByTime(1000);
   });
   expect(invalidate).toHaveBeenCalledTimes(2);
-  view.unmount();
+  await view.unmount();
 });
-
 it("reconciles after reconnect and periodically without notifications, including retention deletion", async () => {
   let subscriber!: Subscriber;
   mocks.subscribe.mockImplementation((value: Subscriber) => {
@@ -108,34 +106,25 @@ it("reconciles after reconnect and periodically without notifications, including
     endCursor: null,
   };
   mocks.request.mockResolvedValue({ trace: { span: { links: page } } });
-  const view = renderHook(() => useSpanLinks("source", "origin", false));
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(10);
-  });
-  expect(view.result.current.data?.pages[0]?.items).toHaveLength(1);
+  const view = await renderHook(() => useSpanLinks("source", "origin", false));
+  await vi.advanceTimersByTimeAsync(10);
+  await expect.poll(() => view.result.current.data?.pages[0]?.items).toHaveLength(1);
   mocks.request.mockResolvedValue({ trace: { span: { links: { ...page, items: [] } } } });
-  await act(async () => {
-    subscriber.onStatus("disconnected");
-    subscriber.onStatus("connected");
-    await vi.advanceTimersByTimeAsync(10);
-  });
-  expect(view.result.current.data?.pages[0]?.items).toEqual([]);
+  subscriber.onStatus("disconnected");
+  subscriber.onStatus("connected");
+  await vi.advanceTimersByTimeAsync(10);
+  await expect.poll(() => view.result.current.data?.pages[0]?.items).toEqual([]);
   mocks.request.mockResolvedValue({ trace: null });
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(30_010);
-  });
-  expect(view.result.current.isSuccess).toBe(true);
-  expect(view.result.current.data?.pages[0]).toMatchObject({
-    available: false,
-    items: [],
-    hasNextPage: false,
-  });
-  view.unmount();
+  await vi.advanceTimersByTimeAsync(30_010);
+  await expect.poll(() => view.result.current.isSuccess).toBe(true);
+  await expect
+    .poll(() => view.result.current.data?.pages[0])
+    .toMatchObject({ available: false, items: [], hasNextPage: false });
+  await view.unmount();
   const calls = mocks.request.mock.calls.length;
   await vi.advanceTimersByTimeAsync(60_000);
   expect(mocks.request).toHaveBeenCalledTimes(calls);
 });
-
 it("rebuilds loaded pages from the first cursor when notifications are missed", async () => {
   mocks.subscribe.mockReturnValue(vi.fn());
   vi.useFakeTimers();
@@ -156,26 +145,20 @@ it("rebuilds loaded pages from the first cursor when notifications are missed", 
       },
     });
   });
-  const view = renderHook(() => useSpanLinks("target", "span", true));
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(10);
-  });
-  await act(async () => {
-    await view.result.current.fetchNextPage();
-  });
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(10);
-  });
-  expect(view.result.current.data?.pages).toHaveLength(2);
+  const view = await renderHook(() => useSpanLinks("target", "span", true));
+  await vi.advanceTimersByTimeAsync(10);
+  await view.result.current.fetchNextPage();
+  await vi.advanceTimersByTimeAsync(10);
+  await expect.poll(() => view.result.current.data?.pages).toHaveLength(2);
   revised = true;
   mocks.request.mockClear();
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(30_010);
-  });
+  await vi.advanceTimersByTimeAsync(30_010);
   expect(mocks.request).toHaveBeenCalledTimes(1);
   expect(mocks.request.mock.calls[0][1].after).toBeNull();
-  expect(view.result.current.data?.pages).toHaveLength(1);
-  expect(view.result.current.data?.pages[0].items).toEqual([{ sourceTraceId: "new-source" }]);
-  expect(view.result.current.hasNextPage).toBe(false);
-  view.unmount();
+  await expect.poll(() => view.result.current.data?.pages).toHaveLength(1);
+  await expect
+    .poll(() => view.result.current.data?.pages[0].items)
+    .toEqual([{ sourceTraceId: "new-source" }]);
+  await expect.poll(() => view.result.current.hasNextPage).toBe(false);
+  await view.unmount();
 });

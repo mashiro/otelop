@@ -2,7 +2,7 @@ import type { SpanData, TraceData, LogData, MetricData, DataPoint } from "@/type
 import type { AggregatePointData, AggregateSeriesData } from "@/hooks/use-metric-aggregate-series";
 import type { ServerInfoQuery, ServicesQuery } from "@/gql/graphql";
 import type { ServiceMapEdge, ServiceMapOperation } from "@/lib/service-map";
-import { act, fireEvent, within } from "@testing-library/react";
+import { page, userEvent } from "vite-plus/test/browser";
 import {
   normalizeSpan,
   normalizeTrace,
@@ -270,26 +270,25 @@ export function makeLargeServerInfoResponse(): ServerInfoQuery {
   });
 }
 
-// happy-dom's own viewport control, for media-query-dependent layout. It
-// only dispatches MediaQueryList "change" when a query starts matching.
-export function setViewport(width: number, height = 768): void {
-  (
-    window as unknown as {
-      happyDOM: { setViewport(viewport: { width: number; height: number }): void };
-    }
-  ).happyDOM.setViewport({ width, height });
+export async function setViewport(width: number, height = 768): Promise<void> {
+  await page.viewport(width, height);
 }
 
-export async function selectTab(container: HTMLElement, name: string): Promise<void> {
-  const tab = await within(container).findByRole("tab", { name });
-  await act(async () => {
-    fireEvent.click(tab);
-  });
+export async function selectTab(container: Element, name: string): Promise<void> {
+  await page.elementLocator(container).getByRole("tab", { name }).click();
 }
 
-// Reads a server info row's value side (its ItemActions), which also holds
-// the copy button, by the row's visible label.
-export function rowValue(container: HTMLElement, label: string): string | null | undefined {
-  const row = within(container).getByText(label).closest('[data-slot="item"]');
+// The filter button only appears while its field is hovered.
+export async function clickFilter(name: string): Promise<void> {
+  const button = page.getByRole("button", { name, exact: true });
+  const field = button.element().closest<HTMLElement>('[class~="group/filter-field"]')!;
+  await userEvent.hover(field);
+  await button.click();
+}
+
+export function rowValue(container: Element, label: string): string | null | undefined {
+  const row = Array.from(container.querySelectorAll('[data-slot="item"]')).find((item) =>
+    Array.from(item.querySelectorAll("*")).some((node) => node.textContent === label),
+  );
   return row?.querySelector('[data-slot="item-actions"]')?.textContent;
 }

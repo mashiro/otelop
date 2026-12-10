@@ -1,4 +1,6 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { page } from "vite-plus/test/browser";
+import { flushSync } from "react-dom";
+import { render } from "vitest-browser-react/pure";
 import { createStore } from "jotai";
 import { expect, it, vi } from "vite-plus/test";
 import { createTestRouter } from "@/test/router";
@@ -10,7 +12,7 @@ import {
   traceListWindowAtom,
 } from "@/stores/telemetry";
 import { makeTrace } from "@/test/factories";
-import type { ReactNode } from "react";
+
 const probe = vi.hoisted(() => ({ detail: vi.fn(), renderWindow: vi.fn() }));
 vi.mock("./trace-detail", () => ({
   TraceDetail: () => {
@@ -31,10 +33,6 @@ vi.mock("@/hooks/use-render-window", async (importOriginal) => {
     },
   };
 });
-vi.mock("@/components/ui/scroll-area", () => ({
-  ScrollArea: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-}));
-
 it("pauses hidden list subscriptions while preserving its browsing position", async () => {
   const store = createStore();
   store.set(traceListWindowAtom, { mode: "live", range: "all" });
@@ -42,18 +40,14 @@ it("pauses hidden list subscriptions while preserving its browsing position", as
   const rows = Array.from({ length: 6 }, (_, i) => makeTrace({ traceId: `t${i}` }));
   store.set(tracesAtom, rows);
   const { router, wrapper } = await createTestRouter("/traces?range=all", store);
-  render(<TraceList />, { wrapper });
-  fireEvent.click(screen.getByRole("button", { name: "Load more" }));
-  expect(screen.getByText("t2")).toBeDefined();
-  await act(async () => {
-    await router.navigate({ to: "/traces/$traceId", params: { traceId: "t2" }, search: true });
-  });
+  await render(<TraceList />, { wrapper });
+  await page.getByRole("button", { name: "Load more" }).click();
+  await expect.element(page.getByText("t2", { exact: true })).toBeInTheDocument();
+  await router.navigate({ to: "/traces/$traceId", params: { traceId: "t2" }, search: true });
   const before = probe.renderWindow.mock.calls.length;
-  act(() => store.set(addTraceAtom, makeTrace({ traceId: "live" })));
+  flushSync(() => store.set(addTraceAtom, makeTrace({ traceId: "live" })));
   expect(probe.renderWindow.mock.calls.length).toBe(before);
-  await act(async () => {
-    await router.navigate({ to: "/traces", search: true });
-  });
-  expect(screen.getByText("t2")).toBeDefined();
-  expect(screen.queryByText("live")).toBeNull();
+  await router.navigate({ to: "/traces", search: true });
+  await expect.element(page.getByText("t2", { exact: true })).toBeInTheDocument();
+  await expect.element(page.getByText("live", { exact: true })).not.toBeInTheDocument();
 });

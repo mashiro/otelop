@@ -1,16 +1,18 @@
-import { cleanup } from "@testing-library/react";
+import "@/index.css";
+import { cleanup } from "vitest-browser-react/pure";
 import { queryClient } from "@/lib/query-client";
-import { Storage } from "happy-dom";
-import { afterEach, beforeEach, vi } from "vite-plus/test";
+import { afterEach, beforeEach } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 
-// Node's native localStorage can shadow happy-dom's implementation without
-// --localstorage-file. Use a browser-like store for persistence tests.
-vi.stubGlobal("localStorage", new Storage());
-beforeEach(() => vi.stubGlobal("localStorage", new Storage()));
+beforeEach(async () => {
+  queryClient.clear();
+  localStorage.clear();
+  sessionStorage.clear();
+  // A test that resizes the viewport must not decide the layout of the next one.
+  await page.viewport(1100, 800);
+});
 
-beforeEach(() => queryClient.clear());
-
-afterEach(() => {
-  cleanup();
+afterEach(async () => {
+  await cleanup();
   queryClient.clear();
 });

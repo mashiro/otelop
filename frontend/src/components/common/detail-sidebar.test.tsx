@@ -1,28 +1,12 @@
-import type { ReactNode } from "react";
-import { describe, it, expect, vi, afterEach, beforeEach } from "vite-plus/test";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { page, userEvent } from "vite-plus/test/browser";
+import { describe, it, expect, vi } from "vite-plus/test";
+import { render } from "vitest-browser-react/pure";
 import { DetailSidebar } from "./detail-sidebar";
 import { useKeyboardShortcut } from "@/hooks/use-keyboard-shortcut";
 
-// Base UI's ScrollArea calls Element.getAnimations(), which happy-dom (this
-// project's test environment) doesn't implement — see the identical mock in
-// metric-detail.test.tsx.
-vi.mock("@/components/ui/scroll-area", () => ({
-  ScrollArea: ({ children, className }: { children: ReactNode; className?: string }) => (
-    <div className={className}>{children}</div>
-  ),
-}));
-
-const layout = vi.hoisted(() => ({ desktop: true }));
-vi.mock("@/hooks/use-breakpoint", () => ({ useBreakpoint: () => layout.desktop }));
-beforeEach(() => {
-  layout.desktop = true;
-});
-afterEach(cleanup);
-
 describe("DetailSidebar", () => {
   it("uses a dismissible dialog on mobile without closing the enclosing trace", async () => {
-    layout.desktop = false;
+    await page.viewport(400, 800);
     const close = vi.fn();
     const panelClose = vi.fn();
     function Panel() {
@@ -33,31 +17,30 @@ describe("DetailSidebar", () => {
         </DetailSidebar>
       );
     }
-    render(<Panel />);
-    const dialog = await screen.findByRole("dialog", { name: "Payment" });
-    expect(dialog.textContent).toContain("Attributes");
-    expect(document.activeElement).not.toBe(
-      screen.getByRole("heading", { name: "Payment", level: 3 }),
-    );
-    fireEvent.keyDown(dialog, { key: "Escape" });
-    await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+    await render(<Panel />);
+    await expect.element(page.getByRole("dialog", { name: "Payment" })).toBeInTheDocument();
+    const dialog = page.getByRole("dialog", { name: "Payment" });
+    await expect.poll(() => dialog.element().textContent).toContain("Attributes");
+    await expect
+      .poll(() => document.activeElement)
+      .not.toBe(page.getByRole("heading", { name: "Payment", level: 3 }).element());
+    dialog.element().focus();
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => close).toHaveBeenCalledTimes(1);
     expect(panelClose).not.toHaveBeenCalled();
   });
-
-  it("renders the title, tone color, and children", () => {
-    render(
+  it("renders the title, tone color, and children", async () => {
+    await render(
       <DetailSidebar title="Span Details" tone="trace" onClose={() => {}}>
         <p>body content</p>
       </DetailSidebar>,
     );
-
-    const title = screen.getByText("Span Details");
-    expect(title.className).toContain("text-trace");
-    expect(screen.getByText("body content")).toBeTruthy();
+    const title = page.getByText("Span Details", { exact: true });
+    await expect.poll(() => title.element().className).toContain("text-trace");
+    await expect.element(page.getByText("body content", { exact: true })).toBeInTheDocument();
   });
-
-  it("renders actions before the close button", () => {
-    render(
+  it("renders actions before the close button", async () => {
+    await render(
       <DetailSidebar
         title="Log Details"
         tone="log"
@@ -67,29 +50,26 @@ describe("DetailSidebar", () => {
         <p>body</p>
       </DetailSidebar>,
     );
-
-    const buttons = screen.getAllByRole("button");
-    expect(buttons.map((b) => b.textContent)).toEqual(["Copy JSON", ""]);
+    const buttons = page.getByRole("button").elements();
+    await expect.poll(() => buttons.map((b) => b.textContent)).toEqual(["Copy JSON", ""]);
   });
-
-  it("gives the close button an accessible name, Escape hint, and calls onClose when clicked", () => {
+  it("gives the close button an accessible name, Escape hint, and calls onClose when clicked", async () => {
     const onClose = vi.fn();
-    render(
+    await render(
       <DetailSidebar title="Data Point Details" tone="metric" onClose={onClose}>
         <p>body</p>
       </DetailSidebar>,
     );
-
-    const closeButton = screen.getByRole("button", { name: "Close details" });
-    expect(closeButton.getAttribute("aria-keyshortcuts")).toBe("Escape");
-    expect(closeButton.getAttribute("title")).toBe("Close details (Esc)");
-
-    fireEvent.click(closeButton);
+    const closeButton = page.getByRole("button", { name: "Close details" });
+    await expect.poll(() => closeButton.element().getAttribute("aria-keyshortcuts")).toBe("Escape");
+    await expect
+      .poll(() => closeButton.element().getAttribute("title"))
+      .toBe("Close details (Esc)");
+    await closeButton.click();
     expect(onClose).toHaveBeenCalledTimes(1);
   });
-
-  it("uses closeLabel for the close button's accessible name and title when given", () => {
-    render(
+  it("uses closeLabel for the close button's accessible name and title when given", async () => {
+    await render(
       <DetailSidebar
         title="Data Point Details"
         tone="metric"
@@ -99,12 +79,12 @@ describe("DetailSidebar", () => {
         <p>body</p>
       </DetailSidebar>,
     );
-
-    const closeButton = screen.getByRole("button", { name: "Close data point details" });
-    expect(closeButton.getAttribute("title")).toBe("Close data point details (Esc)");
+    const closeButton = page.getByRole("button", { name: "Close data point details" });
+    await expect
+      .poll(() => closeButton.element().getAttribute("title"))
+      .toBe("Close data point details (Esc)");
   });
-
-  it("closes on Escape, taking priority over an enclosing panel's own Escape listener", () => {
+  it("closes on Escape, taking priority over an enclosing panel's own Escape listener", async () => {
     const onClose = vi.fn();
     const onPanelEscape = vi.fn();
     function EnclosingPanel() {
@@ -115,10 +95,8 @@ describe("DetailSidebar", () => {
         </DetailSidebar>
       );
     }
-    render(<EnclosingPanel />);
-
-    fireEvent.keyDown(document.body, { key: "Escape" });
-
+    await render(<EnclosingPanel />);
+    await userEvent.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onPanelEscape).not.toHaveBeenCalled();
   });

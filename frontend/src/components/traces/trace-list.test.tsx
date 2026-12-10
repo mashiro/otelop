@@ -1,13 +1,10 @@
 import { createTestRouter } from "@/test/router";
-import type { ReactElement } from "react";
-let routing: Awaited<ReturnType<typeof createTestRouter>>;
-function render(ui: ReactElement) {
-  return renderUI(ui, { wrapper: routing.wrapper });
-}
-import { describe, it, expect, afterEach, beforeEach, vi } from "vite-plus/test";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
+import { describe, it, expect, beforeEach, vi } from "vite-plus/test";
 import { getDefaultStore } from "jotai";
-import { render as renderUI, screen, cleanup, act, waitFor } from "@testing-library/react";
+import { render as renderUI } from "vitest-browser-react/pure";
+import { page } from "vite-plus/test/browser";
+import { flushSync } from "react-dom";
 import { TraceList } from "./trace-list";
 import {
   tracesAtom,
@@ -18,15 +15,6 @@ import {
 import { makeTrace, TEST_RENDER_WINDOW_MAX } from "@/test/factories";
 import { SIGNAL_PAGE_SIZE } from "@/hooks/use-signal-list-page";
 import type { TracesPageQuery, TracesPageQueryVariables } from "@/gql/graphql";
-
-// Base UI's ScrollArea calls Element.getAnimations(), which happy-dom (this
-// project's test environment) doesn't implement — see the identical mock in
-// metric-list.test.tsx.
-vi.mock("@/components/ui/scroll-area", () => ({
-  ScrollArea: ({ children, className }: { children: ReactNode; className?: string }) => (
-    <div className={className}>{children}</div>
-  ),
-}));
 
 const { requestMock } = vi.hoisted(() => ({
   requestMock: vi.fn<(doc: unknown, vars: TracesPageQueryVariables) => Promise<TracesPageQuery>>(),
@@ -46,16 +34,22 @@ vi.mock("@/components/ui/badge", () => ({
   },
 }));
 
+let routing: Awaited<ReturnType<typeof createTestRouter>>;
+function render(ui: ReactElement) {
+  return renderUI(ui, { wrapper: routing.wrapper });
+}
+
 beforeEach(async () => {
   routing = await createTestRouter("/traces");
   const store = getDefaultStore();
   store.set(tracesAtom, []);
   store.set(renderWindowMaxAtom, TEST_RENDER_WINDOW_MAX);
   requestMock.mockReset();
-  requestMock.mockResolvedValue({ traces: { items: [], hasNextPage: false, endCursor: null } });
+  // Preserve seeded rows while an unsolicited initial fetch is pending.
+  // Pagination tests supply their own explicit server responses.
+  requestMock.mockImplementation(() => new Promise(() => {}));
   badgeRenders.current = 0;
 });
-afterEach(cleanup);
 
 function makeTraces(count: number, idPrefix = "trace") {
   return Array.from({ length: count }, (_, i) =>
@@ -110,10 +104,9 @@ describe("TraceList row rendering", () => {
     const store = getDefaultStore();
     store.set(tracesAtom, makeTraces(3));
 
-    render(<TraceList />);
+    await render(<TraceList />);
 
-    const rows = screen.getAllByRole("row");
-    expect(rows).toHaveLength(4); // + header row
+    await expect.poll(() => page.getByRole("row").elements()).toHaveLength(4); // + header row
   });
 
   it("caps rendered rows at TEST_RENDER_WINDOW_MAX on initial mount", async () => {
@@ -121,31 +114,32 @@ describe("TraceList row rendering", () => {
     const total = TEST_RENDER_WINDOW_MAX + 7;
     store.set(tracesAtom, makeTraces(total));
 
-    render(<TraceList />);
+    await render(<TraceList />);
 
-    const rows = screen.getAllByRole("row");
-    expect(rows).toHaveLength(TEST_RENDER_WINDOW_MAX + 1);
-    expect(screen.getByRole("button", { name: "Load more" })).toBeTruthy();
+    await expect
+      .poll(() => page.getByRole("row").elements())
+      .toHaveLength(TEST_RENDER_WINDOW_MAX + 1);
+    await expect.element(page.getByRole("button", { name: "Load more" })).toBeVisible();
   });
 
   it("does not show Load more when loaded rows are within the cap and there's no next page", async () => {
     const store = getDefaultStore();
     store.set(tracesAtom, makeTraces(TEST_RENDER_WINDOW_MAX));
 
-    render(<TraceList />);
+    await render(<TraceList />);
 
-    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+    await expect.element(page.getByRole("button", { name: "Load more" })).not.toBeInTheDocument();
   });
 
   it("does not re-render every row when an unrelated store update produces a new array of the same trace objects (React Compiler bail-out)", async () => {
     const store = getDefaultStore();
     store.set(tracesAtom, makeTraces(5));
 
-    render(<TraceList />);
+    await render(<TraceList />);
     const rendersAfterMount = badgeRenders.current;
     expect(rendersAfterMount).toBe(5);
 
-    act(() => {
+    flushSync(() => {
       store.set(tracesAtom, (prev) => [...prev]);
     });
 
@@ -156,15 +150,15 @@ describe("TraceList row rendering", () => {
     const store = getDefaultStore();
     store.set(tracesAtom, [makeTrace({ traceId: "t1", serviceName: "checkout" })]);
 
-    render(<TraceList />);
-    expect(screen.getByText("checkout")).toBeTruthy();
+    await render(<TraceList />);
+    await expect.element(page.getByText("checkout", { exact: true })).toBeVisible();
 
-    act(() => {
+    flushSync(() => {
       store.set(tracesAtom, [makeTrace({ traceId: "t1", serviceName: "billing" })]);
     });
 
-    expect(screen.queryByText("checkout")).toBeNull();
-    expect(screen.getByText("billing")).toBeTruthy();
+    await expect.element(page.getByText("checkout", { exact: true })).not.toBeInTheDocument();
+    await expect.element(page.getByText("billing", { exact: true })).toBeVisible();
   });
 });
 
@@ -174,18 +168,20 @@ describe("TraceList render window (bounded sliding)", () => {
     const total = TEST_RENDER_WINDOW_MAX + SIGNAL_PAGE_SIZE + 50;
     store.set(tracesAtom, makeTraces(total));
 
-    render(<TraceList />);
+    await render(<TraceList />);
     const callsAfterMount = requestMock.mock.calls.length;
-    expect(screen.getByText("trace-0")).toBeTruthy();
+    await expect.element(page.getByText("trace-0", { exact: true })).toBeVisible();
 
-    act(() => {
-      screen.getByRole("button", { name: "Load more" }).click();
-    });
+    await page.getByRole("button", { name: "Load more" }).click();
 
     // The window slides by SIGNAL_PAGE_SIZE — it never grows past the max.
-    expect(screen.getAllByRole("row")).toHaveLength(TEST_RENDER_WINDOW_MAX + 1);
-    expect(screen.queryByText("trace-0")).toBeNull();
-    expect(screen.getByText(`trace-${SIGNAL_PAGE_SIZE}`)).toBeTruthy();
+    await expect
+      .poll(() => page.getByRole("row").elements())
+      .toHaveLength(TEST_RENDER_WINDOW_MAX + 1);
+    await expect.element(page.getByText("trace-0", { exact: true })).not.toBeInTheDocument();
+    await expect
+      .element(page.getByText(`trace-${SIGNAL_PAGE_SIZE}`, { exact: true }))
+      .toBeVisible();
     // Sliding onto rows the store already has is client-side only.
     expect(requestMock.mock.calls.length).toBe(callsAfterMount);
   });
@@ -213,28 +209,26 @@ describe("TraceList render window (bounded sliding)", () => {
       },
     });
 
-    render(<TraceList />);
-    await waitFor(() => expect(store.get(tracesAtom)).toHaveLength(TEST_RENDER_WINDOW_MAX));
+    await render(<TraceList />);
+    await expect.poll(() => store.get(tracesAtom)).toHaveLength(TEST_RENDER_WINDOW_MAX);
 
-    const button = await screen.findByRole("button", { name: "Load more" });
-    await act(async () => {
-      button.click();
-    });
+    const button = page.getByRole("button", { name: "Load more" });
+    await button.click();
 
-    await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(2));
+    await expect.poll(() => requestMock).toHaveBeenCalledTimes(2);
     expect(requestMock.mock.calls[1]?.[1]).toMatchObject({ after: "cursor-1" });
 
     // Once the fetched page lands in the store, the window slides onto it —
     // a click must not silently do nothing just because the fetch itself
     // doesn't resolve synchronously.
-    await waitFor(() =>
-      expect(store.get(tracesAtom)).toHaveLength(TEST_RENDER_WINDOW_MAX + SIGNAL_PAGE_SIZE),
-    );
-    await waitFor(() =>
-      expect(screen.getAllByRole("row")).toHaveLength(TEST_RENDER_WINDOW_MAX + 1),
-    );
-    await waitFor(() => expect(screen.getByText("older-trace-0")).toBeTruthy());
-    expect(screen.queryByText("q-trace-0")).toBeNull();
+    await expect
+      .poll(() => store.get(tracesAtom))
+      .toHaveLength(TEST_RENDER_WINDOW_MAX + SIGNAL_PAGE_SIZE);
+    await expect
+      .poll(() => page.getByRole("row").elements())
+      .toHaveLength(TEST_RENDER_WINDOW_MAX + 1);
+    await expect.element(page.getByText("older-trace-0", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("q-trace-0", { exact: true })).not.toBeInTheDocument();
   });
 
   it("resets the render window to the head when the search changes", async () => {
@@ -244,21 +238,19 @@ describe("TraceList render window (bounded sliding)", () => {
     const total = TEST_RENDER_WINDOW_MAX + SIGNAL_PAGE_SIZE + 50;
     store.set(tracesAtom, makeTraces(total));
 
-    render(<TraceList />);
-    act(() => {
-      screen.getByRole("button", { name: "Load more" }).click();
-    });
-    expect(screen.queryByText("trace-0")).toBeNull();
+    await render(<TraceList />);
+    await page.getByRole("button", { name: "Load more" }).click();
+    await expect.element(page.getByText("trace-0", { exact: true })).not.toBeInTheDocument();
 
     // "checkout" matches every preset trace's serviceName, so the filtered
     // list stays populated purely client-side — no need to wait on the
     // search request use-trace-list-page.ts also kicks off.
-    await act(async () => {
-      await routing.router.navigate({ to: ".", search: { q: "checkout" } });
-    });
+    await routing.router.navigate({ to: ".", search: { q: "checkout" } });
 
-    expect(screen.getByText("trace-0")).toBeTruthy();
-    expect(screen.getAllByRole("row")).toHaveLength(TEST_RENDER_WINDOW_MAX + 1);
+    await expect.element(page.getByText("trace-0", { exact: true })).toBeVisible();
+    await expect
+      .poll(() => page.getByRole("row").elements())
+      .toHaveLength(TEST_RENDER_WINDOW_MAX + 1);
   });
 
   it("never mounts more rows than the configured max, even immediately after repeated sliding", async () => {
@@ -267,18 +259,14 @@ describe("TraceList render window (bounded sliding)", () => {
     store.set(renderWindowMaxAtom, 3);
     store.set(tracesAtom, makeTraces(1000));
 
-    render(<TraceList />);
-    expect(screen.getAllByRole("row")).toHaveLength(4);
+    await render(<TraceList />);
+    await expect.poll(() => page.getByRole("row").elements()).toHaveLength(4);
 
-    act(() => {
-      screen.getByRole("button", { name: "Load more" }).click();
-    });
-    expect(screen.getAllByRole("row")).toHaveLength(4);
+    await page.getByRole("button", { name: "Load more" }).click();
+    await expect.poll(() => page.getByRole("row").elements()).toHaveLength(4);
 
-    act(() => {
-      screen.getByRole("button", { name: "Load more" }).click();
-    });
-    expect(screen.getAllByRole("row")).toHaveLength(4);
+    await page.getByRole("button", { name: "Load more" }).click();
+    await expect.poll(() => page.getByRole("row").elements()).toHaveLength(4);
   });
 
   it("stays at the head as live rows arrive, letting the oldest visible row fall out of the window", async () => {
@@ -291,19 +279,19 @@ describe("TraceList render window (bounded sliding)", () => {
       ["c", 2],
     ]);
 
-    render(<TraceList />);
-    expect(screen.getByText("c")).toBeTruthy();
-    expect(screen.getByText("b")).toBeTruthy();
-    expect(screen.getByText("a")).toBeTruthy();
+    await render(<TraceList />);
+    await expect.element(page.getByText("c", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("b", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("a", { exact: true })).toBeVisible();
 
-    act(() => {
+    flushSync(() => {
       store.set(addTraceAtom, makeLiveTrace("d", 3));
     });
 
-    expect(screen.getByText("d")).toBeTruthy();
-    expect(screen.getByText("c")).toBeTruthy();
-    expect(screen.getByText("b")).toBeTruthy();
-    expect(screen.queryByText("a")).toBeNull();
+    await expect.element(page.getByText("d", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("c", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("b", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("a", { exact: true })).not.toBeInTheDocument();
   });
 
   it("keeps the visible rows stable when a live row arrives while scrolled into history, growing the newer count instead of shifting content", async () => {
@@ -318,30 +306,28 @@ describe("TraceList render window (bounded sliding)", () => {
       ["e", 4],
     ]);
 
-    render(<TraceList />);
-    expect(screen.getByText("e")).toBeTruthy();
-    expect(screen.getByText("d")).toBeTruthy();
+    await render(<TraceList />);
+    await expect.element(page.getByText("e", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("d", { exact: true })).toBeVisible();
 
     // 5 loaded rows, window of 2: a slide advances by min(pageSize, max) = 2
     // so the new window (c, b) adjoins the old one (e, d) with no skipped
     // rows — see use-render-window.test.ts for the continuity guarantee.
-    act(() => {
-      screen.getByRole("button", { name: "Load more" }).click();
-    });
-    expect(screen.getByText("c")).toBeTruthy();
-    expect(screen.getByText("b")).toBeTruthy();
-    expect(screen.queryByText("e")).toBeNull();
-    expect(screen.getByRole("button", { name: /2 newer/ })).toBeTruthy();
+    await page.getByRole("button", { name: "Load more" }).click();
+    await expect.element(page.getByText("c", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("b", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("e", { exact: true })).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: /2 newer/ })).toBeVisible();
 
-    act(() => {
+    flushSync(() => {
       store.set(addTraceAtom, makeLiveTrace("f", 5));
     });
 
     // The anchor (row "c") holds — still showing c, b — while the newer
     // count grows to include the freshly arrived row.
-    expect(screen.getByText("c")).toBeTruthy();
-    expect(screen.getByText("b")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /3 newer/ })).toBeTruthy();
+    await expect.element(page.getByText("c", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("b", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: /3 newer/ })).toBeVisible();
   });
 
   it("returns to the head when 'back to latest' is clicked", async () => {
@@ -356,18 +342,16 @@ describe("TraceList render window (bounded sliding)", () => {
       ["e", 4],
     ]);
 
-    render(<TraceList />);
-    act(() => {
-      screen.getByRole("button", { name: "Load more" }).click();
-    });
-    expect(screen.getByText("b")).toBeTruthy();
+    await render(<TraceList />);
+    await page.getByRole("button", { name: "Load more" }).click();
+    await expect.element(page.getByText("b", { exact: true })).toBeVisible();
 
-    act(() => {
-      screen.getByRole("button", { name: /newer — back to latest/ }).click();
-    });
+    await page.getByRole("button", { name: /newer — back to latest/ }).click();
 
-    expect(screen.getByText("e")).toBeTruthy();
-    expect(screen.getByText("d")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /back to latest/ })).toBeNull();
+    await expect.element(page.getByText("e", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("d", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: /back to latest/ }))
+      .not.toBeInTheDocument();
   });
 });

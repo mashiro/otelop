@@ -33,7 +33,8 @@ mise run build    # Build
 
 - Uses vite-plus (vp). Run commands via package.json scripts
 - Auto-format: `pnpm --filter otelop-frontend fix`
-- Tests: `pnpm --filter otelop-frontend test`
+- Tests: `pnpm --filter otelop-frontend test`. They run in headless Chromium through Vitest Browser Mode; `mise run test` downloads the browser on first use (`mise run install:browser`)
+- Write tests with `vitest-browser-react/pure`, locators from `vite-plus/test/browser`, and `expect.element` / `expect.poll`
 - Test helpers are consolidated in `frontend/src/test/factories.ts`
 
 ## Coding Conventions

@@ -155,6 +155,7 @@ function TableHead({
 }: React.ComponentProps<"th"> & VariantProps<typeof tableHeadVariants>) {
   return (
     <th
+      scope="col"
       data-slot="table-head"
       className={cn(tableHeadVariants({ align, tone }), className)}
       {...props}

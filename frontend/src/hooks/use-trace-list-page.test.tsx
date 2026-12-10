@@ -1,8 +1,11 @@
+import type { ChartTimeRange } from "@/lib/chart-time-range";
+import type { TracesPageQuery, TracesPageQueryVariables } from "@/gql/graphql";
+import type { ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { describe, it, expect, vi, beforeEach } from "vite-plus/test";
-import { renderHook, waitFor, act } from "@testing-library/react";
+import { renderHook } from "vitest-browser-react/pure";
 import { createStore, Provider } from "jotai";
 import { Temporal } from "temporal-polyfill";
-import type { ReactNode } from "react";
 import { useTraceListPage } from "./use-trace-list-page";
 import {
   addTraceAtom,
@@ -11,18 +14,14 @@ import {
   traceListScopeAtom,
 } from "@/stores/telemetry";
 import { makeTrace } from "@/test/factories";
-import type { TracesPageQuery, TracesPageQueryVariables } from "@/gql/graphql";
-import type { ChartTimeRange } from "@/lib/chart-time-range";
 
 const { requestMock } = vi.hoisted(() => ({
   requestMock: vi.fn<(doc: unknown, vars: TracesPageQueryVariables) => Promise<TracesPageQuery>>(),
 }));
 vi.mock("@/lib/graphql", () => ({ gqlClient: { request: requestMock } }));
-
 beforeEach(() => {
   requestMock.mockReset();
 });
-
 function queryTrace(traceId: string) {
   const t = makeTrace({ traceId });
   const rootSpan = t.spans[0]!;
@@ -41,22 +40,20 @@ function queryTrace(traceId: string) {
     },
   };
 }
-
-function renderWithStore(range: ChartTimeRange, search = "") {
+async function renderWithStore(range: ChartTimeRange, search = "") {
   const store = createStore();
   const wrapper = ({ children }: { children: ReactNode }) => (
     <Provider store={store}>{children}</Provider>
   );
-  const view = renderHook(
-    ({ range: r, search: s }) => useTraceListPage({ mode: "live", range: r }, s),
-    {
-      wrapper,
-      initialProps: { range, search },
+  const view = await renderHook(
+    (props) => {
+      const { range: r, search: s } = props!;
+      return useTraceListPage({ mode: "live", range: r }, s);
     },
+    { wrapper, initialProps: { range, search } },
   );
   return { store, ...view };
 }
-
 describe("useTraceListPage", () => {
   it("checks for an older retained trace when page 1 has no next page", async () => {
     requestMock.mockResolvedValueOnce({
@@ -66,10 +63,8 @@ describe("useTraceListPage", () => {
       traces: { items: [], hasNextPage: false, endCursor: null },
     });
     const before = Temporal.Now.instant();
-
-    const { result } = renderWithStore("5m");
-
-    await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(2));
+    const { result } = await renderWithStore("5m");
+    await expect.poll(() => requestMock).toHaveBeenCalledTimes(2);
     const vars = requestMock.mock.calls[0]?.[1];
     expect(vars?.after).toBeNull();
     expect(vars?.limit).toBe(100);
@@ -83,18 +78,14 @@ describe("useTraceListPage", () => {
       after: null,
       limit: 1,
     });
-    expect(result.current.hasMore).toBe(false);
+    await expect.poll(() => result.current.hasMore).toBe(false);
   });
-
   it("omits `from` for the all range", async () => {
     requestMock.mockResolvedValue({ traces: { items: [], hasNextPage: false, endCursor: null } });
-
-    renderWithStore("all");
-
-    await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(1));
+    await renderWithStore("all");
+    await expect.poll(() => requestMock).toHaveBeenCalledTimes(1);
     expect(requestMock.mock.calls[0]?.[1]?.from).toBeUndefined();
   });
-
   it("replaces tracesAtom with page 1 and reports whether another page exists", async () => {
     requestMock.mockResolvedValue({
       traces: {
@@ -103,13 +94,10 @@ describe("useTraceListPage", () => {
         endCursor: "cursor-1",
       },
     });
-
-    const { store, result } = renderWithStore("1h");
-
-    await waitFor(() => expect(store.get(tracesAtom).map((t) => t.traceId)).toEqual(["a", "b"]));
-    expect(result.current.hasMore).toBe(true);
+    const { store, result } = await renderWithStore("1h");
+    await expect.poll(() => store.get(tracesAtom).map((t) => t.traceId)).toEqual(["a", "b"]);
+    await expect.poll(() => result.current.hasMore).toBe(true);
   });
-
   it("loads the next page from the returned cursor and appends, deduping against what's already there", async () => {
     requestMock.mockResolvedValueOnce({
       traces: {
@@ -118,40 +106,35 @@ describe("useTraceListPage", () => {
         endCursor: "cursor-1",
       },
     });
-    const { store, result } = renderWithStore("1h");
-    await waitFor(() => expect(store.get(tracesAtom)).toHaveLength(2));
-
+    const { store, result } = await renderWithStore("1h");
+    await expect.poll(() => store.get(tracesAtom)).toHaveLength(2);
     requestMock.mockResolvedValueOnce({
       traces: { items: [queryTrace("c"), queryTrace("d")], hasNextPage: false, endCursor: null },
     });
-    act(() => result.current.loadMore());
-
-    await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(2));
+    flushSync(() => result.current.loadMore());
+    await expect.poll(() => requestMock).toHaveBeenCalledTimes(2);
     const secondVars = requestMock.mock.calls[1]?.[1];
     expect(secondVars?.after).toBe("cursor-1");
     expect(secondVars?.from).toBeUndefined();
     expect(secondVars?.limit).toBe(100);
-    await waitFor(() =>
-      expect(store.get(tracesAtom).map((t) => t.traceId)).toEqual(["a", "b", "c", "d"]),
-    );
-    expect(result.current.hasMore).toBe(false);
+    await expect
+      .poll(() => store.get(tracesAtom).map((t) => t.traceId))
+      .toEqual(["a", "b", "c", "d"]);
+    await expect.poll(() => result.current.hasMore).toBe(false);
   });
-
   it("continues past the window lower bound from the returned cursor", async () => {
     requestMock.mockResolvedValue({
       traces: { items: [queryTrace("a")], hasNextPage: true, endCursor: "cursor-1" },
     });
-    const { result } = renderWithStore("1h");
-    await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(1));
+    const { result } = await renderWithStore("1h");
+    await expect.poll(() => requestMock).toHaveBeenCalledTimes(1);
     const firstTo = requestMock.mock.calls[0]?.[1]?.to;
     expect(firstTo).toBeDefined();
-
-    act(() => result.current.loadMore());
-    await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(2));
+    flushSync(() => result.current.loadMore());
+    await expect.poll(() => requestMock).toHaveBeenCalledTimes(2);
     expect(requestMock.mock.calls[1]?.[1]?.from).toBeUndefined();
     expect(requestMock.mock.calls[1]?.[1]?.to).toBe(firstTo);
   });
-
   it("loads the next older page when the selected window is empty", async () => {
     requestMock.mockResolvedValueOnce({
       traces: { items: [], hasNextPage: false, endCursor: null },
@@ -159,54 +142,45 @@ describe("useTraceListPage", () => {
     requestMock.mockResolvedValueOnce({
       traces: { items: [queryTrace("probe")], hasNextPage: false, endCursor: null },
     });
-    const { store, result } = renderWithStore("1m");
-    await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(2));
+    const { store, result } = await renderWithStore("1m");
+    await expect.poll(() => requestMock).toHaveBeenCalledTimes(2);
     const firstFrom = requestMock.mock.calls[0]?.[1]?.from;
-    await waitFor(() => expect(result.current.hasMore).toBe(true));
-
+    await expect.poll(() => result.current.hasMore).toBe(true);
     requestMock.mockResolvedValueOnce({
       traces: { items: [queryTrace("older")], hasNextPage: false, endCursor: null },
     });
-    act(() => result.current.loadMore());
-
-    await waitFor(() =>
-      expect(store.get(tracesAtom).map((trace) => trace.traceId)).toEqual(["older"]),
-    );
+    flushSync(() => result.current.loadMore());
+    await expect.poll(() => store.get(tracesAtom).map((trace) => trace.traceId)).toEqual(["older"]);
     expect(requestMock.mock.calls[2]?.[1]).toMatchObject({
       from: undefined,
       to: firstFrom,
       after: null,
     });
-    expect(result.current.hasMore).toBe(false);
+    await expect.poll(() => result.current.hasMore).toBe(false);
   });
-
   it("ignores a load-more response from a previous search session", async () => {
     requestMock.mockResolvedValueOnce({
       traces: { items: [queryTrace("a")], hasNextPage: true, endCursor: "cursor-1" },
     });
-    const { store, result, rerender } = renderWithStore("1h", "");
-    await waitFor(() => expect(store.get(tracesAtom).map((t) => t.traceId)).toEqual(["a"]));
-
+    const { store, result, rerender } = await renderWithStore("1h", "");
+    await expect.poll(() => store.get(tracesAtom).map((t) => t.traceId)).toEqual(["a"]);
     let resolveOldPage: (value: TracesPageQuery) => void = () => {};
     requestMock.mockReturnValueOnce(
       new Promise<TracesPageQuery>((resolve) => {
         resolveOldPage = resolve;
       }),
     );
-    act(() => result.current.loadMore());
-    await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(2));
-
+    flushSync(() => result.current.loadMore());
+    await expect.poll(() => requestMock).toHaveBeenCalledTimes(2);
     requestMock.mockResolvedValueOnce({
       traces: { items: [queryTrace("c")], hasNextPage: false, endCursor: null },
     });
-    rerender({ range: "1h", search: "new" });
-    await waitFor(() => expect(store.get(tracesAtom).map((t) => t.traceId)).toEqual(["c"]));
-
+    await rerender({ range: "1h", search: "new" });
+    await expect.poll(() => store.get(tracesAtom).map((t) => t.traceId)).toEqual(["c"]);
     resolveOldPage({ traces: { items: [queryTrace("b")], hasNextPage: false, endCursor: null } });
-    await act(async () => Promise.resolve());
+    await Promise.resolve();
     expect(store.get(tracesAtom).map((t) => t.traceId)).toEqual(["c"]);
   });
-
   it("preserves a WebSocket row received while page 1 is in flight", async () => {
     let resolvePage: (value: TracesPageQuery) => void = () => {};
     requestMock.mockReturnValueOnce(
@@ -214,9 +188,8 @@ describe("useTraceListPage", () => {
         resolvePage = resolve;
       }),
     );
-    const { store } = renderWithStore("1h");
-    await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(1));
-
+    const { store } = await renderWithStore("1h");
+    await expect.poll(() => requestMock).toHaveBeenCalledTimes(1);
     store.set(addTraceAtom, makeTrace({ traceId: "live" }));
     resolvePage({
       traces: {
@@ -225,32 +198,23 @@ describe("useTraceListPage", () => {
         endCursor: null,
       },
     });
-
-    await waitFor(() =>
-      expect(store.get(tracesAtom).map((t) => t.traceId)).toEqual(["live", "page"]),
-    );
+    await expect.poll(() => store.get(tracesAtom).map((t) => t.traceId)).toEqual(["live", "page"]);
     expect(store.get(tracesAtom)[0]?.spans).not.toHaveLength(0);
     expect(store.get(serverMatchedTraceIdsAtom)).toEqual(new Set(["live", "page"]));
   });
-
   it("resets pagination and refetches page 1 on a range change, keeping the previous page visible while in flight", async () => {
     requestMock.mockResolvedValueOnce({
       traces: { items: [queryTrace("a")], hasNextPage: true, endCursor: "cursor-1" },
     });
-    const { store, rerender } = renderWithStore("1h");
-    await waitFor(() => expect(store.get(tracesAtom)).toHaveLength(1));
-
+    const { store, rerender } = await renderWithStore("1h");
+    await expect.poll(() => store.get(tracesAtom)).toHaveLength(1);
     let resolveSecond: (v: TracesPageQuery) => void = () => {};
     const pending = new Promise<TracesPageQuery>((resolve) => {
       resolveSecond = resolve;
     });
     requestMock.mockReturnValueOnce(pending);
-
-    rerender({ range: "6h", search: "" });
-
-    // Still showing the 1h page while the 6h range's page 1 is in flight.
+    await rerender({ range: "6h", search: "" }); // Still showing the 1h page while the 6h range's page 1 is in flight.
     expect(store.get(tracesAtom).map((t) => t.traceId)).toEqual(["a"]);
-
     resolveSecond({
       traces: {
         items: [queryTrace("b"), queryTrace("c")],
@@ -258,105 +222,81 @@ describe("useTraceListPage", () => {
         endCursor: "cursor-1",
       },
     });
-    await waitFor(() => expect(store.get(tracesAtom).map((t) => t.traceId)).toEqual(["b", "c"]));
-
+    await expect.poll(() => store.get(tracesAtom).map((t) => t.traceId)).toEqual(["b", "c"]);
     const secondVars = requestMock.mock.calls[1]?.[1];
     expect(secondVars?.after).toBeNull();
   });
-
   it("keeps showing the previous page when a range-change fetch rejects", async () => {
     requestMock.mockResolvedValueOnce({
       traces: { items: [queryTrace("a")], hasNextPage: true, endCursor: "cursor-1" },
     });
-    const { store, rerender } = renderWithStore("1h");
-    await waitFor(() => expect(store.get(tracesAtom)).toHaveLength(1));
-
+    const { store, rerender } = await renderWithStore("1h");
+    await expect.poll(() => store.get(tracesAtom)).toHaveLength(1);
     requestMock.mockRejectedValueOnce(new Error("network error"));
-    rerender({ range: "6h", search: "" });
-
-    await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(2));
+    await rerender({ range: "6h", search: "" });
+    await expect.poll(() => requestMock).toHaveBeenCalledTimes(2);
     expect(store.get(tracesAtom).map((t) => t.traceId)).toEqual(["a"]);
   });
-
   it("passes search through to the query", async () => {
     requestMock.mockResolvedValue({ traces: { items: [], hasNextPage: false, endCursor: null } });
-
-    renderWithStore("1h", "checkout");
-
-    await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(1));
+    await renderWithStore("1h", "checkout");
+    await expect.poll(() => requestMock).toHaveBeenCalledTimes(1);
     expect(requestMock.mock.calls[0]?.[1]?.search).toBe("checkout");
     expect(requestMock.mock.calls[0]?.[1]?.from).toBeDefined();
     expect(requestMock.mock.calls[0]?.[1]?.to).toBeDefined();
   });
-
   it("refetches search inside the new time window when the range changes", async () => {
     requestMock.mockResolvedValue({ traces: { items: [], hasNextPage: false, endCursor: null } });
-
-    const { rerender } = renderWithStore("1m", "checkout");
-    await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(1));
-
-    rerender({ range: "24h", search: "checkout" });
-    await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(2));
+    const { rerender } = await renderWithStore("1m", "checkout");
+    await expect.poll(() => requestMock).toHaveBeenCalledTimes(1);
+    await rerender({ range: "24h", search: "checkout" });
+    await expect.poll(() => requestMock).toHaveBeenCalledTimes(2);
     expect(requestMock.mock.calls[1]?.[1]?.from).not.toBe(requestMock.mock.calls[0]?.[1]?.from);
   });
-
   it("resets pagination and refetches page 1 on a search change, keeping the previous page visible while in flight", async () => {
     requestMock.mockResolvedValueOnce({
       traces: { items: [queryTrace("a")], hasNextPage: true, endCursor: "cursor-1" },
     });
-    const { store, rerender } = renderWithStore("1h", "");
-    await waitFor(() => expect(store.get(tracesAtom)).toHaveLength(1));
-
+    const { store, rerender } = await renderWithStore("1h", "");
+    await expect.poll(() => store.get(tracesAtom)).toHaveLength(1);
     let resolveSecond: (v: TracesPageQuery) => void = () => {};
     const pending = new Promise<TracesPageQuery>((resolve) => {
       resolveSecond = resolve;
     });
     requestMock.mockReturnValueOnce(pending);
-
-    rerender({ range: "1h", search: "checkout" });
-
+    await rerender({ range: "1h", search: "checkout" });
     expect(store.get(tracesAtom).map((t) => t.traceId)).toEqual(["a"]);
-
     resolveSecond({ traces: { items: [queryTrace("b")], hasNextPage: false, endCursor: null } });
-    await waitFor(() => expect(store.get(tracesAtom).map((t) => t.traceId)).toEqual(["b"]));
-
+    await expect.poll(() => store.get(tracesAtom).map((t) => t.traceId)).toEqual(["b"]);
     const secondVars = requestMock.mock.calls[1]?.[1];
     expect(secondVars?.after).toBeNull();
     expect(secondVars?.search).toBe("checkout");
   });
-
   it("loadMore reuses the search active when the page-1 fetch ran", async () => {
     requestMock.mockResolvedValueOnce({
       traces: { items: [queryTrace("a")], hasNextPage: true, endCursor: "cursor-1" },
     });
-    const { result } = renderWithStore("1h", "checkout");
-    await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(1));
-
+    const { result } = await renderWithStore("1h", "checkout");
+    await expect.poll(() => requestMock).toHaveBeenCalledTimes(1);
     requestMock.mockResolvedValueOnce({
       traces: { items: [queryTrace("b")], hasNextPage: false, endCursor: null },
     });
-    act(() => result.current.loadMore());
-
-    await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(2));
+    flushSync(() => result.current.loadMore());
+    await expect.poll(() => requestMock).toHaveBeenCalledTimes(2);
     expect(requestMock.mock.calls[1]?.[1]?.search).toBe("checkout");
     expect(requestMock.mock.calls[1]?.[1]?.from).toBe(requestMock.mock.calls[0]?.[1]?.from);
     expect(requestMock.mock.calls[1]?.[1]?.to).toBe(requestMock.mock.calls[0]?.[1]?.to);
   });
-
   it("returns to the current browsing window when search is cleared", async () => {
     requestMock.mockResolvedValue({ traces: { items: [], hasNextPage: false, endCursor: null } });
-    const { rerender } = renderWithStore("5m", "checkout");
-    await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(1));
-
-    rerender({ range: "5m", search: "" });
-    await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(3));
-
+    const { rerender } = await renderWithStore("5m", "checkout");
+    await expect.poll(() => requestMock).toHaveBeenCalledTimes(1);
+    await rerender({ range: "5m", search: "" });
+    await expect.poll(() => requestMock).toHaveBeenCalledTimes(3);
     expect(requestMock.mock.calls[1]?.[1]?.from).toBeDefined();
     expect(requestMock.mock.calls[1]?.[1]?.to).toBeDefined();
     expect(requestMock.mock.calls[1]?.[1]?.search).toBe("");
-  });
-
-  // The server-vouched id set (stores/telemetry.ts's
+  }); // The server-vouched id set (stores/telemetry.ts's
   // serverMatchedTraceIdsAtom, consumed by stores/filters.ts's display
   // filter): page 1 replaces it, "Load more" unions into it, and the next
   // fetch session (here: a search change) starts fresh so ids matched under
@@ -365,23 +305,20 @@ describe("useTraceListPage", () => {
     requestMock.mockResolvedValueOnce({
       traces: { items: [queryTrace("a")], hasNextPage: true, endCursor: "cursor-1" },
     });
-    const { store, result, rerender } = renderWithStore("1h", "");
-    await waitFor(() => expect(store.get(serverMatchedTraceIdsAtom)).toEqual(new Set(["a"])));
-
+    const { store, result, rerender } = await renderWithStore("1h", "");
+    await expect.poll(() => store.get(serverMatchedTraceIdsAtom)).toEqual(new Set(["a"]));
     requestMock.mockResolvedValueOnce({
       traces: { items: [queryTrace("b")], hasNextPage: false, endCursor: null },
     });
-    act(() => result.current.loadMore());
-    await waitFor(() => expect(store.get(serverMatchedTraceIdsAtom)).toEqual(new Set(["a", "b"])));
-
+    flushSync(() => result.current.loadMore());
+    await expect.poll(() => store.get(serverMatchedTraceIdsAtom)).toEqual(new Set(["a", "b"]));
     requestMock.mockResolvedValueOnce({
       traces: { items: [queryTrace("c")], hasNextPage: false, endCursor: null },
     });
-    rerender({ range: "1h", search: "narrower" });
-    await waitFor(() => expect(store.get(serverMatchedTraceIdsAtom)).toEqual(new Set(["c"])));
+    await rerender({ range: "1h", search: "narrower" });
+    await expect.poll(() => store.get(serverMatchedTraceIdsAtom)).toEqual(new Set(["c"]));
   });
 });
-
 describe("useTraceListPage with a service scope", () => {
   it("sends the scope with every request but keeps browsing beyond the window", async () => {
     requestMock.mockResolvedValueOnce({
@@ -394,33 +331,31 @@ describe("useTraceListPage with a service scope", () => {
     const wrapper = ({ children }: { children: ReactNode }) => (
       <Provider store={store}>{children}</Provider>
     );
-    const { result } = renderHook(
+    const { result } = await renderHook(
       () => useTraceListPage({ mode: "live", range: "5m" }, "", 'service_name:"api"'),
       { wrapper },
     );
-
-    await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(2));
+    await expect.poll(() => requestMock).toHaveBeenCalledTimes(2);
     expect(requestMock.mock.calls[0]?.[1].search).toBe('service_name:"api"');
     expect(requestMock.mock.calls[1]?.[1]).toMatchObject({
       from: undefined,
       limit: 1,
       search: 'service_name:"api"',
     });
-    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    await expect.poll(() => result.current.hasMore).toBe(true);
     expect(store.get(traceListScopeAtom)).toBe('service_name:"api"');
   });
-
   it("combines the scope with the user's search", async () => {
     requestMock.mockResolvedValue({ traces: { items: [], hasNextPage: false, endCursor: null } });
     const store = createStore();
     const wrapper = ({ children }: { children: ReactNode }) => (
       <Provider store={store}>{children}</Provider>
     );
-    renderHook(
+    await renderHook(
       () => useTraceListPage({ mode: "live", range: "5m" }, "error", 'service_name:"api"'),
       { wrapper },
     );
-    await waitFor(() => expect(requestMock).toHaveBeenCalled());
+    await expect.poll(() => requestMock).toHaveBeenCalled();
     expect(requestMock.mock.calls[0]?.[1].search).toBe('service_name:"api" error');
   });
 });

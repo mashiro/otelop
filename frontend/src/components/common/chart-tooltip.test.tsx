@@ -1,12 +1,11 @@
-import { afterEach, describe, expect, it } from "vite-plus/test";
-import { cleanup, render, screen } from "@testing-library/react";
+import { page } from "vite-plus/test/browser";
+import { describe, expect, it } from "vite-plus/test";
+import { render } from "vitest-browser-react/pure";
 import { ChartTooltipBody } from "./chart-tooltip";
 
-afterEach(cleanup);
-
 describe("ChartTooltipBody", () => {
-  it("shows the time and one row per series in its color", () => {
-    render(
+  it("shows the time and one row per series in its color", async () => {
+    await render(
       <ChartTooltipBody
         time="01:16:00"
         rows={[
@@ -15,10 +14,10 @@ describe("ChartTooltipBody", () => {
         ]}
       />,
     );
-    expect(screen.getByText("01:16:00")).toBeTruthy();
-    const value = screen.getByText("37.5ms");
-    expect(value.style.color).toBe("var(--chart-6)");
-    expect(screen.getByText("p95")).toBeTruthy();
-    expect(screen.getByText("—")).toBeTruthy();
+    await expect.element(page.getByText("01:16:00", { exact: true })).toBeInTheDocument();
+    const value = page.getByText("37.5ms", { exact: true });
+    expect(value.element().style.color).toBe("var(--chart-6)");
+    await expect.element(page.getByText("p95", { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByText("—", { exact: true })).toBeInTheDocument();
   });
 });
