@@ -13,8 +13,12 @@ permissions:
 env:
   CGO_ENABLED: 1
 jobs:
-  check:
+  ci:
     runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
@@ -28,33 +32,11 @@ jobs:
       - name: Check format, lint, and types
         run: mise run check
 
-      - name: Build
-        run: mise run build
-
-  test:
-    runs-on: ubuntu-26.04
-    permissions:
-      contents: read
-      actions: read
-      pull-requests: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7.0.1
-
-      - name: Set up toolchain and dependencies
-        uses: $/.github/actions/setup
-
       - name: Run tests with coverage
         run: mise run test:coverage
 
       - name: Report test coverage
         uses: k1LoW/octocov-action@v1.5.2
 
-  # The branch ruleset requires a status check named `ci`.
-  ci:
-    if: always()
-    needs: [check, test]
-    runs-on: ubuntu-slim
-    steps:
-      - name: Require every job to succeed
-        run: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+      - name: Build
+        run: mise run build
