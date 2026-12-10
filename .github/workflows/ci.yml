@@ -6,6 +6,10 @@ on:
 jobs:
   ci:
     runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
     # The DuckDB storage driver requires CGO (docs/design/duckdb-storage.md
     # "Build and release impact"). Ubuntu ships a C toolchain so this
     # is already the default, but pin it explicitly so a future runner image
@@ -19,5 +23,7 @@ jobs:
       - run: mise run install
       - run: mise run codegen-check
       - run: mise run check
-      - run: mise run test
+      - run: mise run test:coverage
+      - name: Report test coverage
+        uses: k1LoW/octocov-action@v1.5.2
       - run: mise run build

@@ -1,0 +1,15 @@
+coverage:
+  paths:
+    - coverage/backend.out
+    - frontend/coverage/lcov.info
+diff:
+  datastores:
+    - artifact://${GITHUB_REPOSITORY}
+comment:
+  if: is_pull_request
+  deletePrevious: true
+summary:
+  if: true
+report:
+  datastores:
+    - artifact://${GITHUB_REPOSITORY}

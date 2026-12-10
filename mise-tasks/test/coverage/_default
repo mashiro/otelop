@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+#MISE description="Run all tests with coverage"
+#MISE depends=["test:coverage:backend", "test:coverage:frontend"]
