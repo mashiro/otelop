@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#MISE description="Run backend tests with coverage"
+set -euo pipefail
+mkdir -p coverage
+go test -coverpkg=./... -coverprofile=coverage/backend.out ./...
+go tool cover -func=coverage/backend.out
+go tool cover -html=coverage/backend.out -o coverage/backend.html

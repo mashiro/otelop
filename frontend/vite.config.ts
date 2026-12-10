@@ -61,5 +61,16 @@ export default defineConfig({
   test: {
     environment: "happy-dom",
     setupFiles: ["./src/test/setup.ts"],
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: [...generatedSources, "src/test/**", "src/**/*.d.ts"],
+      reporter: [
+        "text-summary",
+        "html",
+        // octocov reads paths relative to the repository root.
+        ["lcovonly", { projectRoot: resolve(import.meta.dirname, "..") }],
+      ],
+    },
   },
 });

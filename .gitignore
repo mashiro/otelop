@@ -25,6 +25,8 @@ frontend/node_modules/
 # Build
 /dist/
 /tmp/
+/coverage/
+/frontend/coverage/
 
 # Claude Code local state
 /.claude/scheduled_tasks.lock
