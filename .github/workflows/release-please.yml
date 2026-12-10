@@ -13,7 +13,8 @@ jobs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
-      - id: release
+      - name: Run release-please
+        id: release
         uses: googleapis/release-please-action@v5.0.0
         with:
           config-file: release-please-config.json
