@@ -1,0 +1,22 @@
+name: Set up
+description: Install the toolchain and dependencies, reusing compiled Go packages across runs.
+runs:
+  using: composite
+  steps:
+    - name: Set up mise
+      uses: jdx/mise-action@v5.5.0
+
+    # Compiling the Collector and DuckDB dependencies from scratch dominates a
+    # cold run.
+    - name: Cache Go builds
+      uses: actions/cache@v6.1.0
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/.cache/golangci-lint
+        key: go-${{ hashFiles('mise.toml', 'go.sum') }}
+        restore-keys: go-
+
+    - name: Install dependencies
+      shell: bash
+      run: mise run install

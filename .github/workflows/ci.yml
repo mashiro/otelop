@@ -3,29 +3,24 @@ on:
   push:
     branches: [main]
   pull_request:
+permissions:
+  contents: read
+# The DuckDB storage driver requires CGO (docs/design/duckdb-storage.md
+# "Build and release impact"). Ubuntu ships a C toolchain so this
+# is already the default, but pin it explicitly so a future runner image
+# change can't silently flip it off and make `go test`/`go vet`/lint fail
+# to see cgo-gated code paths.
+env:
+  CGO_ENABLED: 1
 jobs:
-  ci:
+  check:
     runs-on: ubuntu-26.04
-    permissions:
-      contents: read
-      actions: read
-      pull-requests: write
-    # The DuckDB storage driver requires CGO (docs/design/duckdb-storage.md
-    # "Build and release impact"). Ubuntu ships a C toolchain so this
-    # is already the default, but pin it explicitly so a future runner image
-    # change can't silently flip it off and make `go test`/`go vet`/lint fail
-    # to see cgo-gated code paths.
-    env:
-      CGO_ENABLED: 1
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
 
-      - name: Set up mise
-        uses: jdx/mise-action@v5.5.0
-
-      - name: Install dependencies
-        run: mise run install
+      - name: Set up toolchain and dependencies
+        uses: $/.github/actions/setup
 
       - name: Check generated code is up to date
         run: mise run codegen-check
@@ -33,11 +28,33 @@ jobs:
       - name: Check format, lint, and types
         run: mise run check
 
+      - name: Build
+        run: mise run build
+
+  test:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up toolchain and dependencies
+        uses: $/.github/actions/setup
+
       - name: Run tests with coverage
         run: mise run test:coverage
 
       - name: Report test coverage
         uses: k1LoW/octocov-action@v1.5.2
 
-      - name: Build
-        run: mise run build
+  # The branch ruleset requires a status check named `ci`.
+  ci:
+    if: always()
+    needs: [check, test]
+    runs-on: ubuntu-slim
+    steps:
+      - name: Require every job to succeed
+        run: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
