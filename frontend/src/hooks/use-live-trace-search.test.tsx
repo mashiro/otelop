@@ -5,7 +5,7 @@ import { renderHook, cleanup } from "vitest-browser-react/pure";
 import { Provider, createStore } from "jotai";
 import { useLiveTraceSearch } from "./use-live-trace-search";
 import { addTracesAtom, serverMatchedTraceIdsAtom } from "@/stores/telemetry";
-import { makeTrace } from "@/test/factories";
+import { makeTrace, flushPromises } from "@/test/factories";
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("@/lib/graphql", () => ({ gqlClient: { request } }));
@@ -66,6 +66,7 @@ describe("live trace search", () => {
     await flushSync(() => vi.advanceTimersByTimeAsync(500));
     await rerender({ search: 'name:"another"' });
     resolve({ matchingTraceIds: ["late"] });
+    await flushPromises();
     expect(store.get(serverMatchedTraceIdsAtom).has("late")).toBe(false);
   });
   it("rechecks an ID updated during an in-flight request", async () => {
@@ -85,6 +86,7 @@ describe("live trace search", () => {
       store.set(addTracesAtom, [makeTrace({ traceId: "updated", spanCount: 2, spans: [] })]),
     );
     resolve({ matchingTraceIds: ["updated"] });
+    await flushPromises();
     expect(store.get(serverMatchedTraceIdsAtom).has("updated")).toBe(false);
     await flushSync(() => vi.advanceTimersByTimeAsync(500));
     expect(request).toHaveBeenCalledTimes(2);

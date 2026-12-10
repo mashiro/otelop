@@ -202,7 +202,7 @@ describe("application routing", () => {
     await expect.element(page.getByRole("link", { name: "otelop" })).toBeInTheDocument();
     const link = page.getByRole("link", { name: "otelop" });
     await expect.poll(() => link.element().getAttribute("href")).toBe("/");
-    await link.click({ modifiers: ["Meta"] });
+    await link.click({ modifiers: ["ControlOrMeta"] });
     expect(router.state.location.pathname).toBe("/traces/abc");
   });
   it("does not alter tab bookmarks or the active route during preload", async () => {

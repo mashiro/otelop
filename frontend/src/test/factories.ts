@@ -278,6 +278,22 @@ export async function selectTab(container: Element, name: string): Promise<void>
   await page.elementLocator(container).getByRole("tab", { name }).click();
 }
 
+// Waits one macrotask, so every promise continuation already queued has run.
+// A test that settles a request the code under test should ignore needs this
+// before asserting nothing changed: checking straight after `resolve()` passes
+// even when the stale result would be applied. Uses a MessageChannel rather
+// than setTimeout so it also works under fake timers and setTimeout spies.
+export function flushPromises(): Promise<void> {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(null);
+  });
+}
+
 // The filter button only appears while its field is hovered.
 export async function clickFilter(name: string): Promise<void> {
   const button = page.getByRole("button", { name, exact: true });

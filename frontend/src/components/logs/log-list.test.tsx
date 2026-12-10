@@ -4,7 +4,7 @@ import type { ReactElement, ReactNode } from "react";
 import { describe, it, expect, beforeEach, vi } from "vite-plus/test";
 import { getDefaultStore } from "jotai";
 import { render as renderUI } from "vitest-browser-react/pure";
-import { page, userEvent } from "vite-plus/test/browser";
+import { page } from "vite-plus/test/browser";
 import { flushSync } from "react-dom";
 import { LogList } from "./log-list";
 import {
@@ -15,7 +15,7 @@ import {
   addLogAtom,
   logListWindowAtom,
 } from "@/stores/telemetry";
-import { makeLog, TEST_RENDER_WINDOW_MAX } from "@/test/factories";
+import { makeLog, TEST_RENDER_WINDOW_MAX, clickFilter } from "@/test/factories";
 import { SIGNAL_PAGE_SIZE } from "@/hooks/use-signal-list-page";
 import type { LogsPageQuery, LogsPageQueryVariables } from "@/gql/graphql";
 
@@ -194,14 +194,6 @@ function seedLiveLogs(store: ReturnType<typeof getDefaultStore>, ids: string[]) 
   }
 }
 
-// Detail actions are pointer-enabled only while their field is hovered.
-async function clickFilter(key: string) {
-  const button = page.getByRole("button", { name: `Filter by ${key}` });
-  const field = button.element().closest<HTMLElement>('[class~="group/filter-field"]')!;
-  await userEvent.hover(field);
-  await button.click();
-}
-
 describe("LogList render window (bounded sliding)", () => {
   it("slides onto already-loaded rows without fetching when Load more is clicked", async () => {
     const store = getDefaultStore();
@@ -282,14 +274,14 @@ describe("LogList render window (bounded sliding)", () => {
       "attributes.arguments",
       "resource.service.name",
     ]) {
-      await clickFilter(key);
+      await clickFilter(`Filter by ${key}`);
     }
     expect(readFilterQuery(routing.router.state.location.search).filters).toHaveLength(7);
     expect(routing.router.state.location.search.filter).toHaveLength(7);
     expect((routing.router.state.location.search.filter ?? []).join(" ")).toContain(
       'attributes.arguments:"{',
     );
-    await clickFilter("trace_id");
+    await clickFilter("Filter by trace_id");
     expect(readFilterQuery(routing.router.state.location.search).filters).toHaveLength(7);
     await routing.router.navigate({
       to: ".",
@@ -301,7 +293,7 @@ describe("LogList render window (bounded sliding)", () => {
         }),
       }),
     });
-    await clickFilter("trace_id");
+    await clickFilter("Filter by trace_id");
     expect(
       readFilterQuery(routing.router.state.location.search).filters.filter((f) => f.enabled),
     ).toHaveLength(1);

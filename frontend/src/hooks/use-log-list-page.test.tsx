@@ -8,7 +8,7 @@ import { createStore, Provider } from "jotai";
 import { Temporal } from "temporal-polyfill";
 import { useLogListPage } from "./use-log-list-page";
 import { logListScopeAtom, logsAtom } from "@/stores/telemetry";
-import { makeLog } from "@/test/factories";
+import { makeLog, flushPromises } from "@/test/factories";
 
 const { requestMock } = vi.hoisted(() => ({
   requestMock: vi.fn<(doc: unknown, vars: LogsPageQueryVariables) => Promise<LogsPageQuery>>(),
@@ -238,6 +238,7 @@ describe("useLogListPage", () => {
     resolveOld({
       logs: { items: [queryLog("abandoned-page")], hasNextPage: false, endCursor: null },
     });
+    await flushPromises();
     expect(store.get(logsAtom).map((log) => log.id)).toEqual(["new-search"]);
   });
 });

@@ -2,6 +2,7 @@ import { page } from "vite-plus/test/browser";
 import { describe, it, expect, vi } from "vite-plus/test";
 import { render } from "vitest-browser-react/pure";
 import { CopyButton } from "./copy-button";
+import { flushPromises } from "@/test/factories";
 
 describe("CopyButton", () => {
   it("writes the value and confirms the copy", async () => {
@@ -37,6 +38,7 @@ describe("CopyButton", () => {
     await unmount();
     const before = setTimeoutSpy.mock.calls.length;
     resolve(true);
+    await flushPromises();
     expect(setTimeoutSpy.mock.calls.length).toBe(before);
     setTimeoutSpy.mockRestore();
   });
