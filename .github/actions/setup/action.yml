@@ -1,4 +1,4 @@
-name: Set up
+name: Set up toolchain and dependencies
 description: Install the toolchain and dependencies, reusing compiled Go packages across runs.
 runs:
   using: composite
