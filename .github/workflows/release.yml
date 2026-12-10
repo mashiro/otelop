@@ -28,10 +28,10 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ inputs.tag }}
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - uses: jdx/mise-action@v5.5.0
       - id: version
         run: |
           version="${{ inputs.tag }}"
@@ -39,7 +39,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - run: mise run install
       - run: mise run build:frontend
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: frontend-dist
           path: frontend/dist
@@ -47,79 +47,105 @@ jobs:
   # The DuckDB storage driver requires CGO with prebuilt per-target static
   # libs (docs/design/duckdb-storage.md "Build and release impact"), which
   # rules out cross-compiling every (goos, goarch) from one runner the way
-  # the old CGO_ENABLED=0 build did. Instead this is a native build matrix:
+  # the old CGO_ENABLED=0 build did. Instead these are native builds:
   # Linux builds in Debian 13 containers on native runners to match the
   # Distroless runtime's glibc baseline. Darwin builds both
   # archs on macOS 26 (Xcode's clang cross-compiles x86_64 from
   # arm64, and vice versa, within the same OS/SDK — verified locally with
   # `CGO_CFLAGS="-arch x86_64" CGO_LDFLAGS="-arch x86_64"`). No goos/goarch
   # combination here is emulated (no qemu, no cross-gcc).
-  build:
+  #
+  # Linux and Darwin are separate jobs so the container image is a literal:
+  # Renovate only updates the digest of an image written directly under
+  # `container:`, not one passed through a matrix value.
+  build-linux:
     needs: frontend
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-26.04
-            container: debian:13@sha256:9cc080028c43b27d2074d63a5f9caf7166d731494965616c1a6d2827a004585c
-            goos: linux
             goarch: amd64
-            cgo_cflags: ""
-            cgo_ldflags: ""
           - os: ubuntu-26.04-arm
-            container: debian:13@sha256:9cc080028c43b27d2074d63a5f9caf7166d731494965616c1a6d2827a004585c
-            goos: linux
             goarch: arm64
-            cgo_cflags: ""
-            cgo_ldflags: ""
-          - os: macos-26
-            goos: darwin
-            goarch: arm64
-            cgo_cflags: ""
-            cgo_ldflags: ""
-          - os: macos-26
-            goos: darwin
-            goarch: amd64
-            cgo_cflags: "-arch x86_64"
-            cgo_ldflags: "-arch x86_64"
     runs-on: ${{ matrix.os }}
-    container: ${{ matrix.container }}
+    container: debian:13@sha256:9cc080028c43b27d2074d63a5f9caf7166d731494965616c1a6d2827a004585c
     steps:
       - name: Install Linux build dependencies
-        if: matrix.goos == 'linux'
         run: |
           apt-get update
           apt-get install -y --no-install-recommends build-essential ca-certificates curl git xz-utils
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ inputs.tag }}
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - uses: jdx/mise-action@v5.5.0
         with:
           install_args: go
       - run: go mod download
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: frontend-dist
           path: frontend/dist
-      - name: Build otelop (${{ matrix.goos }}/${{ matrix.goarch }})
+      - name: Build otelop (linux/${{ matrix.goarch }})
         env:
           CGO_ENABLED: 1
-          GOOS: ${{ matrix.goos }}
+          GOOS: linux
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          version="${{ needs.frontend.outputs.version }}"
+          mkdir -p "dist/linux_${{ matrix.goarch }}"
+          go build -tags embed -ldflags "-s -w -X main.version=${version}" \
+            -o "dist/linux_${{ matrix.goarch }}/otelop" ./cmd/otelop
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: target-linux_${{ matrix.goarch }}
+          path: dist/linux_${{ matrix.goarch }}/otelop
+
+  build-darwin:
+    needs: frontend
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goarch: arm64
+            cgo_cflags: ""
+            cgo_ldflags: ""
+          - goarch: amd64
+            cgo_cflags: "-arch x86_64"
+            cgo_ldflags: "-arch x86_64"
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: jdx/mise-action@v5.5.0
+        with:
+          install_args: go
+      - run: go mod download
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: frontend-dist
+          path: frontend/dist
+      - name: Build otelop (darwin/${{ matrix.goarch }})
+        env:
+          CGO_ENABLED: 1
+          GOOS: darwin
           GOARCH: ${{ matrix.goarch }}
           CGO_CFLAGS: ${{ matrix.cgo_cflags }}
           CGO_LDFLAGS: ${{ matrix.cgo_ldflags }}
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           version="${{ needs.frontend.outputs.version }}"
-          mkdir -p "dist/${{ matrix.goos }}_${{ matrix.goarch }}"
+          mkdir -p "dist/darwin_${{ matrix.goarch }}"
           go build -tags embed -ldflags "-s -w -X main.version=${version}" \
-            -o "dist/${{ matrix.goos }}_${{ matrix.goarch }}/otelop" ./cmd/otelop
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+            -o "dist/darwin_${{ matrix.goarch }}/otelop" ./cmd/otelop
+      - uses: actions/upload-artifact@v7.0.2
         with:
-          name: target-${{ matrix.goos }}_${{ matrix.goarch }}
-          path: dist/${{ matrix.goos }}_${{ matrix.goarch }}/otelop
+          name: target-darwin_${{ matrix.goarch }}
+          path: dist/darwin_${{ matrix.goarch }}/otelop
 
-  # Assembles archives + checksums from the matrix's binaries, publishes the
+  # Assembles archives + checksums from the build jobs' binaries, publishes the
   # GitHub release assets, and builds/pushes the Docker image. No goreleaser
   # here: it always builds something itself (even with an empty `builds:`
   # config), and there's no free-tier way to hand it externally-built,
@@ -127,13 +153,13 @@ jobs:
   # builder / split-release). release-please already created the GitHub
   # Release for this tag, so this job only needs to attach assets to it.
   release:
-    needs: [build, frontend]
+    needs: [build-linux, build-darwin, frontend]
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ inputs.tag }}
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/download-artifact@v8.0.2
         with:
           path: artifacts
 
@@ -158,8 +184,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "${{ inputs.tag }}" out/* --clobber --repo "${{ github.repository }}"
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      - uses: docker/setup-buildx-action@v4.4.1
+      - uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
