@@ -18,12 +18,26 @@ jobs:
     env:
       CGO_ENABLED: 1
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: jdx/mise-action@v5.5.0
-      - run: mise run install
-      - run: mise run codegen-check
-      - run: mise run check
-      - run: mise run test:coverage
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up mise
+        uses: jdx/mise-action@v5.5.0
+
+      - name: Install dependencies
+        run: mise run install
+
+      - name: Check generated code is up to date
+        run: mise run codegen-check
+
+      - name: Check format, lint, and types
+        run: mise run check
+
+      - name: Run tests with coverage
+        run: mise run test:coverage
+
       - name: Report test coverage
         uses: k1LoW/octocov-action@v1.5.2
-      - run: mise run build
+
+      - name: Build
+        run: mise run build

@@ -28,18 +28,29 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - name: Checkout release tag
+        uses: actions/checkout@v7.0.1
         with:
           ref: ${{ inputs.tag }}
-      - uses: jdx/mise-action@v5.5.0
-      - id: version
+
+      - name: Set up mise
+        uses: jdx/mise-action@v5.5.0
+
+      - name: Compute version
+        id: version
         run: |
           version="${{ inputs.tag }}"
           version="${version#v}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - run: mise run install
-      - run: mise run build:frontend
-      - uses: actions/upload-artifact@v7.0.2
+
+      - name: Install dependencies
+        run: mise run install
+
+      - name: Build frontend
+        run: mise run build:frontend
+
+      - name: Upload frontend build
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: frontend-dist
           path: frontend/dist
@@ -75,17 +86,26 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends build-essential ca-certificates curl git xz-utils
-      - uses: actions/checkout@v7.0.1
+
+      - name: Checkout release tag
+        uses: actions/checkout@v7.0.1
         with:
           ref: ${{ inputs.tag }}
-      - uses: jdx/mise-action@v5.5.0
+
+      - name: Set up mise with Go
+        uses: jdx/mise-action@v5.5.0
         with:
           install_args: go
-      - run: go mod download
-      - uses: actions/download-artifact@v8.0.2
+
+      - name: Download Go modules
+        run: go mod download
+
+      - name: Download frontend build
+        uses: actions/download-artifact@v8.0.2
         with:
           name: frontend-dist
           path: frontend/dist
+
       - name: Build otelop (linux/${{ matrix.goarch }})
         env:
           CGO_ENABLED: 1
@@ -97,7 +117,9 @@ jobs:
           mkdir -p "dist/linux_${{ matrix.goarch }}"
           go build -tags embed -ldflags "-s -w -X main.version=${version}" \
             -o "dist/linux_${{ matrix.goarch }}/otelop" ./cmd/otelop
-      - uses: actions/upload-artifact@v7.0.2
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: target-linux_${{ matrix.goarch }}
           path: dist/linux_${{ matrix.goarch }}/otelop
@@ -116,17 +138,25 @@ jobs:
             cgo_ldflags: "-arch x86_64"
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v7.0.1
+      - name: Checkout release tag
+        uses: actions/checkout@v7.0.1
         with:
           ref: ${{ inputs.tag }}
-      - uses: jdx/mise-action@v5.5.0
+
+      - name: Set up mise with Go
+        uses: jdx/mise-action@v5.5.0
         with:
           install_args: go
-      - run: go mod download
-      - uses: actions/download-artifact@v8.0.2
+
+      - name: Download Go modules
+        run: go mod download
+
+      - name: Download frontend build
+        uses: actions/download-artifact@v8.0.2
         with:
           name: frontend-dist
           path: frontend/dist
+
       - name: Build otelop (darwin/${{ matrix.goarch }})
         env:
           CGO_ENABLED: 1
@@ -140,7 +170,9 @@ jobs:
           mkdir -p "dist/darwin_${{ matrix.goarch }}"
           go build -tags embed -ldflags "-s -w -X main.version=${version}" \
             -o "dist/darwin_${{ matrix.goarch }}/otelop" ./cmd/otelop
-      - uses: actions/upload-artifact@v7.0.2
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: target-darwin_${{ matrix.goarch }}
           path: dist/darwin_${{ matrix.goarch }}/otelop
@@ -156,10 +188,13 @@ jobs:
     needs: [build-linux, build-darwin, frontend]
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v7.0.1
+      - name: Checkout release tag
+        uses: actions/checkout@v7.0.1
         with:
           ref: ${{ inputs.tag }}
-      - uses: actions/download-artifact@v8.0.2
+
+      - name: Download binaries
+        uses: actions/download-artifact@v8.0.2
         with:
           path: artifacts
 
@@ -184,8 +219,11 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "${{ inputs.tag }}" out/* --clobber --repo "${{ github.repository }}"
 
-      - uses: docker/setup-buildx-action@v4.4.1
-      - uses: docker/login-action@v4.8.0
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4.4.1
+
+      - name: Log in to the Container registry
+        uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
