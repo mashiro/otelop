@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { page } from "vite-plus/test/browser";
+import { render } from "vitest-browser-react/pure";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createTestRouter } from "@/test/router";
 import { makeSpan } from "@/test/factories";
@@ -27,7 +28,6 @@ const link = {
   traceState: "",
   droppedAttributesCount: 0,
 };
-
 describe("span links", () => {
   it("navigates to the exact target span and explicitly loads another page", async () => {
     useSpanLinks.mockReturnValue({
@@ -37,7 +37,7 @@ describe("span links", () => {
       refetch,
     });
     const { router, wrapper } = await createTestRouter("/traces/source/spans/consumer?range=6h");
-    render(
+    await render(
       <SpanLinks
         span={makeSpan({
           traceId: "source",
@@ -49,21 +49,19 @@ describe("span links", () => {
         })}
         incoming={false}
       />,
-      {
-        wrapper,
-      },
+      { wrapper },
     );
-    expect(screen.queryByRole("button", { name: "Link details" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await expect
+      .element(page.getByRole("button", { name: "Link details" }))
+      .not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Load more" }).click();
     expect(fetchNextPage).toHaveBeenCalledOnce();
-    expect(screen.queryByText("batch")).toBeNull();
-    expect(screen.getByRole("link", { name: "Link info" }).getAttribute("href")).toContain(
-      "link=source%2Fconsumer%2F0",
-    );
-    fireEvent.click(screen.getByRole("link", { name: /publish/ }));
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe("/traces/target/spans/producer"),
-    );
+    await expect.element(page.getByText("batch", { exact: true })).not.toBeInTheDocument();
+    await expect
+      .poll(() => page.getByRole("link", { name: "Link info" }).element().getAttribute("href"))
+      .toContain("link=source%2Fconsumer%2F0");
+    await page.getByRole("link", { name: /publish/ }).click();
+    await expect.poll(() => router.state.location.pathname).toBe("/traces/target/spans/producer");
     expect(router.state.location.search.range).toBe("6h");
   });
   it("distinguishes missing and invalid targets without offering navigation", async () => {
@@ -81,33 +79,38 @@ describe("span links", () => {
       refetch,
     });
     const { wrapper } = await createTestRouter("/traces/source/spans/consumer");
-    render(
+    await render(
       <SpanLinks
         span={makeSpan({ traceId: "source", spanId: "consumer", linkCount: 2 })}
         incoming={false}
       />,
-      {
-        wrapper,
-      },
+      { wrapper },
     );
-    expect(screen.getByText("Span not available")).toBeDefined();
-    expect(screen.getByText("Invalid span context")).toBeDefined();
-    expect(screen.getAllByRole("link", { name: "Link info" })).toHaveLength(2);
+    await expect.element(page.getByText("Span not available", { exact: true })).toBeInTheDocument();
+    await expect
+      .element(page.getByText("Invalid span context", { exact: true }))
+      .toBeInTheDocument();
+    await expect
+      .poll(() => page.getByRole("link", { name: "Link info" }).elements())
+      .toHaveLength(2);
   });
 });
-
 it("shows authoritative span removal without stale links or a retry error", async () => {
   useSpanLinks.mockReturnValue({
     data: { pages: [{ available: false, items: [], hasNextPage: false }] },
     isSuccess: true,
   });
   const { wrapper } = await createTestRouter("/traces/source/spans/consumer");
-  render(
+  await render(
     <SpanLinks span={makeSpan({ traceId: "source", spanId: "consumer" })} incoming={false} />,
     { wrapper },
   );
-  expect(screen.getByText("The selected span is no longer available.")).toBeDefined();
-  expect(screen.queryByRole("link")).toBeNull();
-  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
-  expect(screen.queryByText("No links recorded.")).toBeNull();
+  await expect
+    .element(page.getByText("The selected span is no longer available.", { exact: true }))
+    .toBeInTheDocument();
+  await expect.element(page.getByRole("link")).not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  await expect
+    .element(page.getByText("No links recorded.", { exact: true }))
+    .not.toBeInTheDocument();
 });

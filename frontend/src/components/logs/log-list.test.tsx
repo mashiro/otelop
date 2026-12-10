@@ -1,14 +1,11 @@
 import { readFilterQuery, filterQuerySearch } from "@/lib/log-query-state";
 import { createTestRouter } from "@/test/router";
-import type { ReactElement } from "react";
-let routing: Awaited<ReturnType<typeof createTestRouter>>;
-function render(ui: ReactElement) {
-  return renderUI(ui, { wrapper: routing.wrapper });
-}
-import { describe, it, expect, afterEach, beforeEach, vi } from "vite-plus/test";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
+import { describe, it, expect, beforeEach, vi } from "vite-plus/test";
 import { getDefaultStore } from "jotai";
-import { render as renderUI, screen, cleanup, act, within, waitFor } from "@testing-library/react";
+import { render as renderUI } from "vitest-browser-react/pure";
+import { page } from "vite-plus/test/browser";
+import { flushSync } from "react-dom";
 import { LogList } from "./log-list";
 import {
   logsAtom,
@@ -18,18 +15,9 @@ import {
   addLogAtom,
   logListWindowAtom,
 } from "@/stores/telemetry";
-import { makeLog, TEST_RENDER_WINDOW_MAX } from "@/test/factories";
+import { makeLog, TEST_RENDER_WINDOW_MAX, clickFilter } from "@/test/factories";
 import { SIGNAL_PAGE_SIZE } from "@/hooks/use-signal-list-page";
 import type { LogsPageQuery, LogsPageQueryVariables } from "@/gql/graphql";
-
-// Base UI's ScrollArea calls Element.getAnimations(), which happy-dom (this
-// project's test environment) doesn't implement — see the identical mock in
-// metric-list.test.tsx.
-vi.mock("@/components/ui/scroll-area", () => ({
-  ScrollArea: ({ children, className }: { children: ReactNode; className?: string }) => (
-    <div className={className}>{children}</div>
-  ),
-}));
 
 const { requestMock } = vi.hoisted(() => ({
   requestMock: vi.fn<(doc: unknown, vars: LogsPageQueryVariables) => Promise<LogsPageQuery>>(),
@@ -49,16 +37,22 @@ vi.mock("@/components/ui/badge", () => ({
   },
 }));
 
+let routing: Awaited<ReturnType<typeof createTestRouter>>;
+function render(ui: ReactElement) {
+  return renderUI(ui, { wrapper: routing.wrapper });
+}
+
 beforeEach(async () => {
   routing = await createTestRouter("/logs");
   const store = getDefaultStore();
   store.set(logsAtom, []);
   store.set(renderWindowMaxAtom, TEST_RENDER_WINDOW_MAX);
   requestMock.mockReset();
-  requestMock.mockResolvedValue({ logs: { items: [], hasNextPage: false, endCursor: null } });
+  // Preserve seeded rows while an unsolicited initial fetch is pending.
+  // Pagination tests supply their own explicit server responses.
+  requestMock.mockImplementation(() => new Promise(() => {}));
   badgeRenders.current = 0;
 });
-afterEach(cleanup);
 
 function makeLogs(count: number, idPrefix = "log") {
   return Array.from({ length: count }, (_, i) =>
@@ -96,11 +90,9 @@ describe("LogList row rendering", () => {
     const store = getDefaultStore();
     store.set(logsAtom, makeLogs(3));
 
-    render(<LogList />);
+    await render(<LogList />);
 
-    const rows = screen.getAllByRole("row");
-    // +1 for the header row.
-    expect(rows).toHaveLength(4);
+    await expect.poll(() => page.getByRole("row").elements()).toHaveLength(4);
   });
 
   it("caps rendered rows at TEST_RENDER_WINDOW_MAX on initial mount", async () => {
@@ -108,33 +100,34 @@ describe("LogList row rendering", () => {
     const total = TEST_RENDER_WINDOW_MAX + 20;
     store.set(logsAtom, makeLogs(total));
 
-    render(<LogList />);
+    await render(<LogList />);
 
-    const rows = screen.getAllByRole("row");
-    expect(rows).toHaveLength(TEST_RENDER_WINDOW_MAX + 1); // + header row
-    expect(screen.getByRole("button", { name: "Load more" })).toBeTruthy();
+    await expect
+      .poll(() => page.getByRole("row").elements())
+      .toHaveLength(TEST_RENDER_WINDOW_MAX + 1); // + header row
+    await expect.element(page.getByRole("button", { name: "Load more" })).toBeVisible();
   });
 
   it("does not show Load more when loaded rows are within the cap and there's no next page", async () => {
     const store = getDefaultStore();
     store.set(logsAtom, makeLogs(TEST_RENDER_WINDOW_MAX));
 
-    render(<LogList />);
+    await render(<LogList />);
 
-    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+    await expect.element(page.getByRole("button", { name: "Load more" })).not.toBeInTheDocument();
   });
 
   it("does not re-render every row when an unrelated store update produces a new array of the same log objects (React Compiler bail-out)", async () => {
     const store = getDefaultStore();
     store.set(logsAtom, makeLogs(5));
 
-    render(<LogList />);
+    await render(<LogList />);
     const rendersAfterMount = badgeRenders.current;
     expect(rendersAfterMount).toBe(5);
 
     // Same log objects, new outer array reference — simulates a derived-atom
     // recompute that doesn't actually touch any individual row's data.
-    act(() => {
+    flushSync(() => {
       store.set(logsAtom, (prev) => [...prev]);
     });
 
@@ -146,12 +139,10 @@ describe("LogList row rendering", () => {
     const logs = makeLogs(5);
     store.set(logsAtom, logs);
 
-    render(<LogList />);
+    await render(<LogList />);
     const rendersAfterMount = badgeRenders.current;
 
-    await act(async () => {
-      await routing.router.navigate({ to: "/logs/$logId", params: { logId: logs[2].id } });
-    });
+    await routing.router.navigate({ to: "/logs/$logId", params: { logId: logs[2].id } });
 
     // Selecting a log swaps in the detail pane (which renders its own badge)
     // on top of re-rendering that one list row — bounded, not a full
@@ -163,15 +154,15 @@ describe("LogList row rendering", () => {
     const store = getDefaultStore();
     store.set(logsAtom, [makeLog({ id: "log-0", body: "first" })]);
 
-    render(<LogList />);
-    expect(screen.getByText("first")).toBeTruthy();
+    await render(<LogList />);
+    await expect.element(page.getByText("first", { exact: true })).toBeVisible();
 
-    act(() => {
+    flushSync(() => {
       store.set(logsAtom, [makeLog({ id: "log-0", body: "updated" })]);
     });
 
-    expect(screen.queryByText("first")).toBeNull();
-    expect(screen.getByText("updated")).toBeTruthy();
+    await expect.element(page.getByText("first", { exact: true })).not.toBeInTheDocument();
+    await expect.element(page.getByText("updated", { exact: true })).toBeVisible();
   });
 
   it("shows the Trace ID link only for logs with a non-zero traceId", async () => {
@@ -181,11 +172,13 @@ describe("LogList row rendering", () => {
       makeLog({ id: "no-trace", traceId: "" }),
     ]);
 
-    render(<LogList />);
+    await render(<LogList />);
 
-    const rows = screen.getAllByRole("row").slice(1); // drop header
-    expect(within(rows[0]).queryByRole("button", { name: /View trace/ })).toBeTruthy();
-    expect(within(rows[1]).queryByRole("button", { name: /View trace/ })).toBeNull();
+    const rows = page.getByRole("row");
+    await expect.element(rows.nth(1).getByRole("button", { name: /View trace/ })).toBeVisible();
+    await expect
+      .element(rows.nth(2).getByRole("button", { name: /View trace/ }))
+      .not.toBeInTheDocument();
   });
 });
 
@@ -207,17 +200,17 @@ describe("LogList render window (bounded sliding)", () => {
     const total = TEST_RENDER_WINDOW_MAX + SIGNAL_PAGE_SIZE + 50;
     store.set(logsAtom, makeLogs(total));
 
-    render(<LogList />);
+    await render(<LogList />);
     const callsAfterMount = requestMock.mock.calls.length;
-    expect(screen.getByText("log-0")).toBeTruthy();
+    await expect.element(page.getByText("log-0", { exact: true })).toBeVisible();
 
-    act(() => {
-      screen.getByRole("button", { name: "Load more" }).click();
-    });
+    await page.getByRole("button", { name: "Load more" }).click();
 
-    expect(screen.getAllByRole("row")).toHaveLength(TEST_RENDER_WINDOW_MAX + 1);
-    expect(screen.queryByText("log-0")).toBeNull();
-    expect(screen.getByText(`log-${SIGNAL_PAGE_SIZE}`)).toBeTruthy();
+    await expect
+      .poll(() => page.getByRole("row").elements())
+      .toHaveLength(TEST_RENDER_WINDOW_MAX + 1);
+    await expect.element(page.getByText("log-0", { exact: true })).not.toBeInTheDocument();
+    await expect.element(page.getByText(`log-${SIGNAL_PAGE_SIZE}`, { exact: true })).toBeVisible();
     expect(requestMock.mock.calls.length).toBe(callsAfterMount);
   });
 
@@ -238,24 +231,22 @@ describe("LogList render window (bounded sliding)", () => {
       },
     });
 
-    render(<LogList />);
-    await waitFor(() => expect(store.get(logsAtom)).toHaveLength(TEST_RENDER_WINDOW_MAX));
+    await render(<LogList />);
+    await expect.poll(() => store.get(logsAtom)).toHaveLength(TEST_RENDER_WINDOW_MAX);
 
-    const button = await screen.findByRole("button", { name: "Load more" });
-    await act(async () => {
-      button.click();
-    });
+    const button = page.getByRole("button", { name: "Load more" });
+    await button.click();
 
-    await waitFor(() => expect(requestMock).toHaveBeenCalledTimes(2));
+    await expect.poll(() => requestMock).toHaveBeenCalledTimes(2);
     expect(requestMock.mock.calls[1]?.[1]).toMatchObject({ after: "cursor-1" });
-    await waitFor(() =>
-      expect(store.get(logsAtom)).toHaveLength(TEST_RENDER_WINDOW_MAX + SIGNAL_PAGE_SIZE),
-    );
-    await waitFor(() =>
-      expect(screen.getAllByRole("row")).toHaveLength(TEST_RENDER_WINDOW_MAX + 1),
-    );
-    await waitFor(() => expect(screen.getByText("older-log-0")).toBeTruthy());
-    expect(screen.queryByText("q-log-0")).toBeNull();
+    await expect
+      .poll(() => store.get(logsAtom))
+      .toHaveLength(TEST_RENDER_WINDOW_MAX + SIGNAL_PAGE_SIZE);
+    await expect
+      .poll(() => page.getByRole("row").elements())
+      .toHaveLength(TEST_RENDER_WINDOW_MAX + 1);
+    await expect.element(page.getByText("older-log-0", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("q-log-0", { exact: true })).not.toBeInTheDocument();
   });
 
   it("adds detail fields as URL filters and deduplicates repeated clicks", async () => {
@@ -273,7 +264,7 @@ describe("LogList render window (bounded sliding)", () => {
     await routing.router.navigate({ to: "/logs" });
     store.set(logsAtom, [log]);
     await routing.router.navigate({ to: "/logs/$logId", params: { logId: log.id } });
-    render(<LogList />);
+    await render(<LogList />);
     for (const key of [
       "trace_id",
       "span_id",
@@ -283,28 +274,26 @@ describe("LogList render window (bounded sliding)", () => {
       "attributes.arguments",
       "resource.service.name",
     ]) {
-      await act(async () => screen.getByRole("button", { name: `Filter by ${key}` }).click());
+      await clickFilter(`Filter by ${key}`);
     }
     expect(readFilterQuery(routing.router.state.location.search).filters).toHaveLength(7);
     expect(routing.router.state.location.search.filter).toHaveLength(7);
     expect((routing.router.state.location.search.filter ?? []).join(" ")).toContain(
       'attributes.arguments:"{',
     );
-    await act(async () => screen.getByRole("button", { name: "Filter by trace_id" }).click());
+    await clickFilter("Filter by trace_id");
     expect(readFilterQuery(routing.router.state.location.search).filters).toHaveLength(7);
-    await act(async () => {
-      await routing.router.navigate({
-        to: ".",
-        search: (previous) => ({
-          ...previous,
-          ...filterQuerySearch({
-            ...readFilterQuery(previous),
-            filters: readFilterQuery(previous).filters.map((f) => ({ ...f, enabled: false })),
-          }),
+    await routing.router.navigate({
+      to: ".",
+      search: (previous) => ({
+        ...previous,
+        ...filterQuerySearch({
+          ...readFilterQuery(previous),
+          filters: readFilterQuery(previous).filters.map((f) => ({ ...f, enabled: false })),
         }),
-      });
+      }),
     });
-    await act(async () => screen.getByRole("button", { name: "Filter by trace_id" }).click());
+    await clickFilter("Filter by trace_id");
     expect(
       readFilterQuery(routing.router.state.location.search).filters.filter((f) => f.enabled),
     ).toHaveLength(1);
@@ -315,20 +304,18 @@ describe("LogList render window (bounded sliding)", () => {
     requestMock.mockImplementation(() => new Promise(() => {}));
     store.set(logsAtom, makeLogs(TEST_RENDER_WINDOW_MAX + SIGNAL_PAGE_SIZE + 50));
 
-    render(<LogList />);
-    act(() => {
-      screen.getByRole("button", { name: "Load more" }).click();
-    });
-    expect(screen.queryByText("log-0")).toBeNull();
+    await render(<LogList />);
+    await page.getByRole("button", { name: "Load more" }).click();
+    await expect.element(page.getByText("log-0", { exact: true })).not.toBeInTheDocument();
 
     // Keep the response pending to verify the buffered rows while the new
     // search is in flight. Its eventual server response is tested separately.
-    await act(async () => {
-      await routing.router.navigate({ to: ".", search: { q: "frontend" } });
-    });
+    await routing.router.navigate({ to: ".", search: { q: "frontend" } });
 
-    expect(screen.getByText("log-0")).toBeTruthy();
-    expect(screen.getAllByRole("row")).toHaveLength(TEST_RENDER_WINDOW_MAX + 1);
+    await expect.element(page.getByText("log-0", { exact: true })).toBeVisible();
+    await expect
+      .poll(() => page.getByRole("row").elements())
+      .toHaveLength(TEST_RENDER_WINDOW_MAX + 1);
   });
 
   it("stays at the head as live rows arrive, letting the oldest visible row fall out of the window", async () => {
@@ -337,19 +324,19 @@ describe("LogList render window (bounded sliding)", () => {
     store.set(renderWindowMaxAtom, 3);
     seedLiveLogs(store, ["a", "b", "c"]);
 
-    render(<LogList />);
-    expect(screen.getByText("c")).toBeTruthy();
-    expect(screen.getByText("b")).toBeTruthy();
-    expect(screen.getByText("a")).toBeTruthy();
+    await render(<LogList />);
+    await expect.element(page.getByText("c", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("b", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("a", { exact: true })).toBeVisible();
 
-    act(() => {
+    flushSync(() => {
       store.set(addLogAtom, makeLiveLog("d"));
     });
 
-    expect(screen.getByText("d")).toBeTruthy();
-    expect(screen.getByText("c")).toBeTruthy();
-    expect(screen.getByText("b")).toBeTruthy();
-    expect(screen.queryByText("a")).toBeNull();
+    await expect.element(page.getByText("d", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("c", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("b", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("a", { exact: true })).not.toBeInTheDocument();
   });
 
   it("keeps the visible rows stable when a live row arrives while scrolled into history, growing the newer count instead of shifting content", async () => {
@@ -358,24 +345,22 @@ describe("LogList render window (bounded sliding)", () => {
     store.set(renderWindowMaxAtom, 2);
     seedLiveLogs(store, ["a", "b", "c", "d", "e"]);
 
-    render(<LogList />);
-    expect(screen.getByText("e")).toBeTruthy();
-    expect(screen.getByText("d")).toBeTruthy();
+    await render(<LogList />);
+    await expect.element(page.getByText("e", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("d", { exact: true })).toBeVisible();
 
-    act(() => {
-      screen.getByRole("button", { name: "Load more" }).click();
-    });
-    expect(screen.getByText("c")).toBeTruthy();
-    expect(screen.getByText("b")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /2 newer/ })).toBeTruthy();
+    await page.getByRole("button", { name: "Load more" }).click();
+    await expect.element(page.getByText("c", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("b", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: /2 newer/ })).toBeVisible();
 
-    act(() => {
+    flushSync(() => {
       store.set(addLogAtom, makeLiveLog("f"));
     });
 
-    expect(screen.getByText("c")).toBeTruthy();
-    expect(screen.getByText("b")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /3 newer/ })).toBeTruthy();
+    await expect.element(page.getByText("c", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("b", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: /3 newer/ })).toBeVisible();
   });
 
   it("returns to the head when 'back to latest' is clicked", async () => {
@@ -384,19 +369,17 @@ describe("LogList render window (bounded sliding)", () => {
     store.set(renderWindowMaxAtom, 2);
     seedLiveLogs(store, ["a", "b", "c", "d", "e"]);
 
-    render(<LogList />);
-    act(() => {
-      screen.getByRole("button", { name: "Load more" }).click();
-    });
-    expect(screen.getByText("b")).toBeTruthy();
+    await render(<LogList />);
+    await page.getByRole("button", { name: "Load more" }).click();
+    await expect.element(page.getByText("b", { exact: true })).toBeVisible();
 
-    act(() => {
-      screen.getByRole("button", { name: /newer — back to latest/ }).click();
-    });
+    await page.getByRole("button", { name: /newer — back to latest/ }).click();
 
-    expect(screen.getByText("e")).toBeTruthy();
-    expect(screen.getByText("d")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /back to latest/ })).toBeNull();
+    await expect.element(page.getByText("e", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("d", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: /back to latest/ }))
+      .not.toBeInTheDocument();
   });
 });
 
@@ -404,7 +387,7 @@ it("keeps search controls available when no logs exist and a filter is active", 
   getDefaultStore().set(totalLogCountAtom, 0);
   getDefaultStore().set(newLogCountAtom, 0);
   routing = await createTestRouter("/logs?service=api&filter=service_name%3A%22missing%22");
-  render(<LogList />);
-  expect(screen.getByRole("textbox", { name: "Search logs…" })).toBeDefined();
-  expect(screen.getByRole("button", { name: "Add filter" })).toBeDefined();
+  await render(<LogList />);
+  await expect.element(page.getByRole("textbox", { name: "Search logs…" })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Add filter" })).toBeVisible();
 });

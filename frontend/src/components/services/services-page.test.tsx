@@ -1,13 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createStore } from "jotai";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { render } from "vitest-browser-react/pure";
 import { createTestRouter } from "@/test/router";
 import { queryClient } from "@/lib/query-client";
 import { ServicesPage } from "./services-page";
 
 const { requestMock } = vi.hoisted(() => ({ requestMock: vi.fn() }));
 vi.mock("@/lib/graphql", () => ({ gqlClient: { request: requestMock } }));
-
 const services = [
   {
     name: "checkout",
@@ -42,10 +42,7 @@ const services = [
     lastSeen: null,
   },
 ];
-
-const none = { byStatus: [], overall: [] };
-
-// Mostly gRPC, with a trickle of HTTP health checks.
+const none = { byStatus: [], overall: [] }; // Mostly gRPC, with a trickle of HTTP health checks.
 const ledgerInbound: Record<string, unknown> = {
   "http.server.request.duration": {
     byStatus: [{ groupValues: [""], count: 36 }],
@@ -59,11 +56,8 @@ const ledgerInbound: Record<string, unknown> = {
     overall: [{ count: 7200, p50: 0.01, p95: 0.045, p99: 0.09 }],
   },
 };
-
 let reportedMetrics: { serviceName: string; name: string; unit: string }[] = [];
-const reports = (serviceName: string, name: string, unit = "s") => ({ serviceName, name, unit });
-
-// Before the rename: milliseconds, and a status code in place of error.type.
+const reports = (serviceName: string, name: string, unit = "s") => ({ serviceName, name, unit }); // Before the rename: milliseconds, and a status code in place of error.type.
 const archiveInbound = {
   byStatus: [
     { groupValues: ["0"], count: 1620 },
@@ -72,7 +66,6 @@ const archiveInbound = {
   ],
   overall: [{ count: 1800, p50: 8, p95: 64, p99: 120 }],
 };
-
 beforeEach(() => {
   queryClient.clear();
   reportedMetrics = [
@@ -82,7 +75,7 @@ beforeEach(() => {
     reports("archive", "rpc.server.duration", "ms"),
   ];
   requestMock.mockReset();
-  requestMock.mockImplementation(async (_doc: unknown, vars: Record<string, unknown>) => {
+  requestMock.mockImplementation((_doc: unknown, vars: Record<string, unknown>) => {
     // The services list and the reported-metrics list share this shape.
     if (!("serviceName" in vars)) {
       // Two metrics per page, so the list has to follow the cursor.
@@ -113,80 +106,85 @@ beforeEach(() => {
     return none;
   });
 });
-afterEach(cleanup);
-
 async function renderPage(href = "/") {
   const routing = await createTestRouter(href, createStore());
-  render(<ServicesPage />, { wrapper: routing.wrapper });
+  await render(<ServicesPage />, { wrapper: routing.wrapper });
   return routing;
 }
-
 describe("ServicesPage", () => {
   it("summarizes inbound requests per service over the selected window", async () => {
     await renderPage("/");
-    const row = (await screen.findByText("checkout")).closest("tr")!;
-    // 3,600 requests over the default one-hour window.
-    expect(await within(row).findByText("1/s")).toBeTruthy();
-    expect(within(row).getByText("1%")).toBeTruthy();
-    expect(within(row).getByText("118.0ms")).toBeTruthy();
-    expect(within(row).getByText("Go")).toBeTruthy();
+    await expect.element(page.getByText("checkout", { exact: true })).toBeInTheDocument();
+    const row = page
+      .getByRole("row")
+      .filter({ has: page.getByRole("cell", { name: "checkout", exact: true }) }); // 3,600 requests over the default one-hour window.
+    await expect.element(row.getByText("1/s", { exact: true })).toBeInTheDocument();
+    await expect.element(row.getByText("1%", { exact: true })).toBeInTheDocument();
+    await expect.element(row.getByText("118.0ms", { exact: true })).toBeInTheDocument();
+    await expect.element(row.getByText("Go", { exact: true })).toBeInTheDocument();
   });
-
   it("heads the telemetry.sdk.language column as SDK, not as a runtime", async () => {
     await renderPage("/");
-    await screen.findByText("checkout");
-    expect(screen.getByRole("columnheader", { name: "SDK" })).toBeTruthy();
-    expect(screen.queryByRole("columnheader", { name: "Runtime" })).toBeNull();
+    await expect.element(page.getByText("checkout", { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByRole("columnheader", { name: "SDK" })).toBeInTheDocument();
+    await expect
+      .element(page.getByRole("columnheader", { name: "Runtime" }))
+      .not.toBeInTheDocument();
   });
-
   it("shows the busiest inbound protocol for a service that reports several", async () => {
     await renderPage("/");
-    const row = (await screen.findByText("ledger")).closest("tr")!;
-    // 7,200 RPC calls over the one-hour window outweigh 36 HTTP requests.
-    expect(await within(row).findByText("2/s")).toBeTruthy();
-    expect(within(row).getByText("5%")).toBeTruthy();
-    expect(within(row).getByText("45.0ms")).toBeTruthy();
+    await expect.element(page.getByText("ledger", { exact: true })).toBeInTheDocument();
+    const row = page
+      .getByRole("row")
+      .filter({ has: page.getByRole("cell", { name: "ledger", exact: true }) }); // 7,200 RPC calls over the one-hour window outweigh 36 HTTP requests.
+    await expect.element(row.getByText("2/s", { exact: true })).toBeInTheDocument();
+    await expect.element(row.getByText("5%", { exact: true })).toBeInTheDocument();
+    await expect.element(row.getByText("45.0ms", { exact: true })).toBeInTheDocument();
   });
-
   it("reads a metric under its earlier name when the service reports only that", async () => {
     await renderPage("/");
-    const row = (await screen.findByText("archive")).closest("tr")!;
-    // 1,800 calls over the hour; of the non-OK codes only UNAVAILABLE is the
+    await expect.element(page.getByText("archive", { exact: true })).toBeInTheDocument();
+    const row = page
+      .getByRole("row")
+      .filter({ has: page.getByRole("cell", { name: "archive", exact: true }) }); // 1,800 calls over the hour; of the non-OK codes only UNAVAILABLE is the
     // server's failure, and 64 is milliseconds.
-    expect(await within(row).findByText("0.5/s")).toBeTruthy();
-    expect(within(row).getByText("5%")).toBeTruthy();
-    expect(within(row).getByText("64.0ms")).toBeTruthy();
+    await expect.element(row.getByText("0.5/s", { exact: true })).toBeInTheDocument();
+    await expect.element(row.getByText("5%", { exact: true })).toBeInTheDocument();
+    await expect.element(row.getByText("64.0ms", { exact: true })).toBeInTheDocument();
   });
-
   it("reads every page of reported metrics", async () => {
-    await renderPage("/");
-    // archive's metric sits on the second page.
-    const row = (await screen.findByText("archive")).closest("tr")!;
-    expect(await within(row).findByText("0.5/s")).toBeTruthy();
+    await renderPage("/"); // archive's metric sits on the second page.
+    await expect.element(page.getByText("archive", { exact: true })).toBeInTheDocument();
+    const row = page
+      .getByRole("row")
+      .filter({ has: page.getByRole("cell", { name: "archive", exact: true }) });
+    await expect.element(row.getByText("0.5/s", { exact: true })).toBeInTheDocument();
     const cursors = requestMock.mock.calls
       .map(([, vars]) => vars as Record<string, unknown>)
       .filter((vars) => "after" in vars)
       .map((vars) => vars.after);
     expect(cursors).toEqual([null, "2"]);
   });
-
   it("says so when the inbound figures cannot be loaded", async () => {
     const answer = requestMock.getMockImplementation()!;
-    requestMock.mockImplementation(async (doc: unknown, vars: Record<string, unknown>) => {
+    requestMock.mockImplementation((doc: unknown, vars: Record<string, unknown>) => {
       if ("after" in vars) throw new Error("offline");
       return answer(doc, vars);
     });
     await renderPage("/");
-    await screen.findByText("checkout");
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "Could not load inbound figures.",
-    );
+    await expect.element(page.getByText("checkout", { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByRole("alert")).toBeInTheDocument();
+    await expect
+      .poll(() => page.getByRole("alert").element().textContent)
+      .toContain("Could not load inbound figures.");
   });
-
   it("asks only for the inbound metrics a service reports", async () => {
     await renderPage("/");
-    const row = (await screen.findByText("checkout")).closest("tr")!;
-    await within(row).findByText("1/s");
+    await expect.element(page.getByText("checkout", { exact: true })).toBeInTheDocument();
+    const row = page
+      .getByRole("row")
+      .filter({ has: page.getByRole("cell", { name: "checkout", exact: true }) });
+    await expect.element(row.getByText("1/s", { exact: true })).toBeInTheDocument();
     const asked = requestMock.mock.calls
       .map(([, vars]) => vars as Record<string, unknown>)
       .filter((vars) => "serviceName" in vars)
@@ -199,46 +197,49 @@ describe("ServicesPage", () => {
       "ledger rpc.server.call.duration",
     ]);
   });
-
   it("shows dashes for a service without inbound metrics", async () => {
     await renderPage("/");
-    const row = (await screen.findByText("claude-code")).closest("tr")!;
-    expect(within(row).getAllByText("—").length).toBeGreaterThanOrEqual(4);
+    await expect.element(page.getByText("claude-code", { exact: true })).toBeInTheDocument();
+    const row = page
+      .getByRole("row")
+      .filter({ has: page.getByRole("cell", { name: "claude-code", exact: true }) });
+    await expect
+      .poll(() => row.getByText("—", { exact: true }).elements().length)
+      .toBeGreaterThanOrEqual(4);
   });
-
   it("opens the summary for the clicked service, keeping the window", async () => {
     const { router } = await renderPage("/?range=6h");
-    await act(async () => {
-      fireEvent.click((await screen.findByText("checkout")).closest("tr")!);
-    });
+    await expect.element(page.getByText("checkout", { exact: true })).toBeInTheDocument();
+    await userEvent.click(
+      page
+        .getByRole("row")
+        .filter({ has: page.getByRole("cell", { name: "checkout", exact: true }) }),
+    );
     expect(router.state.location.pathname).toBe("/summary");
     expect(router.state.location.search).toMatchObject({ service: "checkout", range: "6h" });
   });
-
   it("narrows the list by name", async () => {
     await renderPage("/");
-    await screen.findByText("checkout");
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search services" }), {
-      target: { value: "CLAUDE" },
-    });
-    expect(screen.queryByText("checkout")).toBeNull();
-    expect(screen.getByText("claude-code")).toBeTruthy();
+    await expect.element(page.getByText("checkout", { exact: true })).toBeInTheDocument();
+    await page.getByRole("searchbox", { name: "Search services" }).fill("CLAUDE");
+    await expect.element(page.getByText("checkout", { exact: true })).not.toBeInTheDocument();
+    await expect.element(page.getByText("claude-code", { exact: true })).toBeInTheDocument();
   });
-
   it("shows the shared empty-matches state when the search finds no service", async () => {
     await renderPage("/");
-    await screen.findByText("checkout");
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search services" }), {
-      target: { value: "nothing-like-this" },
-    });
-    expect(screen.getByText("No matching services")).toBeTruthy();
-    expect(screen.getByText("Try adjusting your search or filters.")).toBeTruthy();
-    expect(screen.queryByRole("table")).toBeNull();
+    await expect.element(page.getByText("checkout", { exact: true })).toBeInTheDocument();
+    await page.getByRole("searchbox", { name: "Search services" }).fill("nothing-like-this");
+    await expect
+      .element(page.getByText("No matching services", { exact: true }))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByText("Try adjusting your search or filters.", { exact: true }))
+      .toBeInTheDocument();
+    await expect.element(page.getByRole("table")).not.toBeInTheDocument();
   });
-
   it("explains how to send telemetry when nothing is retained", async () => {
     requestMock.mockResolvedValue({ services: [] });
     await renderPage("/");
-    expect(await screen.findByText("No services yet")).toBeTruthy();
+    await expect.element(page.getByText("No services yet", { exact: true })).toBeInTheDocument();
   });
 });

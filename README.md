@@ -364,6 +364,9 @@ mise run build         # build the embedded frontend and Go binary
 Component tasks can also be run directly, such as `mise run dev:backend`,
 `mise run test:frontend`, or `mise run build:frontend`.
 
+The frontend tests run in headless Chromium through Vitest Browser Mode.
+The test tasks download the browser on first use.
+
 `mise run test:coverage` writes `coverage/backend.out` and
 `frontend/coverage/lcov.info`, with HTML reports at `coverage/backend.html` and
 `frontend/coverage/index.html`. CI publishes the combined coverage with

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 #MISE description="Run frontend tests with coverage"
 #MISE dir="frontend"
+#MISE depends=["install:browser"]
 set -euo pipefail
 pnpm test:coverage

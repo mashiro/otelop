@@ -1,44 +1,52 @@
+import { clickFilter } from "@/test/factories";
+import { page } from "vite-plus/test/browser";
 import { describe, it, expect, vi } from "vite-plus/test";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render } from "vitest-browser-react/pure";
 import { KVSection } from "./kv-section";
 
 describe("KVSection", () => {
   it("can collapse and reopen attributes without losing their values", async () => {
-    render(<KVSection title="Attributes" data={{ method: "POST", retries: 0 }} />);
-    const trigger = screen.getByRole("button", { name: "Attributes 2" });
-    expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    fireEvent.click(trigger);
-    expect(trigger.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(trigger);
-    await waitFor(() => expect(screen.getByText("POST")).toBeTruthy());
-    expect(screen.getByText("0")).toBeTruthy();
+    await render(<KVSection title="Attributes" data={{ method: "POST", retries: 0 }} />);
+    const trigger = page.getByRole("button", { name: "Attributes 2" });
+    await expect.poll(() => trigger.element().getAttribute("aria-expanded")).toBe("true");
+    await trigger.click();
+    await expect.poll(() => trigger.element().getAttribute("aria-expanded")).toBe("false");
+    await trigger.click();
+    await expect.element(page.getByText("POST", { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByText("0", { exact: true })).toBeInTheDocument();
   });
-
-  it("renders structured values without losing their type and filters the original value", () => {
+  it("renders structured values without losing their type and filters the original value", async () => {
     const filter = vi.fn();
     const value = { enabled: false, regions: ["jp", "us"] };
-    const { rerender } = render(<KVSection title="Resource" data={{ config: value }} />);
-    expect(screen.getByText(JSON.stringify(value))).toBeTruthy();
-    rerender(<KVSection title="Resource" data={{ config: value }} onFilter={filter} />);
-    fireEvent.click(screen.getByRole("button", { name: "Filter where present resource.config" }));
+    const { rerender } = await render(<KVSection title="Resource" data={{ config: value }} />);
+    await expect
+      .element(page.getByText(JSON.stringify(value), { exact: true }))
+      .toBeInTheDocument();
+    await rerender(<KVSection title="Resource" data={{ config: value }} onFilter={filter} />);
+    await clickFilter("Filter where present resource.config");
     expect(filter).toHaveBeenCalledWith("config", value);
   });
-
-  it("expands long values with an accessible disclosure", () => {
+  it("expands long values with an accessible disclosure", async () => {
     const value = "long attribute ".repeat(20);
-    render(<KVSection title="Attributes" data={{ message: value }} />);
-    const button = screen.getByRole("button", { name: "Show more message" });
-    expect(button.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(button);
-    expect(
-      screen.getByRole("button", { name: "Show less message" }).getAttribute("aria-expanded"),
-    ).toBe("true");
+    await render(<KVSection title="Attributes" data={{ message: value }} />);
+    const button = page.getByRole("button", { name: "Show more message" });
+    await expect.poll(() => button.element().getAttribute("aria-expanded")).toBe("false");
+    await button.click();
+    await expect
+      .poll(() =>
+        page
+          .getByRole("button", { name: "Show less message" })
+          .element()
+          .getAttribute("aria-expanded"),
+      )
+      .toBe("true");
   });
 });
-
-it("does not clip short multiline attributes without a disclosure", () => {
-  render(<KVSection title="Attributes" data={{ message: "first\nsecond\nthird" }} />);
-  const value = screen.getByText("first second third");
-  expect(value.classList.contains("line-clamp-2")).toBe(false);
-  expect(screen.queryByRole("button", { name: "Show more message" })).toBeNull();
+it("does not clip short multiline attributes without a disclosure", async () => {
+  await render(<KVSection title="Attributes" data={{ message: "first\nsecond\nthird" }} />);
+  const value = page.getByText("first second third", { exact: true });
+  expect(value.element().classList.contains("line-clamp-2")).toBe(false);
+  await expect
+    .element(page.getByRole("button", { name: "Show more message" }))
+    .not.toBeInTheDocument();
 });

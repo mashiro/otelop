@@ -1,13 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createStore } from "jotai";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { render } from "vitest-browser-react/pure";
 import { createTestRouter } from "@/test/router";
 import { queryClient } from "@/lib/query-client";
 import { ServiceHeader } from "./service-header";
 
 const { requestMock } = vi.hoisted(() => ({ requestMock: vi.fn() }));
 vi.mock("@/lib/graphql", () => ({ gqlClient: { request: requestMock } }));
-
 beforeEach(() => {
   queryClient.clear();
   requestMock.mockReset();
@@ -16,78 +16,76 @@ beforeEach(() => {
     filterSuggestions: [],
   });
 });
-afterEach(cleanup);
-
 async function openScopeFilter() {
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Scope filter" }));
-  });
-  return screen.findByRole("dialog");
+  await page.getByRole("button", { name: "Scope filter" }).click();
+  return page.getByRole("dialog").element();
 }
-
 describe("ServiceHeader", () => {
   it("shows the selected service", async () => {
     const { wrapper } = await createTestRouter("/traces?service=checkout", createStore());
-    render(<ServiceHeader tab="traces" />, { wrapper });
-    expect(screen.getByRole("combobox", { name: "Service" }).textContent).toContain("checkout");
+    await render(<ServiceHeader tab="traces" />, { wrapper });
+    await expect
+      .poll(() => page.getByRole("combobox", { name: "Service" }).element().textContent)
+      .toContain("checkout");
   });
-
   it("adds a resource scope filter shared by every tab", async () => {
     const { router, wrapper } = await createTestRouter("/traces?service=checkout", createStore());
-    render(<ServiceHeader tab="traces" />, { wrapper });
+    await render(<ServiceHeader tab="traces" />, { wrapper });
     const dialog = await openScopeFilter();
-    fireEvent.change(within(dialog).getByLabelText("Key"), { target: { value: "resource.env" } });
-    fireEvent.change(within(dialog).getByLabelText("Value"), { target: { value: "prod" } });
-    await act(async () => {
-      fireEvent.click(within(dialog).getByRole("button", { name: "Add filter" }));
-    });
+    await page.elementLocator(dialog).getByLabelText("Key", { exact: true }).fill("resource.env");
+    await page.elementLocator(dialog).getByLabelText("Value", { exact: true }).fill("prod");
+    await page.elementLocator(dialog).getByRole("button", { name: "Add filter" }).click();
     expect(router.state.location.search.scope).toEqual(['resource.env:"prod"']);
     expect(router.state.location.search.filter).toBeUndefined();
   });
-
   it("rejects keys outside the resource namespace", async () => {
     const { router, wrapper } = await createTestRouter("/traces?service=checkout", createStore());
-    render(<ServiceHeader tab="traces" />, { wrapper });
+    await render(<ServiceHeader tab="traces" />, { wrapper });
     const dialog = await openScopeFilter();
-    fireEvent.change(within(dialog).getByLabelText("Key"), {
-      target: { value: "attributes.http.route" },
-    });
-    fireEvent.change(within(dialog).getByLabelText("Value"), { target: { value: "/a" } });
-    await act(async () => {
-      fireEvent.click(within(dialog).getByRole("button", { name: "Add filter" }));
-    });
-    expect(within(dialog).getByRole("alert").textContent).toBe("Choose a resource.key.");
+    await page
+      .elementLocator(dialog)
+      .getByLabelText("Key", { exact: true })
+      .fill("attributes.http.route");
+    await page.elementLocator(dialog).getByLabelText("Value", { exact: true }).fill("/a");
+    await page.elementLocator(dialog).getByRole("button", { name: "Add filter" }).click();
+    await expect
+      .poll(() => page.elementLocator(dialog).getByRole("alert").element().textContent)
+      .toBe("Choose a resource.key.");
     expect(router.state.location.search.scope).toBeUndefined();
   });
-
   it("links back to the Services page keeping the time window", async () => {
     const { wrapper } = await createTestRouter("/traces?service=checkout&range=6h", createStore());
-    render(<ServiceHeader tab="traces" />, { wrapper });
-    expect(screen.getByRole("link", { name: "Services" }).getAttribute("href")).toBe("/?range=6h");
+    await render(<ServiceHeader tab="traces" />, { wrapper });
+    await expect
+      .poll(() => page.getByRole("link", { name: "Services" }).element().getAttribute("href"))
+      .toBe("/?range=6h");
   });
-
   it("links back with the time window from Metrics, whose URL carries none", async () => {
     const { router, wrapper } = await createTestRouter(
       "/summary?service=checkout&range=6h",
       createStore(),
     );
     await router.navigate({ to: "/metrics", search: { service: "checkout" } });
-    render(<ServiceHeader tab="metrics" />, { wrapper });
-    expect(screen.getByRole("link", { name: "Services" }).getAttribute("href")).toBe("/?range=6h");
+    await render(<ServiceHeader tab="metrics" />, { wrapper });
+    await expect
+      .poll(() => page.getByRole("link", { name: "Services" }).element().getAttribute("href"))
+      .toBe("/?range=6h");
   });
-
   it("shows the time window on event tabs but not on Metrics", async () => {
     const { wrapper } = await createTestRouter("/traces?service=checkout", createStore());
-    const view = render(<ServiceHeader tab="summary" />, { wrapper });
-    expect(screen.getByRole("combobox", { name: "Time range" })).toBeTruthy();
-    view.rerender(<ServiceHeader tab="metrics" />);
-    expect(screen.queryByRole("combobox", { name: "Time range" })).toBeNull();
-    expect(screen.getByText("All retained data")).toBeTruthy();
+    const view = await render(<ServiceHeader tab="summary" />, { wrapper });
+    await expect.element(page.getByRole("combobox", { name: "Time range" })).toBeInTheDocument();
+    await view.rerender(<ServiceHeader tab="metrics" />);
+    await expect
+      .element(page.getByRole("combobox", { name: "Time range" }))
+      .not.toBeInTheDocument();
+    await expect.element(page.getByText("All retained data", { exact: true })).toBeInTheDocument();
   });
-
   it("hides scope filters until a service is chosen", async () => {
     const { wrapper } = await createTestRouter("/traces/abc", createStore());
-    render(<ServiceHeader tab="traces" />, { wrapper });
-    expect(screen.queryByRole("button", { name: "Scope filter" })).toBeNull();
+    await render(<ServiceHeader tab="traces" />, { wrapper });
+    await expect
+      .element(page.getByRole("button", { name: "Scope filter" }))
+      .not.toBeInTheDocument();
   });
 });

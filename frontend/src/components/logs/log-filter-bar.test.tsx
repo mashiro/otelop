@@ -1,12 +1,12 @@
-import { beforeEach, afterEach, describe, expect, it } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { createStore } from "jotai";
-import { act, render, screen, fireEvent, cleanup, within, waitFor } from "@testing-library/react";
+import { render } from "vitest-browser-react/pure";
 import { LogAddFilter, LogFilterBar } from "./log-filter-bar";
 import { createTestRouter } from "@/test/router";
 import { readFilterQuery } from "@/lib/log-query-state";
-afterEach(cleanup);
-beforeEach(() => window.history.replaceState(null, "", "/logs"));
 
+beforeEach(() => window.history.replaceState(null, "", "/logs"));
 describe("Key / Operator / Value filters", () => {
   it.each([
     ["attributes.http.method", "GET", "POST"],
@@ -14,103 +14,82 @@ describe("Key / Operator / Value filters", () => {
   ])("adds, edits, disables, enables, and removes %s", async (key, first, second) => {
     const store = createStore();
     const { router, wrapper } = await createTestRouter("/logs", store);
-    render(
+    await render(
       <>
         <LogAddFilter />
         <LogFilterBar />
       </>,
       { wrapper },
     );
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Add filter" }));
-    });
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByLabelText("Operator")).toBeTruthy();
-    fireEvent.change(within(dialog).getByLabelText("Key"), {
-      target: { value: key },
-    });
-    fireEvent.change(within(dialog).getByLabelText("Value"), { target: { value: first } });
-    await act(async () => {
-      fireEvent.click(within(dialog).getByRole("button", { name: "Add filter" }));
-    });
+    await page.getByRole("button", { name: "Add filter" }).click();
+    await expect.element(page.getByRole("dialog")).toBeInTheDocument();
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByLabelText("Operator", { exact: true })).toBeInTheDocument();
+    await dialog.getByLabelText("Key", { exact: true }).fill(key);
+    await dialog.getByLabelText("Value", { exact: true }).fill(first);
+    await dialog.getByRole("button", { name: "Add filter" }).click();
     expect((router.state.location.search.filter ?? []).join(" ")).toBe(
       `${key}:${JSON.stringify(first)}`,
     );
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: `Edit filter ${key}` }));
-    });
-    const edit = await screen.findByRole("dialog");
-    fireEvent.change(within(edit).getByLabelText("Value"), { target: { value: second } });
-    await act(async () => {
-      fireEvent.click(within(edit).getByRole("button", { name: "Apply changes" }));
-    });
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await page.getByRole("button", { name: `Edit filter ${key}` }).click();
+    await expect.element(page.getByRole("dialog")).toBeInTheDocument();
+    const edit = page.getByRole("dialog");
+    await edit.getByLabelText("Value", { exact: true }).fill(second);
+    await edit.getByRole("button", { name: "Apply changes" }).click();
     expect((router.state.location.search.filter ?? []).join(" ")).toBe(
       `${key}:${JSON.stringify(second)}`,
     );
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: `Disable filter ${key}` }));
-    });
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await page.getByRole("button", { name: `Disable filter ${key}` }).click();
     expect((router.state.location.search.filter ?? []).join(" ")).toBe("");
     expect(readFilterQuery(router.state.location.search).filters).toHaveLength(1);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: `Enable filter ${key}` }));
-    });
+    await page.getByRole("button", { name: `Enable filter ${key}` }).click();
     expect((router.state.location.search.filter ?? []).join(" ")).toBe(
       `${key}:${JSON.stringify(second)}`,
     );
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: `Remove filter ${key}` }));
-    });
+    await page.getByRole("button", { name: `Remove filter ${key}` }).click();
     expect(readFilterQuery(router.state.location.search).filters).toEqual([]);
   });
   it("does not add an invalid key", async () => {
     const store = createStore();
     const { router, wrapper } = await createTestRouter("/logs", store);
-    render(
+    await render(
       <>
         <LogAddFilter />
         <LogFilterBar />
       </>,
       { wrapper },
     );
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Add filter" }));
-    });
-    const dialog = await screen.findByRole("dialog");
-    await act(async () => {
-      fireEvent.click(within(dialog).getByRole("button", { name: "Add filter" }));
-    });
-    expect(screen.getByRole("alert").textContent).toContain("attributes.key");
+    await page.getByRole("button", { name: "Add filter" }).click();
+    await expect.element(page.getByRole("dialog")).toBeInTheDocument();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Add filter" }).click();
+    await expect
+      .poll(() => page.getByRole("alert").element().textContent)
+      .toContain("attributes.key");
     expect(readFilterQuery(router.state.location.search).filters).toEqual([]);
   });
 });
-
 it("replaces a standard field with an attribute without retaining its old field mapping", async () => {
   const store = createStore();
   const { router, wrapper } = await createTestRouter(
     "/logs?service=api&filter=trace_id%3A%22abc%22",
     store,
   );
-  render(
+  await render(
     <>
       <LogAddFilter />
       <LogFilterBar />
     </>,
     { wrapper },
   );
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Edit filter trace_id" }));
-  });
-  const dialog = await screen.findByRole("dialog");
-  fireEvent.change(within(dialog).getByLabelText("Key"), {
-    target: { value: "attributes.http.method" },
-  });
-  fireEvent.change(within(dialog).getByLabelText("Value"), { target: { value: "GET" } });
-  await act(async () => {
-    fireEvent.click(within(dialog).getByRole("button", { name: "Apply changes" }));
-  });
+  await page.getByRole("button", { name: "Edit filter trace_id" }).click();
+  await expect.element(page.getByRole("dialog")).toBeInTheDocument();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabelText("Key", { exact: true }).fill("attributes.http.method");
+  await dialog.getByLabelText("Value", { exact: true }).fill("GET");
+  await dialog.getByRole("button", { name: "Apply changes" }).click();
   expect((router.state.location.search.filter ?? []).join(" ")).toBe(
     'attributes.http.method:"GET"',
   );

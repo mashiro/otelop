@@ -1,16 +1,12 @@
-import { describe, it, expect, vi } from "vite-plus/test";
-import { render, screen, within } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { page } from "vite-plus/test/browser";
+import { describe, it, expect } from "vite-plus/test";
+import { render } from "vitest-browser-react/pure";
 import { ScrollableTable } from "./scrollable-table";
 import { TableHeader, TableHead, TableRow, TableBody, TableCell } from "@/components/ui/table";
 
-vi.mock("@/components/ui/scroll-area", () => ({
-  ScrollArea: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-}));
-
 describe("ScrollableTable accessibility", () => {
-  it("exposes one table with column headers and their data cells together", () => {
-    render(
+  it("exposes one table with column headers and their data cells together", async () => {
+    await render(
       <ScrollableTable
         header={
           <TableHeader>
@@ -29,10 +25,10 @@ describe("ScrollableTable accessibility", () => {
         </TableBody>
       </ScrollableTable>,
     );
-    const table = screen.getByRole("table");
-    expect(within(table).getByRole("columnheader", { name: "Service" })).toBeTruthy();
-    expect(within(table).getByRole("columnheader", { name: "Duration" })).toBeTruthy();
-    expect(within(table).getByRole("cell", { name: "checkout" })).toBeTruthy();
-    expect(screen.getAllByRole("columnheader")).toHaveLength(2);
+    const table = page.getByRole("table");
+    await expect.element(table.getByRole("columnheader", { name: "Service" })).toBeInTheDocument();
+    await expect.element(table.getByRole("columnheader", { name: "Duration" })).toBeInTheDocument();
+    await expect.element(table.getByRole("cell", { name: "checkout" })).toBeInTheDocument();
+    await expect.poll(() => page.getByRole("columnheader").elements()).toHaveLength(2);
   });
 });

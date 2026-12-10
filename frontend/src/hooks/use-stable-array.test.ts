@@ -1,76 +1,70 @@
 import { describe, it, expect } from "vite-plus/test";
-import { renderHook } from "@testing-library/react";
+import { renderHook } from "vitest-browser-react/pure";
 import { useStableArray } from "./use-stable-array";
 
 interface Item {
   id: string;
 }
-
 const byId = (item: Item) => item.id;
-
 describe("useStableArray", () => {
-  it("returns the same reference across renders when content is unchanged", () => {
+  it("returns the same reference across renders when content is unchanged", async () => {
     const first = [{ id: "a" }, { id: "b" }, { id: "c" }];
-    const { result, rerender } = renderHook(
-      ({ array }: { array: Item[] }) => useStableArray(array, byId),
+    const { result, rerender } = await renderHook(
+      (props) => {
+        const { array }: { array: Item[] } = props!;
+        return useStableArray(array, byId);
+      },
       { initialProps: { array: first } },
     );
-
     const firstResult = result.current;
-    expect(firstResult).toBe(first);
-
-    // A fresh array literal with the same length and same first/last id.
+    expect(firstResult).toBe(first); // A fresh array literal with the same length and same first/last id.
     const contentEqual = [{ id: "a" }, { id: "x" }, { id: "c" }];
-    rerender({ array: contentEqual });
-
-    expect(result.current).toBe(firstResult);
-    expect(result.current).not.toBe(contentEqual);
+    await rerender({ array: contentEqual });
+    await expect.poll(() => result.current).toBe(firstResult);
+    await expect.poll(() => result.current).not.toBe(contentEqual);
   });
-
-  it("returns the new reference when content actually changes (a new item appended)", () => {
+  it("returns the new reference when content actually changes (a new item appended)", async () => {
     const first = [{ id: "a" }, { id: "b" }];
-    const { result, rerender } = renderHook(
-      ({ array }: { array: Item[] }) => useStableArray(array, byId),
+    const { result, rerender } = await renderHook(
+      (props) => {
+        const { array }: { array: Item[] } = props!;
+        return useStableArray(array, byId);
+      },
       { initialProps: { array: first } },
     );
-
     const grown = [{ id: "a" }, { id: "b" }, { id: "c" }];
-    rerender({ array: grown });
-
-    expect(result.current).toBe(grown);
+    await rerender({ array: grown });
+    await expect.poll(() => result.current).toBe(grown);
   });
-
-  it("returns the new reference when the last element's key changes", () => {
+  it("returns the new reference when the last element's key changes", async () => {
     const first = [{ id: "a" }, { id: "b" }];
-    const { result, rerender } = renderHook(
-      ({ array }: { array: Item[] }) => useStableArray(array, byId),
+    const { result, rerender } = await renderHook(
+      (props) => {
+        const { array }: { array: Item[] } = props!;
+        return useStableArray(array, byId);
+      },
       { initialProps: { array: first } },
     );
-
     const changedTail = [{ id: "a" }, { id: "b2" }];
-    rerender({ array: changedTail });
-
-    expect(result.current).toBe(changedTail);
+    await rerender({ array: changedTail });
+    await expect.poll(() => result.current).toBe(changedTail);
   });
-
-  it("treats two empty arrays as content-equal", () => {
-    const { result, rerender } = renderHook(
-      ({ array }: { array: Item[] }) => useStableArray(array, byId),
+  it("treats two empty arrays as content-equal", async () => {
+    const { result, rerender } = await renderHook(
+      (props) => {
+        const { array }: { array: Item[] } = props!;
+        return useStableArray(array, byId);
+      },
       { initialProps: { array: [] as Item[] } },
     );
-
     const firstResult = result.current;
-    rerender({ array: [] });
-
-    expect(result.current).toBe(firstResult);
+    await rerender({ array: [] });
+    await expect.poll(() => result.current).toBe(firstResult);
   });
-
-  it("returns the exact same array instance passed in when reference is unchanged", () => {
+  it("returns the exact same array instance passed in when reference is unchanged", async () => {
     const array = [{ id: "a" }];
-    const { result, rerender } = renderHook(() => useStableArray(array, byId));
-
-    rerender();
-
-    expect(result.current).toBe(array);
+    const { result, rerender } = await renderHook(() => useStableArray(array, byId));
+    await rerender();
+    await expect.poll(() => result.current).toBe(array);
   });
 });

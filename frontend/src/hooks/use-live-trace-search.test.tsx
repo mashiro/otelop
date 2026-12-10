@@ -1,31 +1,35 @@
-import { beforeEach, afterEach, describe, it, expect, vi } from "vite-plus/test";
-import { renderHook, act, cleanup } from "@testing-library/react";
-import { Provider, createStore } from "jotai";
 import type { ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { beforeEach, afterEach, describe, it, expect, vi } from "vite-plus/test";
+import { renderHook, cleanup } from "vitest-browser-react/pure";
+import { Provider, createStore } from "jotai";
 import { useLiveTraceSearch } from "./use-live-trace-search";
 import { addTracesAtom, serverMatchedTraceIdsAtom } from "@/stores/telemetry";
-import { makeTrace } from "@/test/factories";
+import { makeTrace, flushPromises } from "@/test/factories";
+
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("@/lib/graphql", () => ({ gqlClient: { request } }));
 beforeEach(() => {
   vi.useFakeTimers();
   request.mockReset();
 });
-afterEach(() => {
-  cleanup();
+afterEach(async () => {
+  await cleanup();
   vi.useRealTimers();
 });
-function setup(search = 'attributes.http.method:"GET"') {
+async function setup(search = 'attributes.http.method:"GET"') {
   const store = createStore();
   const wrapper = ({ children }: { children: ReactNode }) => (
     <Provider store={store}>{children}</Provider>
   );
-  const view = renderHook(
-    ({ search }) =>
-      useLiveTraceSearch(
+  const view = await renderHook(
+    (props) => {
+      const { search } = props!;
+      return useLiveTraceSearch(
         { mode: "fixed", from: "2024-01-01T00:00:00Z", to: "2024-01-01T00:01:00Z" },
         search,
-      ),
+      );
+    },
     { wrapper, initialProps: { search } },
   );
   return { store, ...view };
@@ -33,14 +37,14 @@ function setup(search = 'attributes.http.method:"GET"') {
 describe("live trace search", () => {
   it("coalesces updates and applies authoritative matches within the window", async () => {
     request.mockResolvedValue({ matchingTraceIds: ["child-match"] });
-    const { store } = setup();
-    act(() =>
+    const { store } = await setup();
+    flushSync(() =>
       store.set(addTracesAtom, [
         makeTrace({ traceId: "child-match", spans: [] }),
         makeTrace({ traceId: "miss", spans: [] }),
       ]),
     );
-    await act(() => vi.advanceTimersByTimeAsync(500));
+    await flushSync(() => vi.advanceTimersByTimeAsync(500));
     expect(request).toHaveBeenCalledTimes(1);
     expect(request.mock.calls[0][1]).toMatchObject({
       traceIds: ["child-match", "miss"],
@@ -57,11 +61,12 @@ describe("live trace search", () => {
           resolve = r;
         }),
     );
-    const { store, rerender } = setup();
-    act(() => store.set(addTracesAtom, [makeTrace({ traceId: "late", spans: [] })]));
-    await act(() => vi.advanceTimersByTimeAsync(500));
-    rerender({ search: 'name:"another"' });
-    await act(async () => resolve({ matchingTraceIds: ["late"] }));
+    const { store, rerender } = await setup();
+    flushSync(() => store.set(addTracesAtom, [makeTrace({ traceId: "late", spans: [] })]));
+    await flushSync(() => vi.advanceTimersByTimeAsync(500));
+    await rerender({ search: 'name:"another"' });
+    resolve({ matchingTraceIds: ["late"] });
+    await flushPromises();
     expect(store.get(serverMatchedTraceIdsAtom).has("late")).toBe(false);
   });
   it("rechecks an ID updated during an in-flight request", async () => {
@@ -74,15 +79,16 @@ describe("live trace search", () => {
           }),
       )
       .mockResolvedValueOnce({ matchingTraceIds: [] });
-    const { store } = setup();
-    act(() => store.set(addTracesAtom, [makeTrace({ traceId: "updated", spans: [] })]));
-    await act(() => vi.advanceTimersByTimeAsync(500));
-    act(() =>
+    const { store } = await setup();
+    flushSync(() => store.set(addTracesAtom, [makeTrace({ traceId: "updated", spans: [] })]));
+    await flushSync(() => vi.advanceTimersByTimeAsync(500));
+    flushSync(() =>
       store.set(addTracesAtom, [makeTrace({ traceId: "updated", spanCount: 2, spans: [] })]),
     );
-    await act(async () => resolve({ matchingTraceIds: ["updated"] }));
+    resolve({ matchingTraceIds: ["updated"] });
+    await flushPromises();
     expect(store.get(serverMatchedTraceIdsAtom).has("updated")).toBe(false);
-    await act(() => vi.advanceTimersByTimeAsync(500));
+    await flushSync(() => vi.advanceTimersByTimeAsync(500));
     expect(request).toHaveBeenCalledTimes(2);
     expect(store.get(serverMatchedTraceIdsAtom).has("updated")).toBe(false);
   });

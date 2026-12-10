@@ -1,21 +1,10 @@
 import { createTestRouter } from "@/test/router";
-import type { ReactElement } from "react";
-let routing: Awaited<ReturnType<typeof createTestRouter>>;
-function render(ui: ReactElement) {
-  return renderUI(ui, { wrapper: routing.wrapper });
-}
-import { describe, it, expect, afterEach, beforeEach, vi } from "vite-plus/test";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
+import { describe, it, expect, beforeEach, vi } from "vite-plus/test";
 import { getDefaultStore } from "jotai";
-import {
-  render as renderUI,
-  screen,
-  cleanup,
-  within,
-  waitFor,
-  act,
-  fireEvent,
-} from "@testing-library/react";
+import { render as renderUI } from "vitest-browser-react/pure";
+import { page, userEvent } from "vite-plus/test/browser";
+import { flushSync } from "react-dom";
 import { MetricList } from "./metric-list";
 import {
   metricSearchResultAtom,
@@ -26,15 +15,6 @@ import {
 import { makeMetric, TEST_RENDER_WINDOW_MAX } from "@/test/factories";
 import { SIGNAL_PAGE_SIZE } from "@/hooks/use-signal-list-page";
 import type { MetricsListQuery, MetricsListQueryVariables } from "@/gql/graphql";
-
-// Base UI's ScrollArea calls Element.getAnimations(), which happy-dom (this
-// project's test environment) doesn't implement — see the identical mock in
-// metric-detail.test.tsx.
-vi.mock("@/components/ui/scroll-area", () => ({
-  ScrollArea: ({ children, className }: { children: ReactNode; className?: string }) => (
-    <div className={className}>{children}</div>
-  ),
-}));
 
 // A leaf every row renders (the type badge) whose render count doubles as a
 // proxy for "how many rows actually re-rendered" — this guards the React
@@ -61,6 +41,11 @@ const { requestMock } = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/graphql", () => ({ gqlClient: { request: requestMock } }));
 
+let routing: Awaited<ReturnType<typeof createTestRouter>>;
+function render(ui: ReactElement) {
+  return renderUI(ui, { wrapper: routing.wrapper });
+}
+
 beforeEach(async () => {
   routing = await createTestRouter("/metrics");
   const store = getDefaultStore();
@@ -71,7 +56,6 @@ beforeEach(async () => {
   requestMock.mockResolvedValue({ metrics: { items: [] } });
   badgeRenders.current = 0;
 });
-afterEach(cleanup);
 
 // A server summary carries every queried field, including the Sum-only ones.
 function queryMetric(overrides = {}) {
@@ -96,11 +80,11 @@ describe("MetricList", () => {
       }),
     ]);
 
-    render(<MetricList />);
+    await render(<MetricList />);
 
-    expect(screen.getByText("http.requests")).toBeTruthy();
-    expect(screen.getByText("42")).toBeTruthy();
-    expect(screen.getByText("7.5")).toBeTruthy();
+    await expect.element(page.getByText("http.requests", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("42", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("7.5", { exact: true })).toBeVisible();
   });
 
   it("renders '-' for latestValue when null (no meaningful point yet)", async () => {
@@ -109,15 +93,14 @@ describe("MetricList", () => {
       makeMetric({ name: "fresh.metric", pointCount: 0, latestValue: null, dataPoints: [] }),
     ]);
 
-    render(<MetricList />);
+    await render(<MetricList />);
 
-    expect(screen.getByText("fresh.metric")).toBeTruthy();
+    await expect.element(page.getByText("fresh.metric", { exact: true })).toBeVisible();
     // Column order (see MetricList): Service, Name, Description, Type, Unit,
     // Points, Latest Value, Received — index 6 is Latest Value.
-    const row = screen.getByText("fresh.metric").closest("tr")!;
-    const cells = within(row).getAllByRole("cell");
-    expect(cells[5]?.textContent).toBe("0");
-    expect(cells[6]?.textContent).toBe("-");
+    const cells = page.getByRole("row").filter({ hasText: "fresh.metric" }).getByRole("cell");
+    await expect.element(cells.nth(5)).toHaveTextContent("0");
+    await expect.element(cells.nth(6)).toHaveTextContent("-");
   });
 
   // The blocker this suite exists to catch: a search with zero matches used
@@ -130,10 +113,10 @@ describe("MetricList", () => {
     await routing.router.navigate({ to: ".", search: { q: "nomatch" } });
     requestMock.mockResolvedValue({ metrics: { items: [] } });
 
-    render(<MetricList />);
+    await render(<MetricList />);
 
-    await waitFor(() => expect(screen.getByText("No matching metrics")).toBeTruthy());
-    expect(screen.getByPlaceholderText("Search metric names…")).toBeTruthy();
+    await expect.element(page.getByText("No matching metrics", { exact: true })).toBeVisible();
+    await expect.element(page.getByPlaceholder("Search metric names…")).toBeVisible();
   });
 
   it("recovers the list once a zero-hit search is cleared", async () => {
@@ -142,14 +125,12 @@ describe("MetricList", () => {
     await routing.router.navigate({ to: ".", search: { q: "nomatch" } });
     requestMock.mockResolvedValue({ metrics: { items: [] } });
 
-    render(<MetricList />);
-    await waitFor(() => expect(screen.getByText("No matching metrics")).toBeTruthy());
+    await render(<MetricList />);
+    await expect.element(page.getByText("No matching metrics", { exact: true })).toBeVisible();
 
-    await act(async () => {
-      await routing.router.navigate({ to: ".", search: { q: "" } });
-    });
+    await routing.router.navigate({ to: ".", search: { q: "" } });
 
-    await waitFor(() => expect(screen.getByText("http.requests")).toBeTruthy());
+    await expect.element(page.getByText("http.requests", { exact: true })).toBeVisible();
   });
 
   it("does not clobber the metrics buffer on a zero-hit search", async () => {
@@ -161,10 +142,10 @@ describe("MetricList", () => {
     await routing.router.navigate({ to: ".", search: { q: "nomatch" } });
     requestMock.mockResolvedValue({ metrics: { items: [] } });
 
-    render(<MetricList />);
+    await render(<MetricList />);
 
-    await waitFor(() => expect(requestMock).toHaveBeenCalled());
-    expect(store.get(metricsAtom)).toHaveLength(2);
+    await expect.poll(() => requestMock).toHaveBeenCalled();
+    await expect.poll(() => store.get(metricsAtom)).toHaveLength(2);
   });
 
   it("renders a server match that is no longer present in the bounded live buffer", async () => {
@@ -175,11 +156,11 @@ describe("MetricList", () => {
       metrics: { items: [queryMetric({ serviceName: "archive", name: "old.requests" })] },
     });
 
-    render(<MetricList />);
+    await render(<MetricList />);
 
-    await waitFor(() => expect(screen.getByText("old.requests")).toBeTruthy());
-    expect(store.get(metricsAtom)).toEqual([]);
-    expect(screen.getByPlaceholderText("Search metric names…")).toBeTruthy();
+    await expect.element(page.getByText("old.requests", { exact: true })).toBeVisible();
+    await expect.poll(() => store.get(metricsAtom)).toEqual([]);
+    await expect.element(page.getByPlaceholder("Search metric names…")).toBeVisible();
   });
 
   it("skips the redundant full-list fetch on mount when search is empty and the buffer already has data", async () => {
@@ -187,11 +168,9 @@ describe("MetricList", () => {
     store.set(metricsAtom, [makeMetric({ name: "http.requests" })]);
     await routing.router.navigate({ to: ".", search: { q: "" } });
 
-    render(<MetricList />);
+    await render(<MetricList />);
 
-    // Give any accidental fetch a tick to fire before asserting its absence.
-    await act(async () => Promise.resolve());
-    expect(requestMock).not.toHaveBeenCalled();
+    await expect.poll(() => requestMock).not.toHaveBeenCalled();
   });
 });
 
@@ -209,10 +188,9 @@ describe("MetricList row rendering", () => {
     const store = getDefaultStore();
     store.set(metricsAtom, makeMetrics(3));
 
-    render(<MetricList />);
+    await render(<MetricList />);
 
-    const rows = screen.getAllByRole("row");
-    expect(rows).toHaveLength(4); // + header row
+    await expect.poll(() => page.getByRole("row").elements()).toHaveLength(4); // + header row
   });
 
   it("caps rendered rows at TEST_RENDER_WINDOW_MAX on initial mount", async () => {
@@ -220,31 +198,32 @@ describe("MetricList row rendering", () => {
     const total = TEST_RENDER_WINDOW_MAX + 3;
     store.set(metricsAtom, makeMetrics(total));
 
-    render(<MetricList />);
+    await render(<MetricList />);
 
-    const rows = screen.getAllByRole("row");
-    expect(rows).toHaveLength(TEST_RENDER_WINDOW_MAX + 1);
-    expect(screen.getByRole("button", { name: "Load more" })).toBeTruthy();
+    await expect
+      .poll(() => page.getByRole("row").elements())
+      .toHaveLength(TEST_RENDER_WINDOW_MAX + 1);
+    await expect.element(page.getByRole("button", { name: "Load more" })).toBeVisible();
   });
 
   it("does not show Load more when loaded rows are within the cap", async () => {
     const store = getDefaultStore();
     store.set(metricsAtom, makeMetrics(TEST_RENDER_WINDOW_MAX));
 
-    render(<MetricList />);
+    await render(<MetricList />);
 
-    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+    await expect.element(page.getByRole("button", { name: "Load more" })).not.toBeInTheDocument();
   });
 
   it("does not re-render every row when an unrelated store update produces a new array of the same metric objects (React Compiler bail-out)", async () => {
     const store = getDefaultStore();
     store.set(metricsAtom, makeMetrics(5));
 
-    render(<MetricList />);
+    await render(<MetricList />);
     const rendersAfterMount = badgeRenders.current;
     expect(rendersAfterMount).toBe(5);
 
-    act(() => {
+    flushSync(() => {
       store.set(metricsAtom, (prev) => [...prev]);
     });
 
@@ -255,14 +234,14 @@ describe("MetricList row rendering", () => {
     const store = getDefaultStore();
     store.set(metricsAtom, [makeMetric({ name: "http.requests", pointCount: 1 })]);
 
-    render(<MetricList />);
-    expect(screen.getByText("1")).toBeTruthy();
+    await render(<MetricList />);
+    await expect.element(page.getByText("1", { exact: true })).toBeVisible();
 
-    act(() => {
+    flushSync(() => {
       store.set(metricsAtom, [makeMetric({ name: "http.requests", pointCount: 2 })]);
     });
 
-    expect(screen.getByText("2")).toBeTruthy();
+    await expect.element(page.getByText("2", { exact: true })).toBeVisible();
   });
 });
 
@@ -278,37 +257,39 @@ describe("MetricList render window (bounded sliding)", () => {
     const total = TEST_RENDER_WINDOW_MAX + SIGNAL_PAGE_SIZE + 50;
     store.set(metricsAtom, makeMetrics(total));
 
-    render(<MetricList />);
-    expect(screen.getByText("metric-00000")).toBeTruthy();
+    await render(<MetricList />);
+    await expect.element(page.getByText("metric-00000", { exact: true })).toBeVisible();
 
-    act(() => {
-      screen.getByRole("button", { name: "Load more" }).click();
-    });
+    await page.getByRole("button", { name: "Load more" }).click();
 
-    expect(screen.getAllByRole("row")).toHaveLength(TEST_RENDER_WINDOW_MAX + 1);
-    expect(screen.queryByText("metric-00000")).toBeNull();
-    expect(screen.getByText(`metric-${String(SIGNAL_PAGE_SIZE).padStart(5, "0")}`)).toBeTruthy();
+    await expect
+      .poll(() => page.getByRole("row").elements())
+      .toHaveLength(TEST_RENDER_WINDOW_MAX + 1);
+    await expect.element(page.getByText("metric-00000", { exact: true })).not.toBeInTheDocument();
+    await expect
+      .element(
+        page.getByText(`metric-${String(SIGNAL_PAGE_SIZE).padStart(5, "0")}`, { exact: true }),
+      )
+      .toBeVisible();
   });
 
   it("resets the render window to the head when the search changes", async () => {
     const store = getDefaultStore();
     store.set(metricsAtom, makeMetrics(TEST_RENDER_WINDOW_MAX + SIGNAL_PAGE_SIZE + 50));
 
-    render(<MetricList />);
-    act(() => {
-      screen.getByRole("button", { name: "Load more" }).click();
-    });
-    expect(screen.queryByText("metric-00000")).toBeNull();
+    await render(<MetricList />);
+    await page.getByRole("button", { name: "Load more" }).click();
+    await expect.element(page.getByText("metric-00000", { exact: true })).not.toBeInTheDocument();
 
     // "metric-" matches every preset name, so the filtered list stays
     // populated purely client-side (stores/filters.ts's filteredMetricsAtom
     // client-side substring branch — no need to wait on the search request).
-    await act(async () => {
-      await routing.router.navigate({ to: ".", search: { q: "metric-" } });
-    });
+    await routing.router.navigate({ to: ".", search: { q: "metric-" } });
 
-    expect(screen.getByText("metric-00000")).toBeTruthy();
-    expect(screen.getAllByRole("row")).toHaveLength(TEST_RENDER_WINDOW_MAX + 1);
+    await expect.element(page.getByText("metric-00000", { exact: true })).toBeVisible();
+    await expect
+      .poll(() => page.getByRole("row").elements())
+      .toHaveLength(TEST_RENDER_WINDOW_MAX + 1);
   });
 
   it("never mounts more rows than the configured max, even immediately after repeated sliding", async () => {
@@ -316,18 +297,14 @@ describe("MetricList render window (bounded sliding)", () => {
     store.set(renderWindowMaxAtom, 3);
     store.set(metricsAtom, makeMetrics(1000));
 
-    render(<MetricList />);
-    expect(screen.getAllByRole("row")).toHaveLength(4);
+    await render(<MetricList />);
+    await expect.poll(() => page.getByRole("row").elements()).toHaveLength(4);
 
-    act(() => {
-      screen.getByRole("button", { name: "Load more" }).click();
-    });
-    expect(screen.getAllByRole("row")).toHaveLength(4);
+    await page.getByRole("button", { name: "Load more" }).click();
+    await expect.poll(() => page.getByRole("row").elements()).toHaveLength(4);
 
-    act(() => {
-      screen.getByRole("button", { name: "Load more" }).click();
-    });
-    expect(screen.getAllByRole("row")).toHaveLength(4);
+    await page.getByRole("button", { name: "Load more" }).click();
+    await expect.poll(() => page.getByRole("row").elements()).toHaveLength(4);
   });
 
   it("stays at the head as a re-sorted-to-front metric arrives, letting the last visible row fall out of the window", async () => {
@@ -339,19 +316,19 @@ describe("MetricList render window (bounded sliding)", () => {
       makeMetric({ serviceName: "svc", name: "d-metric" }),
     ]);
 
-    render(<MetricList />);
-    expect(screen.getByText("b-metric")).toBeTruthy();
-    expect(screen.getByText("c-metric")).toBeTruthy();
-    expect(screen.getByText("d-metric")).toBeTruthy();
+    await render(<MetricList />);
+    await expect.element(page.getByText("b-metric", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("c-metric", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("d-metric", { exact: true })).toBeVisible();
 
-    act(() => {
+    flushSync(() => {
       store.set(addMetricAtom, makeMetric({ serviceName: "svc", name: "a-metric" }));
     });
 
-    expect(screen.getByText("a-metric")).toBeTruthy();
-    expect(screen.getByText("b-metric")).toBeTruthy();
-    expect(screen.getByText("c-metric")).toBeTruthy();
-    expect(screen.queryByText("d-metric")).toBeNull();
+    await expect.element(page.getByText("a-metric", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("b-metric", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("c-metric", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("d-metric", { exact: true })).not.toBeInTheDocument();
   });
 
   it("keeps the visible rows stable when a row is inserted while scrolled into history, growing the newer count instead of shifting content", async () => {
@@ -365,24 +342,22 @@ describe("MetricList render window (bounded sliding)", () => {
       makeMetric({ serviceName: "svc", name: "f-metric" }),
     ]);
 
-    render(<MetricList />);
-    expect(screen.getByText("b-metric")).toBeTruthy();
-    expect(screen.getByText("c-metric")).toBeTruthy();
+    await render(<MetricList />);
+    await expect.element(page.getByText("b-metric", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("c-metric", { exact: true })).toBeVisible();
 
-    act(() => {
-      screen.getByRole("button", { name: "Load more" }).click();
-    });
-    expect(screen.getByText("d-metric")).toBeTruthy();
-    expect(screen.getByText("e-metric")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /2 earlier/ })).toBeTruthy();
+    await page.getByRole("button", { name: "Load more" }).click();
+    await expect.element(page.getByText("d-metric", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("e-metric", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: /2 earlier/ })).toBeVisible();
 
-    act(() => {
+    flushSync(() => {
       store.set(addMetricAtom, makeMetric({ serviceName: "svc", name: "a-metric" }));
     });
 
-    expect(screen.getByText("d-metric")).toBeTruthy();
-    expect(screen.getByText("e-metric")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /3 earlier/ })).toBeTruthy();
+    await expect.element(page.getByText("d-metric", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("e-metric", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: /3 earlier/ })).toBeVisible();
   });
 
   it("returns to the head when 'back to top' is clicked", async () => {
@@ -396,19 +371,15 @@ describe("MetricList render window (bounded sliding)", () => {
       makeMetric({ serviceName: "svc", name: "f-metric" }),
     ]);
 
-    render(<MetricList />);
-    act(() => {
-      screen.getByRole("button", { name: "Load more" }).click();
-    });
-    expect(screen.getByText("e-metric")).toBeTruthy();
+    await render(<MetricList />);
+    await page.getByRole("button", { name: "Load more" }).click();
+    await expect.element(page.getByText("e-metric", { exact: true })).toBeVisible();
 
-    act(() => {
-      screen.getByRole("button", { name: /earlier — back to top/ }).click();
-    });
+    await page.getByRole("button", { name: /earlier — back to top/ }).click();
 
-    expect(screen.getByText("b-metric")).toBeTruthy();
-    expect(screen.getByText("c-metric")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /back to top/ })).toBeNull();
+    await expect.element(page.getByText("b-metric", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("c-metric", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: /back to top/ })).not.toBeInTheDocument();
   });
 });
 
@@ -418,30 +389,31 @@ it("keeps fixed metric conditions while searching, disabling, and restoring the 
   routing = await createTestRouter(
     "/metrics?service=frontend&filter=service_name%3A%22frontend%22",
   );
-  render(<MetricList />);
-  expect(screen.getByRole("button", { name: "Edit filter service_name" })).toBeTruthy();
-  const input = screen.getByPlaceholderText("Search metric names…");
-  fireEvent.change(input, { target: { value: "http name:http.*" } });
-  await act(async () => {
-    fireEvent.keyDown(input, { key: "Enter" });
-  });
-  expect(routing.router.state.location.search.q).toBe("http");
-  expect(routing.router.state.location.search.filter).toEqual([
-    'service_name:"frontend"',
-    "name:http.*",
-  ]);
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Disable filter service_name" }));
-  });
-  expect(routing.router.state.location.search.disabled_filter).toEqual(['service_name:"frontend"']);
-  expect(screen.getByRole("button", { name: "Enable filter service_name" })).toBeTruthy();
+  await render(<MetricList />);
+  await expect
+    .element(page.getByRole("button", { name: "Edit filter service_name" }))
+    .toBeVisible();
+  const input = page.getByPlaceholder("Search metric names…");
+  await input.fill("http name:http.*");
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => routing.router.state.location.search.q).toBe("http");
+  await expect
+    .poll(() => routing.router.state.location.search.filter)
+    .toEqual(['service_name:"frontend"', "name:http.*"]);
+  await page.getByRole("button", { name: "Disable filter service_name" }).click();
+  await expect
+    .poll(() => routing.router.state.location.search.disabled_filter)
+    .toEqual(['service_name:"frontend"']);
+  await expect
+    .element(page.getByRole("button", { name: "Enable filter service_name" }))
+    .toBeVisible();
 });
 
 it("keeps disabled filters accessible when there are no metrics", async () => {
   routing = await createTestRouter("/metrics?service=frontend&disabled_filter=name%3Ahttp.*");
-  render(<MetricList />);
-  expect(screen.getByRole("button", { name: "Enable filter name" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Add filter" })).toBeTruthy();
+  await render(<MetricList />);
+  await expect.element(page.getByRole("button", { name: "Enable filter name" })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Add filter" })).toBeVisible();
 });
 
 it("distinguishes a pending or failed structured search from empty results and retries manually", async () => {
@@ -453,14 +425,16 @@ it("distinguishes a pending or failed structured search from empty results and r
         rejectSearch = reject;
       }),
   );
-  render(<MetricList />);
-  expect(screen.getByRole("status").textContent).toContain("Searching metrics");
-  expect(screen.queryByText("No matching metrics")).toBeNull();
-  await act(async () => rejectSearch(new Error("offline")));
-  await waitFor(() =>
-    expect(screen.getByRole("alert").textContent).toContain("Could not search metrics"),
-  );
-  expect(screen.queryByText("No matching metrics")).toBeNull();
+  await render(<MetricList />);
+  await expect.element(page.getByRole("status")).toHaveTextContent("Searching metrics…");
+  await expect
+    .element(page.getByText("No matching metrics", { exact: true }))
+    .not.toBeInTheDocument();
+  rejectSearch(new Error("offline"));
+  await expect.element(page.getByRole("alert")).toMatchTextContent("Could not search metrics");
+  await expect
+    .element(page.getByText("No matching metrics", { exact: true }))
+    .not.toBeInTheDocument();
   let resolveSearch!: (value: MetricsListQuery) => void;
   requestMock.mockImplementationOnce(
     () =>
@@ -468,31 +442,27 @@ it("distinguishes a pending or failed structured search from empty results and r
         resolveSearch = resolve;
       }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-  await waitFor(() => expect(screen.getByRole("status")).toBeTruthy());
-  await act(async () =>
-    resolveSearch({
-      metrics: { items: [queryMetric({ serviceName: "api", name: "recovered.metric" })] },
-    }),
-  );
-  await waitFor(() => expect(screen.getByText("recovered.metric")).toBeTruthy());
-  expect(screen.queryByRole("alert")).toBeNull();
-  expect(screen.queryByRole("status")).toBeNull();
-  expect(requestMock).toHaveBeenCalledTimes(2);
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect.element(page.getByRole("status")).toBeVisible();
+  resolveSearch({
+    metrics: { items: [queryMetric({ serviceName: "api", name: "recovered.metric" })] },
+  });
+  await expect.element(page.getByText("recovered.metric", { exact: true })).toBeVisible();
+  await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+  await expect.element(page.getByRole("status")).not.toBeInTheDocument();
+  await expect.poll(() => requestMock).toHaveBeenCalledTimes(2);
 });
 
 it("clears the failure state when the search is removed", async () => {
   getDefaultStore().set(metricsAtom, [makeMetric()]);
   await routing.router.navigate({ to: ".", search: { filter: ["service_name:api"] } });
   requestMock.mockRejectedValue(new Error("offline"));
-  render(<MetricList />);
-  await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
-  await act(async () => {
-    await routing.router.navigate({ to: ".", search: {} });
-  });
-  expect(screen.queryByRole("alert")).toBeNull();
-  expect(screen.queryByRole("status")).toBeNull();
-  expect(screen.getByText("http.requests")).toBeTruthy();
+  await render(<MetricList />);
+  await expect.element(page.getByRole("alert")).toBeVisible();
+  await routing.router.navigate({ to: ".", search: {} });
+  await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+  await expect.element(page.getByRole("status")).not.toBeInTheDocument();
+  await expect.element(page.getByText("http.requests", { exact: true })).toBeVisible();
 });
 
 // Opening the list under a service scope always runs a server search; rows
@@ -502,18 +472,20 @@ it("keeps buffered rows in place while the scoped search is in flight", async ()
   getDefaultStore().set(metricsAtom, [makeMetric({ serviceName: "api", name: "http.requests" })]);
   await routing.router.navigate({ to: ".", search: { service: "api" } });
   requestMock.mockImplementationOnce(() => new Promise(() => {}));
-  render(<MetricList />);
-  expect(screen.getByText("http.requests")).toBeTruthy();
-  expect(screen.queryByRole("status")).toBeNull();
+  await render(<MetricList />);
+  await expect.element(page.getByText("http.requests", { exact: true })).toBeVisible();
+  await expect.element(page.getByRole("status")).not.toBeInTheDocument();
 });
 
 it("keeps the scoped empty result in place when only other services have metrics", async () => {
   const store = getDefaultStore();
   store.set(metricsAtom, [makeMetric({ serviceName: "other" })]);
   await routing.router.navigate({ to: ".", search: { service: "api" } });
-  render(<MetricList />);
-  const empty = screen.getByText("No matching metrics");
-  expect(screen.queryByRole("status")).toBeNull();
-  await waitFor(() => expect(store.get(metricSearchResultAtom).search).toContain("api"));
-  expect(screen.getByText("No matching metrics")).toBe(empty);
+  await render(<MetricList />);
+  const empty = page.getByText("No matching metrics", { exact: true }).element();
+  await expect.element(page.getByRole("status")).not.toBeInTheDocument();
+  await expect.poll(() => store.get(metricSearchResultAtom).search).toContain("api");
+  await expect
+    .poll(() => page.getByText("No matching metrics", { exact: true }).element())
+    .toBe(empty);
 });

@@ -1,4 +1,5 @@
-import { act, renderHook } from "@testing-library/react";
+import { flushSync } from "react-dom";
+import { renderHook } from "vitest-browser-react/pure";
 import { createStore } from "jotai";
 import { expect, it } from "vite-plus/test";
 import { createTestRouter } from "@/test/router";
@@ -12,7 +13,7 @@ it("does not render for unrelated deliveries but observes selected updates and r
   store.set(tracesAtom, [selected]);
   const { wrapper } = await createTestRouter("/traces/selected", store);
   let renders = 0;
-  const { result } = renderHook(
+  const { result } = await renderHook(
     () => {
       renders++;
       return useTraceSelection();
@@ -21,22 +22,20 @@ it("does not render for unrelated deliveries but observes selected updates and r
   );
   const initialRenders = renders;
   for (let i = 0; i < 5; i++) {
-    act(() => store.set(addTracesAtom, [makeTrace({ traceId: `unrelated-${i}` })]));
+    flushSync(() => store.set(addTracesAtom, [makeTrace({ traceId: `unrelated-${i}` })]));
   }
   expect(renders).toBe(initialRenders);
-  act(() => store.set(addTracesAtom, [{ ...selected, spanCount: 2 }]));
-  expect(result.current.trace?.spanCount).toBe(2);
-  act(() => store.set(removeTraceAtom, "selected"));
-  expect(result.current.trace).toBeNull();
+  flushSync(() => store.set(addTracesAtom, [{ ...selected, spanCount: 2 }]));
+  await expect.poll(() => result.current.trace?.spanCount).toBe(2);
+  flushSync(() => store.set(removeTraceAtom, "selected"));
+  await expect.poll(() => result.current.trace).toBeNull();
 });
-
 it("preserves the span array when a delivery adds no spans", () => {
   const spans = [makeSpan({ spanId: "one" })];
   expect(mergeSpans(spans, [])).toBe(spans);
   expect(mergeSpans(spans, [makeSpan({ spanId: "one" })])).toBe(spans);
   expect(mergeSpans(spans, [makeSpan({ spanId: "two" })])).toHaveLength(2);
 });
-
 it("switches the subscription when navigation selects a different trace", async () => {
   const store = createStore();
   const first = makeTrace({ traceId: "first", spanCount: 1 });
@@ -44,20 +43,18 @@ it("switches the subscription when navigation selects a different trace", async 
   store.set(tracesAtom, [first, second]);
   const { router, wrapper } = await createTestRouter("/traces/first", store);
   let renders = 0;
-  const { result } = renderHook(
+  const { result } = await renderHook(
     () => {
       renders++;
       return useTraceSelection();
     },
     { wrapper },
   );
-  await act(async () => {
-    await router.navigate({ to: "/traces/$traceId", params: { traceId: "second" } });
-  });
-  expect(result.current.trace).toBe(second);
+  await router.navigate({ to: "/traces/$traceId", params: { traceId: "second" } });
+  await expect.poll(() => result.current.trace).toBe(second);
   const afterNavigation = renders;
-  act(() => store.set(addTracesAtom, [{ ...first, spanCount: 2 }]));
+  flushSync(() => store.set(addTracesAtom, [{ ...first, spanCount: 2 }]));
   expect(renders).toBe(afterNavigation);
-  act(() => store.set(addTracesAtom, [{ ...second, spanCount: 3 }]));
-  expect(result.current.trace?.spanCount).toBe(3);
+  flushSync(() => store.set(addTracesAtom, [{ ...second, spanCount: 3 }]));
+  await expect.poll(() => result.current.trace?.spanCount).toBe(3);
 });

@@ -1,4 +1,6 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { page } from "vite-plus/test/browser";
+import { flushSync } from "react-dom";
+import { render } from "vitest-browser-react/pure";
 import { expect, it, vi } from "vite-plus/test";
 import { createTestRouter } from "@/test/router";
 import { SpanLinks } from "./span-links";
@@ -30,67 +32,66 @@ it("keeps link identity in URL history and opens destination Details", async () 
   const { router, wrapper } = await createTestRouter(
     "/traces/target/spans/destination?spanTab=referenced-by&range=6h",
   );
-  render(
+  await render(
     <>
       <SpanLinks span={makeSpan({ traceId: "target", spanId: "destination" })} incoming />
       <SpanLinkDialog />
     </>,
     { wrapper },
   );
-  expect(screen.queryByText("event-24")).toBeNull();
-  fireEvent.click(screen.getByRole("link", { name: "Link info" }));
-  await screen.findByRole("dialog", { name: "SpanLink" });
+  await expect.element(page.getByText("event-24", { exact: true })).not.toBeInTheDocument();
+  await page.getByRole("link", { name: "Link info" }).click();
+  await expect.element(page.getByRole("dialog", { name: "SpanLink" })).toBeInTheDocument();
   expect(router.state.location.search.link).toBe("source/origin/24");
-  expect(screen.getByText("event-24")).toBeDefined();
-  act(() => router.history.back());
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await expect.element(page.getByText("event-24", { exact: true })).toBeInTheDocument();
+  flushSync(() => router.history.back());
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   expect(router.state.location.search.spanTab).toBe("referenced-by");
-  act(() => router.history.forward());
-  await screen.findByRole("dialog");
-  fireEvent.click(screen.getByRole("link", { name: "publish" }));
-  await waitFor(() => expect(router.state.location.search.spanTab).toBeUndefined());
+  flushSync(() => router.history.forward());
+  await expect.element(page.getByRole("dialog")).toBeInTheDocument();
+  await page.getByRole("link", { name: "publish" }).click();
+  await expect.poll(() => router.state.location.search.spanTab).toBeUndefined();
   expect(router.state.location.search.link).toBeUndefined();
   expect(router.state.location.search.range).toBe("6h");
 });
-
 it("loads a direct detail URL without list data and closes to its parent context", async () => {
   seed();
   const { router, wrapper } = await createTestRouter(
     "/traces/target/spans/destination?spanTab=referenced-by&link=source%2Forigin%2F24",
   );
-  render(<SpanLinkDialog />, { wrapper });
-  await screen.findByRole("dialog");
+  await render(<SpanLinkDialog />, { wrapper });
+  await expect.element(page.getByRole("dialog")).toBeInTheDocument();
   expect(mocks.detail).toHaveBeenCalledWith({
     sourceTraceId: "source",
     sourceSpanId: "origin",
     ordinal: 24,
   });
-  fireEvent.click(screen.getByRole("button", { name: "Close" }));
-  await waitFor(() => expect(router.state.location.search.link).toBeUndefined());
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect.poll(() => router.state.location.search.link).toBeUndefined();
   expect(router.state.location.search.spanTab).toBe("referenced-by");
 });
-
 it("shows deleted links without substituting another recorded link", async () => {
   mocks.detail.mockReturnValue({ isSuccess: true, data: null });
   const { wrapper } = await createTestRouter(
     "/traces/target/spans/destination?link=source%2Forigin%2F24",
   );
-  render(<SpanLinkDialog />, { wrapper });
-  expect(await screen.findByText("This SpanLink is no longer available.")).toBeDefined();
-  expect(screen.queryByText("event-24")).toBeNull();
+  await render(<SpanLinkDialog />, { wrapper });
+  await expect
+    .element(page.getByText("This SpanLink is no longer available.", { exact: true }))
+    .toBeInTheDocument();
+  await expect.element(page.getByText("event-24", { exact: true })).not.toBeInTheDocument();
 });
-
 it("identifies both services and keeps unavailable target context readable", async () => {
   seed();
   mocks.detail.mockReturnValue({ isSuccess: true, data: { ...link, target: null } });
   const { wrapper } = await createTestRouter(
     "/traces/source/spans/origin?link=source%2Forigin%2F24",
   );
-  render(<SpanLinkDialog />, { wrapper });
-  expect(await screen.findByText("worker")).toBeDefined();
-  expect(screen.getByText("Referenced span")).toBeDefined();
-  expect(screen.getByText("Span not available")).toBeDefined();
-  expect(screen.getByText("destination")).toBeDefined();
-  expect(screen.getByRole("table", { name: "Link attributes" })).toBeDefined();
-  expect(screen.getByText("event-24")).toBeDefined();
+  await render(<SpanLinkDialog />, { wrapper });
+  await expect.element(page.getByText("worker", { exact: true })).toBeInTheDocument();
+  await expect.element(page.getByText("Referenced span", { exact: true })).toBeInTheDocument();
+  await expect.element(page.getByText("Span not available", { exact: true })).toBeInTheDocument();
+  await expect.element(page.getByText("destination", { exact: true })).toBeInTheDocument();
+  await expect.element(page.getByRole("table", { name: "Link attributes" })).toBeInTheDocument();
+  await expect.element(page.getByText("event-24", { exact: true })).toBeInTheDocument();
 });

@@ -1,5 +1,7 @@
 import { resolve } from "node:path";
 import { defineConfig } from "vite-plus";
+import { playwright } from "vite-plus/test/browser-playwright";
+import { pointer } from "./src/test/browser-commands";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
@@ -17,7 +19,7 @@ const generatedSources = ["src/gql/**"];
 const backendOrigin = process.env.OTELOP_BACKEND_ORIGIN ?? "http://127.0.0.1:4319";
 const backendWsOrigin = backendOrigin.replace(/^http/, "ws");
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react(), babel({ presets: [reactCompilerPreset()] }), tailwindcss()],
   resolve: {
     alias: {
@@ -34,13 +36,18 @@ export default defineConfig({
     chunkSizeWarningLimit: 800,
   },
   server: {
-    proxy: {
-      "/graphql": backendOrigin,
-      "/ws": {
-        target: backendWsOrigin,
-        ws: true,
-      },
-    },
+    // Tests run in a browser served by this same server, so a request the
+    // application makes must not reach the developer's live backend.
+    proxy:
+      mode === "test"
+        ? undefined
+        : {
+            "/graphql": backendOrigin,
+            "/ws": {
+              target: backendWsOrigin,
+              ws: true,
+            },
+          },
   },
   fmt: { ignorePatterns: generatedSources },
   lint: {
@@ -53,14 +60,37 @@ export default defineConfig({
     rules: {
       "vite-plus/prefer-vite-plus-imports": "error",
       "local/no-template-literal-classname": "error",
+      // Tests run in a real browser; a simulated DOM or simulated input would
+      // quietly bring back the behaviour differences that move was made to remove.
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            "happy-dom",
+            "jsdom",
+            "@testing-library/dom",
+            "@testing-library/react",
+            "@testing-library/user-event",
+          ].map((name) => ({
+            name,
+            message: "Use vitest-browser-react/pure and vite-plus/test/browser.",
+          })),
+        },
+      ],
       ...shadcnRules,
     },
     overrides: shadcnOverrides,
     options: { typeAware: true, typeCheck: true },
   },
   test: {
-    environment: "happy-dom",
     setupFiles: ["./src/test/setup.ts"],
+    browser: {
+      enabled: true,
+      commands: { pointer },
+      headless: true,
+      provider: playwright(),
+      instances: [{ browser: "chromium" }],
+    },
     coverage: {
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],
@@ -73,4 +103,4 @@ export default defineConfig({
       ],
     },
   },
-});
+}));

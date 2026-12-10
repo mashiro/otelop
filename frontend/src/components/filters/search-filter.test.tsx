@@ -1,47 +1,73 @@
+import { page, userEvent } from "vite-plus/test/browser";
+import { flushSync } from "react-dom";
 import { describe, it, expect, vi } from "vite-plus/test";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render } from "vitest-browser-react/pure";
 import { SearchFilter } from "./search-filter";
 
 describe("SearchFilter", () => {
-  it("submits only on Enter and leaves IME composition uncommitted", () => {
+  it("submits only on Enter and leaves IME composition uncommitted", async () => {
     const submit = vi.fn((text: string) => text);
-    render(<SearchFilter value="" onSubmit={submit} placeholder="Search…" />);
-    const input = screen.getByPlaceholderText("Search…") as HTMLInputElement;
-    fireEvent.change(input, { target: { value: "にほ" } });
+    await render(<SearchFilter value="" onSubmit={submit} placeholder="Search…" />);
+    const input = page.getByPlaceholder("Search…", { exact: true }).element() as HTMLInputElement;
+    await userEvent.fill(input, "にほ");
     expect(input.value).toBe("にほ");
     expect(submit).not.toHaveBeenCalled();
-    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    flushSync(() =>
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          bubbles: true,
+          cancelable: true,
+          key: "Enter",
+          isComposing: true,
+        }),
+      ),
+    );
     expect(submit).not.toHaveBeenCalled();
-    fireEvent.change(input, { target: { value: "日本" } });
-    fireEvent.keyDown(input, { key: "Enter" });
+    await userEvent.fill(input, "日本");
+    input.focus();
+    await userEvent.keyboard("{Enter}");
     expect(submit).toHaveBeenCalledExactlyOnceWith("日本");
   });
-  it("clears the draft and submits an empty value", () => {
+  it("clears the draft and submits an empty value", async () => {
     const submit = vi.fn((text: string) => text);
-    render(<SearchFilter value="checkout" onSubmit={submit} placeholder="Search…" />);
-    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
-    expect((screen.getByPlaceholderText("Search…") as HTMLInputElement).value).toBe("");
+    await render(<SearchFilter value="checkout" onSubmit={submit} placeholder="Search…" />);
+    await page.getByRole("button", { name: "Clear search" }).click();
+    await expect
+      .poll(
+        () =>
+          (page.getByPlaceholder("Search…", { exact: true }).element() as HTMLInputElement).value,
+      )
+      .toBe("");
     expect(submit).toHaveBeenCalledWith("");
-    expect(document.activeElement).toBe(screen.getByPlaceholderText("Search…"));
+    await expect
+      .poll(() => document.activeElement)
+      .toBe(page.getByPlaceholder("Search…", { exact: true }).element());
   });
-  it("reflects a changed URL value without committing an unfinished draft", () => {
+  it("reflects a changed URL value without committing an unfinished draft", async () => {
     const submit = vi.fn((text: string) => text);
-    const { rerender } = render(
+    const { rerender } = await render(
       <SearchFilter value="checkout" onSubmit={submit} placeholder="Search…" />,
     );
-    fireEvent.change(screen.getByPlaceholderText("Search…"), { target: { value: "draft" } });
-    rerender(<SearchFilter value="billing" onSubmit={submit} placeholder="Search…" />);
-    expect((screen.getByPlaceholderText("Search…") as HTMLInputElement).value).toBe("billing");
+    await page.getByPlaceholder("Search…", { exact: true }).fill("draft");
+    await rerender(<SearchFilter value="billing" onSubmit={submit} placeholder="Search…" />);
+    await expect
+      .poll(
+        () =>
+          (page.getByPlaceholder("Search…", { exact: true }).element() as HTMLInputElement).value,
+      )
+      .toBe("billing");
     expect(submit).not.toHaveBeenCalled();
   });
-  it("removes a filter-only expression even when the normalized text remains empty", () => {
+  it("removes a filter-only expression even when the normalized text remains empty", async () => {
     const submit = vi.fn(() => "");
-    render(<SearchFilter value="" onSubmit={submit} placeholder="Search…" />);
-    const input = screen.getByPlaceholderText("Search…") as HTMLInputElement;
-    fireEvent.change(input, { target: { value: 'attributes.http.method:"GET"' } });
-    fireEvent.keyDown(input, { key: "Enter" });
+    await render(<SearchFilter value="" onSubmit={submit} placeholder="Search…" />);
+    const input = page.getByPlaceholder("Search…", { exact: true }).element() as HTMLInputElement;
+    await userEvent.fill(input, 'attributes.http.method:"GET"');
+    input.focus();
+    await userEvent.keyboard("{Enter}");
     expect(input.value).toBe("");
-    fireEvent.keyDown(input, { key: "Enter" });
+    input.focus();
+    await userEvent.keyboard("{Enter}");
     expect(submit.mock.calls).toEqual([['attributes.http.method:"GET"'], [""]]);
   });
 });

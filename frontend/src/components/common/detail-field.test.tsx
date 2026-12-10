@@ -1,50 +1,51 @@
+import { page } from "vite-plus/test/browser";
 import { describe, it, expect, vi } from "vite-plus/test";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render } from "vitest-browser-react/pure";
 import { Section } from "./detail-field";
 
 describe("Section", () => {
   it("makes overview collapsible by default", async () => {
-    render(<Section title="Overview">Service details</Section>);
-    const trigger = screen.getByRole("button", { name: "Overview" });
-    expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByText("Service details")).toBeTruthy();
-    fireEvent.click(trigger);
-    expect(trigger.getAttribute("aria-expanded")).toBe("false");
-    await waitFor(() => expect(screen.queryByText("Service details")).toBeNull());
-    fireEvent.click(trigger);
-    expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    expect(await screen.findByText("Service details")).toBeTruthy();
+    await render(<Section title="Overview">Service details</Section>);
+    const trigger = page.getByRole("button", { name: "Overview" });
+    await expect.poll(() => trigger.element().getAttribute("aria-expanded")).toBe("true");
+    await expect.element(page.getByText("Service details", { exact: true })).toBeInTheDocument();
+    await trigger.click();
+    await expect.poll(() => trigger.element().getAttribute("aria-expanded")).toBe("false");
+    await expect
+      .element(page.getByText("Service details", { exact: true }))
+      .not.toBeInTheDocument();
+    await trigger.click();
+    await expect.poll(() => trigger.element().getAttribute("aria-expanded")).toBe("true");
+    await expect.element(page.getByText("Service details", { exact: true })).toBeInTheDocument();
   });
-
-  it("keeps header actions separate from the disclosure", () => {
+  it("keeps header actions separate from the disclosure", async () => {
     const onAction = vi.fn();
-    render(
+    await render(
       <Section title="Body" action={<button onClick={onAction}>Filter body</button>}>
         Message
       </Section>,
     );
-    const trigger = screen.getByRole("button", { name: "Body" });
-    const action = screen.getByRole("button", { name: "Filter body" });
-    expect(trigger.contains(action)).toBe(false);
-    fireEvent.click(action);
+    const trigger = page.getByRole("button", { name: "Body" });
+    const action = page.getByRole("button", { name: "Filter body" });
+    expect(trigger.element().contains(action.element())).toBe(false);
+    await action.click();
     expect(onAction).toHaveBeenCalledOnce();
-    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    await expect.poll(() => trigger.element().getAttribute("aria-expanded")).toBe("true");
   });
-
   it("supports an initially expanded disclosure with a count", async () => {
-    render(
+    await render(
       <Section title="Attributes" count={2}>
         Values
       </Section>,
     );
-    const trigger = screen.getByRole("button", { name: "Attributes 2" });
-    expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByText("Values")).toBeTruthy();
-    fireEvent.click(trigger);
-    expect(trigger.getAttribute("aria-expanded")).toBe("false");
-    await waitFor(() => expect(screen.queryByText("Values")).toBeNull());
-    fireEvent.click(trigger);
-    expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    expect(await screen.findByText("Values")).toBeTruthy();
+    const trigger = page.getByRole("button", { name: "Attributes 2" });
+    await expect.poll(() => trigger.element().getAttribute("aria-expanded")).toBe("true");
+    await expect.element(page.getByText("Values", { exact: true })).toBeInTheDocument();
+    await trigger.click();
+    await expect.poll(() => trigger.element().getAttribute("aria-expanded")).toBe("false");
+    await expect.element(page.getByText("Values", { exact: true })).not.toBeInTheDocument();
+    await trigger.click();
+    await expect.poll(() => trigger.element().getAttribute("aria-expanded")).toBe("true");
+    await expect.element(page.getByText("Values", { exact: true })).toBeInTheDocument();
   });
 });

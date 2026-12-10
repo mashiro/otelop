@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Install the headless Chromium the frontend tests run in"
+#MISE dir="frontend"
+set -euo pipefail
+# CI runners also need the system libraries Chromium links against.
+pnpm exec playwright install ${CI:+--with-deps} --only-shell chromium
