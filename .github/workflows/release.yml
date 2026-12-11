@@ -34,7 +34,7 @@ jobs:
           ref: ${{ inputs.tag }}
 
       - name: Set up mise
-        uses: jdx/mise-action@v5.5.0
+        uses: jdx/mise-action@v5.6.0
 
       - name: Compute version
         id: version
@@ -80,7 +80,7 @@ jobs:
           - os: ubuntu-26.04-arm
             goarch: arm64
     runs-on: ${{ matrix.os }}
-    container: debian:13@sha256:9cc080028c43b27d2074d63a5f9caf7166d731494965616c1a6d2827a004585c
+    container: debian:13@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
     steps:
       - name: Install Linux build dependencies
         run: |
@@ -93,7 +93,7 @@ jobs:
           ref: ${{ inputs.tag }}
 
       - name: Set up mise with Go
-        uses: jdx/mise-action@v5.5.0
+        uses: jdx/mise-action@v5.6.0
         with:
           install_args: go
 
@@ -144,7 +144,7 @@ jobs:
           ref: ${{ inputs.tag }}
 
       - name: Set up mise with Go
-        uses: jdx/mise-action@v5.5.0
+        uses: jdx/mise-action@v5.6.0
         with:
           install_args: go
 
