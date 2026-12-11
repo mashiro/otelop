@@ -19,7 +19,7 @@
     "@fontsource-variable/geist": "5.3.1",
     "@fontsource-variable/jetbrains-mono": "5.3.1",
     "@fontsource-variable/outfit": "5.3.1",
-    "@tanstack/react-query": "5.108.6",
+    "@tanstack/react-query": "5.108.7",
     "@tanstack/react-router": "1.171.0",
     "@urql/core": "6.0.4",
     "@visx/axis": "4.0.0",
@@ -33,7 +33,7 @@
     "class-variance-authority": "0.7.1",
     "cn": "0.5.2",
     "jotai": "3.1.0",
-    "lucide-react": "1.88.0",
+    "lucide-react": "1.89.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "shadcn": "4.24.1",
@@ -63,5 +63,5 @@
     "vite-plus": "catalog:",
     "vitest-browser-react": "2.3.0"
   },
-  "packageManager": "pnpm@12.27.0"
+  "packageManager": "pnpm@12.28.0"
 }
