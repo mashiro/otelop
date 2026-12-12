@@ -326,6 +326,9 @@ func ConvertLogs(ld plog.Logs) LogBatch {
 // concurrently or replay.
 func ConvertMetrics(md pmetric.Metrics) MetricBatch {
 	var batch MetricBatch
+	if n := md.DataPointCount(); n > 0 {
+		batch.Points = make([]MetricPointRow, 0, n)
+	}
 	seenSeries := make(map[uint64]struct{})
 	seenResources := make(map[uint64]struct{})
 	seenLayouts := make(map[uint64]struct{})
@@ -376,36 +379,35 @@ func ConvertMetrics(md pmetric.Metrics) MetricBatch {
 // in one OTLP payload doesn't produce duplicate dimension rows) and data
 // points to batch.
 func convertMetric(m pmetric.Metric, serviceName string, resourceHash uint64, scope metricScopeIdentity, batch *MetricBatch, seenSeries map[uint64]struct{}, seenLayouts map[uint64]struct{}) {
-	seriesKeyFor := func(attrsRaw []byte, numberKind, temporality string, isMonotonic bool) uint64 {
-		return hashSeries(metricSeriesIdentity{
+	metricType := m.Type().String()
+	ensureSeries := func(attrs pcommon.Map, numberKind, temporality string, isMonotonic bool) uint64 {
+		attrsRaw := encodeOTLPAttributes(attrs)
+		seriesKey := hashSeries(metricSeriesIdentity{
 			ResourceHash:  resourceHash,
 			Scope:         scope,
 			MetricName:    m.Name(),
-			MetricType:    m.Type().String(),
+			MetricType:    metricType,
 			NumberKind:    numberKind,
 			Unit:          m.Unit(),
 			Temporality:   temporality,
 			IsMonotonic:   isMonotonic,
 			AttributesRaw: attrsRaw,
 		})
-	}
-
-	addSeries := func(seriesKey uint64, attrs map[string]any, attrsRaw []byte, numberKind, temporality string, isMonotonic bool) {
 		if _, ok := seenSeries[seriesKey]; ok {
-			return
+			return seriesKey
 		}
 		seenSeries[seriesKey] = struct{}{}
 		batch.Series = append(batch.Series, MetricSeriesRow{
 			SeriesKey:                   seriesKey,
 			ServiceName:                 serviceName,
 			MetricName:                  m.Name(),
-			MetricType:                  m.Type().String(),
+			MetricType:                  metricType,
 			NumberKind:                  numberKind,
 			Unit:                        m.Unit(),
 			Description:                 m.Description(),
 			Temporality:                 temporality,
 			IsMonotonic:                 isMonotonic,
-			Attributes:                  attrs,
+			Attributes:                  attributesToMap(attrs),
 			AttributesRaw:               attrsRaw,
 			ScopeName:                   scope.Name,
 			ScopeVersion:                scope.Version,
@@ -415,35 +417,25 @@ func convertMetric(m pmetric.Metric, serviceName string, resourceHash uint64, sc
 			ScopeAttributesRaw:          scope.AttributesRaw,
 			ResourceHash:                resourceHash,
 		})
+		return seriesKey
+	}
+
+	appendNumbers := func(dps pmetric.NumberDataPointSlice, temporality string, monotonic bool) {
+		for i := 0; i < dps.Len(); i++ {
+			dp := dps.At(i)
+			valueInt, valueDouble, numberKind := numberValue(dp)
+			seriesKey := ensureSeries(dp.Attributes(), numberKind, temporality, monotonic)
+			point := appendScalarPoint(batch, seriesKey, dp.Timestamp().AsTime(), optionalTimestamp(dp.StartTimestamp()), uint32(dp.Flags()), valueInt, valueDouble)
+			appendExemplars(batch, point.ID, dp.Exemplars())
+		}
 	}
 
 	switch m.Type() {
 	case pmetric.MetricTypeGauge:
-		dps := m.Gauge().DataPoints()
-		for i := 0; i < dps.Len(); i++ {
-			dp := dps.At(i)
-			valueInt, valueDouble, numberKind := numberValue(dp)
-			attrs := attributesToMap(dp.Attributes())
-			attrsRaw := encodeOTLPAttributes(dp.Attributes())
-			seriesKey := seriesKeyFor(attrsRaw, numberKind, "", false)
-			addSeries(seriesKey, attrs, attrsRaw, numberKind, "", false)
-			point := appendScalarPoint(batch, seriesKey, dp.Timestamp().AsTime(), optionalTimestamp(dp.StartTimestamp()), uint32(dp.Flags()), valueInt, valueDouble)
-			appendExemplars(batch, point.ID, dp.Exemplars())
-		}
+		appendNumbers(m.Gauge().DataPoints(), "", false)
 	case pmetric.MetricTypeSum:
 		sum := m.Sum()
-		temporality := temporalityString(sum.AggregationTemporality())
-		dps := sum.DataPoints()
-		for i := 0; i < dps.Len(); i++ {
-			dp := dps.At(i)
-			valueInt, valueDouble, numberKind := numberValue(dp)
-			attrs := attributesToMap(dp.Attributes())
-			attrsRaw := encodeOTLPAttributes(dp.Attributes())
-			seriesKey := seriesKeyFor(attrsRaw, numberKind, temporality, sum.IsMonotonic())
-			addSeries(seriesKey, attrs, attrsRaw, numberKind, temporality, sum.IsMonotonic())
-			point := appendScalarPoint(batch, seriesKey, dp.Timestamp().AsTime(), optionalTimestamp(dp.StartTimestamp()), uint32(dp.Flags()), valueInt, valueDouble)
-			appendExemplars(batch, point.ID, dp.Exemplars())
-		}
+		appendNumbers(sum.DataPoints(), temporalityString(sum.AggregationTemporality()), sum.IsMonotonic())
 	case pmetric.MetricTypeHistogram:
 		hist := m.Histogram()
 		temporality := temporalityString(hist.AggregationTemporality())
@@ -454,10 +446,7 @@ func convertMetric(m pmetric.Metric, serviceName string, resourceHash uint64, sc
 			layout := HistogramLayoutRow{Kind: "explicit", ExplicitBounds: bounds}
 			layout.LayoutHash = hashHistogramLayout(layout)
 			appendHistogramLayout(batch, layout, seenLayouts)
-			attrs := attributesToMap(dp.Attributes())
-			attrsRaw := encodeOTLPAttributes(dp.Attributes())
-			seriesKey := seriesKeyFor(attrsRaw, "", temporality, false)
-			addSeries(seriesKey, attrs, attrsRaw, "", temporality, false)
+			seriesKey := ensureSeries(dp.Attributes(), "", temporality, false)
 			point := appendDistributionPoint(batch, seriesKey, dp.Timestamp().AsTime(), optionalTimestamp(dp.StartTimestamp()), uint32(dp.Flags()),
 				dp.Count(), optionalHasFloat(dp.HasSum(), dp.Sum()), optionalHasFloat(dp.HasMin(), dp.Min()), optionalHasFloat(dp.HasMax(), dp.Max()))
 			point.HistogramLayoutHash = uint64Ptr(layout.LayoutHash)
@@ -475,10 +464,7 @@ func convertMetric(m pmetric.Metric, serviceName string, resourceHash uint64, sc
 			layout := HistogramLayoutRow{Kind: "exponential", Scale: &scale, ZeroThreshold: &zeroThreshold}
 			layout.LayoutHash = hashHistogramLayout(layout)
 			appendHistogramLayout(batch, layout, seenLayouts)
-			attrs := attributesToMap(dp.Attributes())
-			attrsRaw := encodeOTLPAttributes(dp.Attributes())
-			seriesKey := seriesKeyFor(attrsRaw, "", temporality, false)
-			addSeries(seriesKey, attrs, attrsRaw, "", temporality, false)
+			seriesKey := ensureSeries(dp.Attributes(), "", temporality, false)
 			point := appendDistributionPoint(batch, seriesKey, dp.Timestamp().AsTime(), optionalTimestamp(dp.StartTimestamp()), uint32(dp.Flags()),
 				dp.Count(), optionalHasFloat(dp.HasSum(), dp.Sum()), optionalHasFloat(dp.HasMin(), dp.Min()), optionalHasFloat(dp.HasMax(), dp.Max()))
 			point.HistogramLayoutHash = uint64Ptr(layout.LayoutHash)
@@ -496,12 +482,9 @@ func convertMetric(m pmetric.Metric, serviceName string, resourceHash uint64, sc
 		dps := m.Summary().DataPoints()
 		for i := 0; i < dps.Len(); i++ {
 			dp := dps.At(i)
-			attrs := attributesToMap(dp.Attributes())
-			attrsRaw := encodeOTLPAttributes(dp.Attributes())
-			seriesKey := seriesKeyFor(attrsRaw, "", "cumulative", false)
 			// Summary has no temporality field in OTLP; treat as cumulative
 			// so query-time derivation matches Histogram semantics.
-			addSeries(seriesKey, attrs, attrsRaw, "", "cumulative", false)
+			seriesKey := ensureSeries(dp.Attributes(), "", "cumulative", false)
 			point := appendDistributionPoint(batch, seriesKey, dp.Timestamp().AsTime(), optionalTimestamp(dp.StartTimestamp()), uint32(dp.Flags()),
 				dp.Count(), floatPtr(dp.Sum()), nil, nil)
 			quantiles := dp.QuantileValues()
@@ -527,10 +510,6 @@ func hashHistogramLayout(layout HistogramLayoutRow) uint64 {
 	return histogramLayoutHash(layout.Kind, layout.ExplicitBounds, layout.Scale, layout.ZeroThreshold)
 }
 
-// appendScalarPoint appends one Gauge/Sum observation (a plain Value, no
-// Count/Sum/Min/Max) to batch.Points — shared by convertMetric's Gauge and
-// Sum arms, which differ only in the series metadata (temporality/
-// isMonotonic) passed to addSeries beforehand.
 func appendScalarPoint(batch *MetricBatch, seriesKey uint64, ts time.Time, startTS *time.Time, flags uint32, valueInt *int64, valueDouble *float64) *MetricPointRow {
 	batch.Points = append(batch.Points, MetricPointRow{
 		ID:          newRowID(),

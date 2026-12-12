@@ -1,12 +1,8 @@
 package storage
 
 import (
-	"encoding/binary"
-	"fmt"
-	"hash"
-	"hash/fnv"
 	"math"
-	"sort"
+	"strconv"
 )
 
 // Value type tags. Prefixing every hashed value with a tag (rather than
@@ -34,17 +30,15 @@ const (
 // resolve to the same dimension row across restarts of the same database
 // file, so the hash function itself must be deterministic across processes.
 func hashResource(schemaURL string, droppedAttributesCount uint32, attrsRaw []byte) uint64 {
-	h := fnv.New64a()
+	h := fnvOffset64
 	// Keep pre-schema-URL hashes stable for the overwhelmingly common empty
 	// value while still separating resources that declare a schema.
 	if schemaURL != "" {
-		writeString(h, schemaURL)
+		h.str(schemaURL)
 	}
-	if droppedAttributesCount != 0 {
-		writeValue(h, uint64(droppedAttributesCount))
-	}
-	writeValue(h, attrsRaw)
-	return h.Sum64()
+	h.droppedCount(droppedAttributesCount)
+	h.bytes(attrsRaw)
+	return uint64(h)
 }
 
 type metricScopeIdentity struct {
@@ -72,127 +66,96 @@ type metricSeriesIdentity struct {
 // instrumentation-scope identity are included because equal metric names and
 // point attributes from different producers are independent OTLP series.
 func hashSeries(identity metricSeriesIdentity) uint64 {
-	h := fnv.New64a()
-	writeUint64(h, identity.ResourceHash)
-	writeString(h, identity.Scope.SchemaURL)
-	writeString(h, identity.Scope.Name)
-	writeString(h, identity.Scope.Version)
-	if identity.Scope.DroppedAttributesCount != 0 {
-		writeValue(h, uint64(identity.Scope.DroppedAttributesCount))
+	h := fnvOffset64
+	h.number(tagUint64, identity.ResourceHash)
+	h.str(identity.Scope.SchemaURL)
+	h.str(identity.Scope.Name)
+	h.str(identity.Scope.Version)
+	h.droppedCount(identity.Scope.DroppedAttributesCount)
+	h.bytes(identity.Scope.AttributesRaw)
+	h.str(identity.MetricName)
+	h.str(identity.MetricType)
+	h.str(identity.NumberKind)
+	h.str(identity.Unit)
+	h.str(identity.Temporality)
+	h.add(tagBool)
+	if identity.IsMonotonic {
+		h.add(1)
+	} else {
+		h.add(0)
 	}
-	writeValue(h, identity.Scope.AttributesRaw)
-	writeString(h, identity.MetricName)
-	writeString(h, identity.MetricType)
-	writeString(h, identity.NumberKind)
-	writeString(h, identity.Unit)
-	writeString(h, identity.Temporality)
-	writeValue(h, identity.IsMonotonic)
-	writeValue(h, identity.AttributesRaw)
-	return h.Sum64()
+	h.bytes(identity.AttributesRaw)
+	return uint64(h)
 }
 
 func histogramLayoutHash(kind string, explicitBounds []float64, scale *int32, zeroThreshold *float64) uint64 {
-	h := fnv.New64a()
-	writeString(h, kind)
-	writeLen(h, len(explicitBounds))
+	h := fnvOffset64
+	h.str(kind)
+	h.word(uint64(len(explicitBounds)))
 	for _, bound := range explicitBounds {
-		writeValue(h, bound)
+		h.number(tagFloat64, math.Float64bits(bound))
 	}
 	if scale == nil {
-		writeValue(h, nil)
+		h.add(tagNil)
 	} else {
-		writeValue(h, int64(*scale))
+		h.number(tagInt64, uint64(int64(*scale)))
 	}
 	if zeroThreshold == nil {
-		writeValue(h, nil)
+		h.add(tagNil)
 	} else {
-		writeValue(h, *zeroThreshold)
+		h.number(tagFloat64, math.Float64bits(*zeroThreshold))
 	}
-	return h.Sum64()
+	return uint64(h)
 }
 
-func writeUint64(h hash.Hash, v uint64) {
-	_, _ = h.Write([]byte{tagUint64})
-	var buf [8]byte
-	binary.LittleEndian.PutUint64(buf[:], v)
-	_, _ = h.Write(buf[:])
+// keyHash streams the persisted FNV-1a encoding without passing temporary
+// slices through hash.Hash for every tag, length and numeric field.
+type keyHash uint64
+
+const fnvOffset64 keyHash = 14695981039346656037
+
+func (h *keyHash) add(b byte) {
+	const prime64 = 1099511628211
+	*h = (*h ^ keyHash(b)) * prime64
 }
 
-// writeAttrs hashes attrs in sorted-key order so callers never have to think
-// about map iteration order (Go's map order is randomized, and OTLP doesn't
-// guarantee attribute insertion order either) or about insertion order into
-// the pcommon.Map that produced attrs.
-func writeAttrs(h hash.Hash, attrs map[string]any) {
-	if len(attrs) == 0 {
-		return
+// Lengths and numeric values are stored little-endian.
+func (h *keyHash) word(v uint64) {
+	state := *h
+	for range 8 {
+		state.add(byte(v))
+		v >>= 8
 	}
-	keys := make([]string, 0, len(attrs))
-	for k := range attrs {
-		keys = append(keys, k)
+	*h = state
+}
+
+func (h *keyHash) number(tag byte, v uint64) {
+	h.add(tag)
+	h.word(v)
+}
+
+func (h *keyHash) str(s string) {
+	h.number(tagString, uint64(len(s)))
+	state := *h
+	for i := 0; i < len(s); i++ {
+		state.add(s[i])
 	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		writeString(h, k)
-		writeValue(h, attrs[k])
+	*h = state
+}
+
+func (h *keyHash) bytes(data []byte) {
+	h.number(tagBytes, uint64(len(data)))
+	state := *h
+	for _, b := range data {
+		state.add(b)
 	}
+	*h = state
 }
 
-func writeLen(h hash.Hash, n int) {
-	var buf [8]byte
-	binary.LittleEndian.PutUint64(buf[:], uint64(n))
-	_, _ = h.Write(buf[:])
-}
-
-func writeString(h hash.Hash, s string) {
-	_, _ = h.Write([]byte{tagString})
-	writeLen(h, len(s))
-	_, _ = h.Write([]byte(s))
-}
-
-// writeValue hashes one attribute value. The type set mirrors what
-// valueToAny can produce: string, int64, float64, bool, []byte, []any (from
-// ValueTypeSlice), and map[string]any (from ValueTypeMap), plus nil.
-func writeValue(h hash.Hash, v any) {
-	switch x := v.(type) {
-	case nil:
-		_, _ = h.Write([]byte{tagNil})
-	case string:
-		writeString(h, x)
-	case int64:
-		_, _ = h.Write([]byte{tagInt64})
-		var buf [8]byte
-		binary.LittleEndian.PutUint64(buf[:], uint64(x))
-		_, _ = h.Write(buf[:])
-	case float64:
-		_, _ = h.Write([]byte{tagFloat64})
-		var buf [8]byte
-		binary.LittleEndian.PutUint64(buf[:], math.Float64bits(x))
-		_, _ = h.Write(buf[:])
-	case bool:
-		_, _ = h.Write([]byte{tagBool})
-		if x {
-			_, _ = h.Write([]byte{1})
-		} else {
-			_, _ = h.Write([]byte{0})
-		}
-	case []byte:
-		_, _ = h.Write([]byte{tagBytes})
-		writeLen(h, len(x))
-		_, _ = h.Write(x)
-	case []any:
-		_, _ = h.Write([]byte{tagSlice})
-		writeLen(h, len(x))
-		for _, e := range x {
-			writeValue(h, e)
-		}
-	case map[string]any:
-		_, _ = h.Write([]byte{tagMap})
-		writeLen(h, len(x))
-		writeAttrs(h, x)
-	default:
-		// Not produced by valueToAny today, but fall back to a stable string
-		// form rather than panicking if the attribute conversion ever grows a
-		// new pcommon value type.
-		writeString(h, fmt.Sprintf("%v", x))
+// Earlier versions encoded nonzero dropped counts as decimal strings.
+func (h *keyHash) droppedCount(count uint32) {
+	if count != 0 {
+		var buf [10]byte
+		h.str(string(strconv.AppendUint(buf[:0], uint64(count), 10)))
 	}
 }
