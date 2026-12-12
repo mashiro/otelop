@@ -4,7 +4,7 @@ runs:
   using: composite
   steps:
     - name: Set up mise
-      uses: jdx/mise-action@v5.5.0
+      uses: jdx/mise-action@v5.6.0
 
     # Compiling the Collector and DuckDB dependencies from scratch dominates a
     # cold run.
