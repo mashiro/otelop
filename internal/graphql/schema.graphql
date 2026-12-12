@@ -1,3 +1,4 @@
+"RFC 3339 timestamp. Results use UTC. Time windows include from and exclude to."
 scalar Time
 scalar JSON
 "Unsigned 32-bit integer, represented as a JSON number."
@@ -54,9 +55,18 @@ type Query {
   span_id, parent_span_id, service_name, name, kind, status_code, status_message,
   and duration_ms. All conditions, including negation, apply to the same span;
   any retained span may qualify. Duration comparisons use milliseconds.
-  The time window always applies to trace start time.
+  Search runs before pagination. For example, service_name:ec-* selects traces
+  with any matching span, even if the root service belongs to another application.
   """
-  traces(limit: Int = 50, after: String, from: Time, to: Time, search: String): TraceConnection!
+  traces(
+    "Page size. Defaults to 50. Values above 1000 are silently capped at 1000. Zero or negative values select 50."
+    limit: Int = 50
+    "When hasNextPage is true, pass endCursor here with the same filters and time window."
+    after: String
+    from: Time
+    to: Time
+    search: String
+  ): TraceConnection!
 
   """
   Fetch a retained trace by its hex-encoded trace ID. Returns null when the
@@ -65,7 +75,7 @@ type Query {
   """
   trace(traceId: ID!): Trace
 
-  """Recheck up to 1000 live trace IDs using the same search and window as traces."""
+  """Return IDs matching the traces search and window. Supplying more than 1000 IDs returns an error."""
   matchingTraceIds(traceIds: [String!]!, from: Time, to: Time, search: String!): [String!]!
 
   """
@@ -78,13 +88,21 @@ type Query {
   All conditions must match one series; returned groups still include all
   in-range series. An empty/omitted search matches every metric group in range.
   """
-  metrics(limit: Int = 50, after: String, from: Time, to: Time, search: String): MetricConnection!
+  metrics(
+    "Page size. Defaults to 50. Values above 1000 are silently capped at 1000. Zero or negative values select 1000."
+    limit: Int = 50
+    "When hasNextPage is true, pass endCursor here with the same filters and time window."
+    after: String
+    from: Time
+    to: Time
+    search: String
+  ): MetricConnection!
 
   """
-  List log records newest-first. If traceId is given, only logs whose TraceID
+  List log records newest-first. If traceId is non-empty, only logs whose TraceID
   matches are returned — the standard observability trace↔log correlation —
   and from/to are ignored (matching the trace's own retained lifetime).
-  Otherwise from/to bound the query to a time range, defaulting to the full
+  Otherwise from/to bound the log timestamp to [from, to), defaulting to the full
   retention window. In either mode search, if given, case-insensitively
   matches a log whose body, resource service name, severity text, trace ID,
   attribute JSON, or resource JSON
@@ -101,7 +119,17 @@ type Query {
   A ~ prefix on a quoted value enables wildcard matching inside that string.
   An empty/omitted search matches every selected log.
   """
-  logs(limit: Int = 50, after: String, traceId: String, from: Time, to: Time, search: String): LogConnection!
+  logs(
+    "Page size. Defaults to 50. Values above 1000 are silently capped at 1000. Zero or negative values select 50."
+    limit: Int = 50
+    "When hasNextPage is true, pass endCursor here with the same filters and time window."
+    after: String
+    "A non-empty trace ID selects all retained logs for that trace and ignores from and to."
+    traceId: String
+    from: Time
+    to: Time
+    search: String
+  ): LogConnection!
 
   """
   Facet-aggregated series for one (serviceName, name) metric: every
@@ -128,11 +156,9 @@ type Query {
   metricAggregate(serviceName: String!, name: String!, groupBy: [String!]!, bucketSeconds: Int, from: Time, to: Time, search: String): [AggregateSeries!]!
 
   """
-  Every derived data point for one (serviceName, name) metric group — the
-  single-metric counterpart to `metrics { dataPoints }`, added (issue #162)
-  so a metric detail view can fetch just the metric it's displaying instead
-  of the whole metrics page to extract one group client-side. Applies the
-  identical NULL-baseline filtering `metrics.dataPoints` does. Cumulative
+  All derived points for one (serviceName, name) group, oldest first, without
+  pagination. Group by seriesKey before comparing successive points because
+  multiple series can share a timestamp. As in Metric.dataPoints, cumulative
   metrics use the immediately preceding point to derive the first in-window
   delta without returning that predecessor. from/to default to the full
   retention window, matching the other list queries.
@@ -144,14 +170,15 @@ type Query {
   grouped by the requested point attributes. Every underlying series is
   delta-derived before buckets are merged into its group. Missing attributes
   are returned as empty group values. Omitting groupBy groups by the complete
-  point-attribute map, matching the metric detail's All view. search scopes
+  point-attribute map, while groupBy: [] merges all series into one group. search scopes
   the contributing series exactly as metricAggregate's search does.
+  Other metric types return an empty list.
   """
   metricDistributionStats(serviceName: String!, name: String!, groupBy: [String!], from: Time, to: Time, search: String): [DistributionSeries!]!
 }
 
 type Mutation {
-  "Delete every retained trace, metric, and log."
+  "Irreversibly delete every retained trace, metric, and log across all services."
   clearSignals: Boolean!
 }
 
@@ -264,10 +291,11 @@ type SweepResult {
 
 type TraceConnection {
   items: [Trace!]!
-  "True when another infinite-scroll page exists after this one."
+  "True when another page exists after this one."
   hasNextPage: Boolean!
   "Opaque position to pass as `after` for the next page."
   endCursor: String
+  "Applied page size, capped at 1000. Check hasNextPage to see whether more results exist."
   limit: Int!
 }
 
@@ -277,15 +305,17 @@ type MetricConnection {
   hasNextPage: Boolean!
   "Opaque position to pass as `after` for the next page."
   endCursor: String
+  "Applied page size, capped at 1000. Check hasNextPage to see whether more results exist."
   limit: Int!
 }
 
 type LogConnection {
   items: [Log!]!
-  "True when another infinite-scroll page exists after this one."
+  "True when another page exists after this one."
   hasNextPage: Boolean!
   "Opaque position to pass as `after` for the next page."
   endCursor: String
+  "Applied page size, capped at 1000. Check hasNextPage to see whether more results exist."
   limit: Int!
 }
 
@@ -293,7 +323,9 @@ type Trace {
  "Number of recorded outgoing links across retained spans, excluding dropped links."
  linkCount: Int!
   traceId: ID!
+  "Service of the root span, or the earliest retained span if the root is missing. A different span may match search."
   serviceName: String!
+  "Null when the root span is missing."
   rootSpan: Span
   "Every retained span belonging to this trace."
   spans: [Span!]!
@@ -433,7 +465,7 @@ type Span {
  droppedLinksCount: UInt32!
  "Recorded references in original order. first must be 1–100."
  links(first: Int = 20, after: String): SpanLinkConnection!
- "References to this span, ordered by source identity and link ordinal."
+ "References to this span, ordered by source identity and link ordinal. first must be 1–100."
  incomingLinks(first: Int = 20, after: String): SpanLinkConnection!
   traceId: ID!
   spanId: ID!
@@ -485,7 +517,9 @@ type SpanLink {
 }
 type SpanLinkConnection {
  items: [SpanLink!]!
+ "True when more links exist in this direction."
  hasNextPage: Boolean!
+ "Pass as after for the same span and link direction when hasNextPage is true."
  endCursor: String
 }
 

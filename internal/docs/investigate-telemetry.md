@@ -13,7 +13,9 @@ full field list. Use this workflow:
 2. Choose a narrow time window and, when useful, a text search.
 3. Use a list query to find relevant signals.
 4. Fetch detail only for the selected trace or metric.
-5. Follow pagination when the answer must be exhaustive.
+5. Request `limit`, `hasNextPage`, and `endCursor` alongside `items`. Each page
+   is capped at 1000 even if you request more. For complete results, pass
+   `endCursor` as `after` until `hasNextPage` is false.
 
 ## Connect to the API
 
@@ -24,6 +26,7 @@ sets one GraphQL variable, and the JSON response is printed:
 otelop query '
   query ($search: String, $from: Time, $limit: Int) {
     traces(search: $search, from: $from, limit: $limit) {
+      limit hasNextPage endCursor
       items { traceId serviceName durationMs }
     }
   }' \
@@ -208,6 +211,7 @@ Scan summaries first:
 ```graphql
 query($from: Time!, $to: Time!, $search: String) {
   traces(limit: 100, from: $from, to: $to, search: $search) {
+    limit
     hasNextPage
     endCursor
     items {
@@ -238,6 +242,11 @@ query($id: ID!) {
 `Trace.logs` returns every log of the trace at once. For a paginated or
 searched list of them, use `logs(traceId:)`; see [Investigate
 logs](#investigate-logs).
+
+To find traces involving a service, use `search` (for example,
+`service_name:ec-*`) before pagination. Filtering a single page locally can
+miss older matches. The trace's `serviceName` comes from the root span or,
+if missing, the earliest retained span. A different span can match the search.
 
 A root span has `parentSpanId: ""`, and `rootSpan` is null when the trace's
 root span is not retained.
@@ -452,6 +461,7 @@ history, so do not request `dataPoints` for every item of a metrics page:
 ```graphql
 {
   metrics(limit: 20, search: "store") {
+    limit hasNextPage endCursor
     items {
       serviceName name type unit temporality isMonotonic
       latestValue pointCount receivedAt
@@ -607,6 +617,7 @@ values, and can look inconsistent with independently reduced `min` or `max`.
 ```graphql
 query($from: Time!, $to: Time!, $search: String) {
   logs(limit: 100, from: $from, to: $to, search: $search) {
+    limit
     hasNextPage
     endCursor
     items {
@@ -633,6 +644,7 @@ takes an `ID`, so the two need separate variables in one query:
 ```graphql
 query($traceId: String!) {
   logs(limit: 100, traceId: $traceId) {
+    limit
     hasNextPage
     endCursor
     items {
