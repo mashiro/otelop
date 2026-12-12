@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.0](https://github.com/mashiro/otelop/compare/v3.0.3...v3.1.0) (2026-12-12)
+
+
+### Features
+
+* **frontend:** browse traces, metrics, and logs across all services ([#557](https://github.com/mashiro/otelop/issues/557)) ([1d288b5](https://github.com/mashiro/otelop/commit/1d288b5bd868f86b82a4602f0090d8649a8cfafa))
+
 ## [3.0.3](https://github.com/mashiro/otelop/compare/v3.0.2...v3.0.3) (2026-12-12)
 
 
