@@ -204,3 +204,27 @@ func BenchmarkWriteMetricsNewSeries(b *testing.B) {
 		b.Fatalf("series count = %d, want %d, err = %v", count, b.N*len(batch.Series), err)
 	}
 }
+
+func BenchmarkWriteMetricsMixedSeries(b *testing.B) {
+	s, err := Open(b.Context(), Options{})
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { _ = s.Close() })
+	batch := ConvertMetrics(representativeMetricPayload())
+	s.writeMetrics(b.Context(), batch)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		// Introduce one new series alongside the recurring series.
+		key := uint64(i)
+		batch.Series[0].SeriesKey = key
+		batch.Points[0].SeriesKey = key
+		s.writeMetrics(b.Context(), batch)
+	}
+	b.StopTimer()
+	var count int
+	if err := s.DB().QueryRowContext(b.Context(), "SELECT count(*) FROM metric_series").Scan(&count); err != nil || count != b.N+len(batch.Series) {
+		b.Fatalf("series count = %d, want %d, err = %v", count, b.N+len(batch.Series), err)
+	}
+}

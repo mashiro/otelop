@@ -1238,3 +1238,40 @@ func TestWriteMetricsRetryAndMixedSeries(t *testing.T) {
 		t.Fatalf("mixed batch: joined points = %d, want 3, err = %v", count, err)
 	}
 }
+
+func TestMetricWritesWithLegacySeriesColumnOrder(t *testing.T) {
+	ctx := context.Background()
+	opts := Options{Path: filepath.Join(t.TempDir(), "legacy.duckdb")}
+	s, err := Open(ctx, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Older databases acquired these columns at the end of the table.
+	_, err = s.writer.ExecContext(ctx, `
+		ALTER TABLE metric_series DROP COLUMN number_kind;
+		ALTER TABLE metric_series DROP COLUMN scope_dropped_attributes_count;
+		ALTER TABLE metric_series DROP COLUMN attributes_raw;
+		ALTER TABLE metric_series DROP COLUMN scope_attributes_raw;
+	`)
+	if closeErr := s.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s = openTestStorage(t, opts)
+	batch := ConvertMetrics(buildGaugeWithAttrs("load", "svc", 1, time.Now(), map[string]string{"host": "a"}))
+	s.writeMetrics(ctx, batch)
+	batch.Series[0].Description = "new description"
+	s.writeMetrics(ctx, batch)
+	var kind, description string
+	var raw []byte
+	err = s.DB().QueryRowContext(ctx, "SELECT number_kind, description, attributes_raw FROM metric_series").Scan(&kind, &description, &raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kind != batch.Series[0].NumberKind || description != batch.Series[0].Description || !bytes.Equal(raw, batch.Series[0].AttributesRaw) {
+		t.Fatalf("unexpected series metadata: %q %q %x", kind, description, raw)
+	}
+}
