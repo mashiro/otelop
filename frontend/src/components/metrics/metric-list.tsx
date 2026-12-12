@@ -41,10 +41,7 @@ export function MetricList() {
   );
   const { metric: selectedMetric, selectMetric: setSelectedMetric } = useMetricSelection();
   const renderWindowMax = useAtomValue(renderWindowMaxAtom);
-  // Metrics have no server-side pagination (filteredMetricsAtom's whole
-  // match set is already in memory), so "Load more" only ever slides the
-  // window over what's already loaded — see handleSlide below. The window
-  // resets to the top on a search change (its only filter scope).
+  // The catalog is sorted across server pages before the render window slides.
   const renderWindow = useRenderWindow({
     items: metrics,
     getId: metricRowId,

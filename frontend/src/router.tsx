@@ -4,7 +4,7 @@ import { metricFields } from "@/lib/metric-search";
 import { traceFields } from "@/lib/trace-search";
 import { parseSpanLink } from "@/lib/span-link-selection";
 import { traceByIdOptions } from "@/hooks/use-trace-by-id";
-import { tracesAtom } from "@/stores/telemetry";
+import { metricCatalogIncompleteAtom, tracesAtom } from "@/stores/telemetry";
 import {
   type RouterHistory,
   createRootRouteWithContext,
@@ -199,8 +199,9 @@ export function createAppRouter(history?: RouterHistory, store = getDefaultStore
         signalSearchText(readFilterQuery(search, metricFields)),
       ),
     }),
-    loader: async ({ deps, location }) => {
-      if (location.pathname !== "/metrics" || !deps.query) return;
+    loader: async ({ context, deps, location }) => {
+      if (location.pathname !== "/metrics") return;
+      if (!deps.query && !context.store.get(metricCatalogIncompleteAtom)) return;
       const { metricSearchOptions } = await import("./hooks/use-metric-list-search");
       await queryClient.prefetchQuery(metricSearchOptions(deps.query));
     },

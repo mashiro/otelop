@@ -1,7 +1,7 @@
 import { useNavigate, useParams, useRouter, useSearch } from "@tanstack/react-router";
 import { atom, useAtomValue } from "jotai";
 import { useMemo, type SetStateAction } from "react";
-import { logsAtom, metricsAtom, tracesAtom } from "@/stores/telemetry";
+import { logsAtom, metricsAtom, metricSearchResultAtom, tracesAtom } from "@/stores/telemetry";
 import { eventWindowFromSearch, eventWindowSearch } from "@/lib/route-search";
 import {
   readFilterQuery,
@@ -184,10 +184,13 @@ export function useTraceSelection() {
 export function useMetricSelection() {
   const { serviceName, name } = useParams({ strict: false });
   const metrics = useAtomValue(metricsAtom);
+  const retained = useAtomValue(metricSearchResultAtom);
+  const matches = (metric: MetricData) =>
+    metric.serviceName === serviceName && metric.name === name;
   const navigate = useNavigate();
   return {
     metric:
-      metrics.find((metric) => metric.serviceName === serviceName && metric.name === name) ?? null,
+      name === undefined ? null : (metrics.find(matches) ?? retained.items.find(matches) ?? null),
     selectMetric: (metric: MetricData | null) =>
       metric
         ? navigate({

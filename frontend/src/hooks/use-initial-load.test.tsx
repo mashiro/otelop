@@ -4,6 +4,7 @@ import { createStore, Provider } from "jotai";
 import { useInitialLoad } from "./use-initial-load";
 import {
   metricsAtom,
+  metricCatalogIncompleteAtom,
   totalTraceCountAtom,
   totalMetricCountAtom,
   totalLogCountAtom,
@@ -20,11 +21,12 @@ describe("useInitialLoad", () => {
   it("bootstraps metrics (with empty dataPoints — issue #162 stops fetching them) from the initial-load query", async () => {
     // Traces and logs no longer bootstrap here — they're paginated by range
     // from their own tabs (hooks/use-trace-list-page.ts,
-    // hooks/use-log-list-page.ts); metrics stay an unbounded fetch, but the
+    // hooks/use-log-list-page.ts); metrics seed the first page and the
     // list only needs pointCount/latestValue, not the full series (#162).
     requestMock.mockResolvedValue({
       config: { traceCount: 10, metricCount: 2, logCount: 20, renderWindowMax: 500 },
       metrics: {
+        hasNextPage: true,
         items: [
           {
             name: "http.requests",
@@ -45,6 +47,7 @@ describe("useInitialLoad", () => {
       wrapper: ({ children }) => <Provider store={store}>{children}</Provider>,
     });
     await expect.poll(() => store.get(metricsAtom)).toHaveLength(1);
+    expect(store.get(metricCatalogIncompleteAtom)).toBe(true);
     const metric = store.get(metricsAtom)[0];
     expect(metric.dataPoints).toEqual([]);
     expect(metric.pointCount).toBe(42);
