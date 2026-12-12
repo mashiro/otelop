@@ -87,3 +87,53 @@ func spanNames(spans []sdktrace.ReadOnlySpan) []string {
 	}
 	return names
 }
+
+func TestSeriesRefreshAfterCommitAndInvalidation(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(provider)
+	t.Cleanup(func() {
+		otel.SetTracerProvider(previous)
+		_ = provider.Shutdown(context.Background())
+	})
+
+	s := openTestStorage(t, Options{})
+	ctx := context.Background()
+	batch := ConvertMetrics(buildHistogram("duration", "svc", 1, 2, 2, 2, time.Unix(1, 0)))
+	write := func(description string, refresh bool, points int) {
+		t.Helper()
+		recorder.Reset()
+		batch.Series[0].Description = description
+		s.writeMetrics(ctx, batch)
+		var count int
+		err := s.DB().QueryRowContext(ctx, `
+			SELECT count(*) FROM metric_points
+			JOIN metric_series USING (series_key)
+			JOIN histogram_layouts ON histogram_layout_hash = layout_hash
+			WHERE description = ?`, description).Scan(&count)
+		if err != nil || count != points {
+			t.Fatalf("%s: joined points = %d, want %d, err = %v", description, count, points, err)
+		}
+		for _, span := range recorder.Ended() {
+			if span.Name() == "storage.upsertSeries" {
+				for _, attr := range span.Attributes() {
+					if attr.Key == "storage.series.refresh_only" && attr.Value.AsBool() == refresh {
+						return
+					}
+				}
+			}
+		}
+		t.Fatalf("%s: expected refresh_only=%t", description, refresh)
+	}
+	write("initial", false, 1)
+	write("updated", true, 2)
+	if err := s.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	write("after sweep", false, 1)
+	if err := s.Clear(ctx); err != nil {
+		t.Fatal(err)
+	}
+	write("after clear", false, 1)
+}

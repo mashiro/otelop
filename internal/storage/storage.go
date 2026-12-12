@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -45,6 +46,8 @@ const (
 	// memory against how often a well-known resource still takes the
 	// INSERT ... ON CONFLICT DO NOTHING round trip.
 	resourceCacheCap = 10_000
+	seriesCacheCap   = 10_000
+	layoutCacheCap   = 256
 
 	// commitQueueSize bounds the channel handing CommitEvents from the
 	// writer goroutine to the dedicated OnCommit-delivery goroutine (see
@@ -212,8 +215,10 @@ type Storage struct {
 	queue  chan writerMsg
 	wg     sync.WaitGroup
 
-	// resourceCache is a pure cache: a miss repeats an idempotent upsert.
+	// Only the writer uses these caches. A miss repeats an idempotent upsert.
 	resourceCache *lruSet[uint64]
+	knownSeries   map[uint64]bool
+	layoutCache   *lruSet[uint64]
 
 	sweepTicker *time.Ticker
 	sweepStop   chan struct{}
@@ -294,6 +299,8 @@ func Open(ctx context.Context, opts Options) (*Storage, error) {
 	if _, err := writerConn.ExecContext(ctx, `
 		CREATE TEMP TABLE metric_series_staging AS
 		SELECT * FROM metric_series WHERE false;
+		CREATE TEMP TABLE metric_series_refresh AS
+		SELECT series_key, description, last_seen FROM metric_series WHERE false;
 		CREATE TEMP TABLE histogram_layouts_staging AS
 		SELECT * FROM histogram_layouts WHERE false;
 	`); err != nil {
@@ -302,14 +309,14 @@ func Open(ctx context.Context, opts Options) (*Storage, error) {
 		return nil, fmt.Errorf("storage: prepare metric staging tables: %w", err)
 	}
 	s := &Storage{
-		opts:          opts,
-		connector:     connector,
-		db:            db,
-		writer:        writerConn,
-		queue:         make(chan writerMsg, writeQueueSize),
-		resourceCache: newLRUSet[uint64](resourceCacheCap),
-		sweepStop:     make(chan struct{}),
+		opts:      opts,
+		connector: connector,
+		db:        db,
+		writer:    writerConn,
+		queue:     make(chan writerMsg, writeQueueSize),
+		sweepStop: make(chan struct{}),
 	}
+	s.resetDimensionCaches()
 	s.sizeFn = s.usedSize
 
 	if opts.OnCommit != nil || opts.OnCommitBatch != nil {
@@ -812,10 +819,8 @@ func (s *Storage) writeMetrics(ctx context.Context, batch MetricBatch) {
 	defer func() {
 		if !committed {
 			_, _ = s.writer.ExecContext(context.Background(), `ROLLBACK`)
-			// upsertResources populates this cache before COMMIT. A later
-			// point/exemplar failure rolls the row back, so retain no cache
-			// entries that could suppress its next insert.
-			s.resourceCache = newLRUSet[uint64](resourceCacheCap)
+			// Dimension writes populate the caches before COMMIT.
+			s.resetDimensionCaches()
 		}
 	}()
 
@@ -922,8 +927,17 @@ func (s *Storage) writeMetrics(ctx context.Context, batch MetricBatch) {
 	s.dispatchCommit(ctx, CommitEvent{Kind: KindMetrics, Metrics: batch})
 }
 
+func (s *Storage) resetDimensionCaches() {
+	s.resourceCache = newLRUSet[uint64](resourceCacheCap)
+	s.knownSeries = make(map[uint64]bool)
+	s.layoutCache = newLRUSet[uint64](layoutCacheCap)
+}
+
 func (s *Storage) upsertHistogramLayouts(ctx context.Context, rows []HistogramLayoutRow) error {
-	if len(rows) == 0 {
+	// Layouts are immutable. A miss can safely re-merge the entire batch.
+	if !slices.ContainsFunc(rows, func(row HistogramLayoutRow) bool {
+		return !s.layoutCache.Contains(row.LayoutHash)
+	}) {
 		return nil
 	}
 	if _, err := s.writer.ExecContext(ctx, `DELETE FROM histogram_layouts_staging`); err != nil {
@@ -958,6 +972,9 @@ func (s *Storage) upsertHistogramLayouts(ctx context.Context, rows []HistogramLa
 	`)
 	if err != nil {
 		return fmt.Errorf("storage: merge histogram layouts: %w", err)
+	}
+	for _, row := range rows {
+		s.layoutCache.Add(row.LayoutHash)
 	}
 	return nil
 }
@@ -1083,16 +1100,20 @@ func (s *Storage) upsertResources(ctx context.Context, rows []ResourceRow) (err 
 	return nil
 }
 
-// upsertSeries inserts or refreshes metric_series rows. ConvertMetrics has
-// already deduplicated the input by series key. Stage the whole batch through
-// the Appender and merge it with one statement: issuing one prepared
-// INSERT ... ON CONFLICT per series dominates ingest once an exporter sends
-// hundreds or thousands of series in one payload.
+// ConvertMetrics deduplicates series keys within a batch. A single miss
+// keeps mixed batches on one MERGE, avoiding a second round trip.
 func (s *Storage) upsertSeries(ctx context.Context, rows []MetricSeriesRow) (err error) {
 	ctx, span := startStorageSpan(ctx, "storage.upsertSeries", attribute.Int("db.rows", len(rows)))
 	defer func() { endStorageSpan(span, err) }()
 	if len(rows) == 0 {
 		return nil
+	}
+	refreshOnly := !slices.ContainsFunc(rows, func(row MetricSeriesRow) bool {
+		return !s.knownSeries[row.SeriesKey]
+	})
+	span.SetAttributes(attribute.Bool("storage.series.refresh_only", refreshOnly))
+	if refreshOnly {
+		return s.refreshSeries(ctx, rows)
 	}
 	now := time.Now()
 	if _, err := s.writer.ExecContext(ctx, `DELETE FROM metric_series_staging`); err != nil {
@@ -1155,6 +1176,53 @@ func (s *Storage) upsertSeries(ctx context.Context, rows []MetricSeriesRow) (err
 	`)
 	if err != nil {
 		return fmt.Errorf("storage: merge metric series: %w", err)
+	}
+	// Only complete batches can use refreshSeries. Reset as a group to
+	// avoid allocating an LRU entry per series on high-cardinality streams.
+	if len(rows) <= seriesCacheCap {
+		if len(s.knownSeries)+len(rows) > seriesCacheCap {
+			clear(s.knownSeries)
+		}
+		for _, row := range rows {
+			s.knownSeries[row.SeriesKey] = true
+		}
+	}
+	return nil
+}
+
+// Only description and last_seen can change for a known series. Keep the
+// immutable attributes and scope metadata out of the staging table.
+func (s *Storage) refreshSeries(ctx context.Context, rows []MetricSeriesRow) error {
+	now := time.Now()
+	if _, err := s.writer.ExecContext(ctx, "DELETE FROM metric_series_refresh"); err != nil {
+		return fmt.Errorf("storage: clear series refresh table: %w", err)
+	}
+	err := s.writer.Raw(func(driverConn any) error {
+		appender, err := duckdb.NewAppenderWithColumns(driverConn.(driver.Conn), "", "", "metric_series_refresh", []string{
+			"series_key", "description", "last_seen",
+		})
+		if err != nil {
+			return err
+		}
+		defer func() { _ = appender.Close() }()
+		for _, row := range rows {
+			if err := appender.AppendRow(row.SeriesKey, row.Description, now); err != nil {
+				return err
+			}
+		}
+		return appender.Flush()
+	})
+	if err != nil {
+		return fmt.Errorf("storage: stage series refresh: %w", err)
+	}
+	_, err = s.writer.ExecContext(ctx, `
+		UPDATE metric_series AS target
+		SET description = incoming.description, last_seen = incoming.last_seen
+		FROM metric_series_refresh AS incoming
+		WHERE target.series_key = incoming.series_key
+	`)
+	if err != nil {
+		return fmt.Errorf("storage: refresh metric series: %w", err)
 	}
 	return nil
 }
@@ -1259,12 +1327,8 @@ func (s *Storage) deleteFactsBefore(ctx context.Context, cutoff time.Time) (dele
 	return spansDeleted + metricPointsDeleted + logsDeleted, nil
 }
 
-// pruneDimensions deletes resources/metric_series rows no longer referenced
-// by any fact row, then resets resourceCache. The reset is required for
-// correctness, not just hygiene: resourceCache gates whether upsertResources
-// re-inserts a resource row, so a stale "known" entry for a hash pruning
-// just deleted would leave future spans/logs/series referencing a
-// resource_hash with no matching dimension row.
+// Invalidate before deletion because a later statement can fail after
+// some dimension rows have already been removed.
 //
 // metric_series prunes first: a series orphaned this pass must release its
 // resource reference before the resources prune decides what is still live —
@@ -1272,6 +1336,7 @@ func (s *Storage) deleteFactsBefore(ctx context.Context, cutoff time.Time) (dele
 func (s *Storage) pruneDimensions(ctx context.Context) (err error) {
 	ctx, span := startStorageSpan(ctx, "storage.pruneDimensions")
 	defer func() { endStorageSpan(span, err) }()
+	s.resetDimensionCaches()
 	// Only existence matters: deduplicate repeated points before building
 	// the join's hash table so sweep memory scales with distinct series.
 	_, err = s.writer.ExecContext(ctx, `
@@ -1302,7 +1367,6 @@ func (s *Storage) pruneDimensions(ctx context.Context) (err error) {
 		return fmt.Errorf("storage: prune resources: %w", err)
 	}
 
-	s.resourceCache = newLRUSet[uint64](resourceCacheCap)
 	return nil
 }
 
@@ -1357,12 +1421,11 @@ func (s *Storage) enforceMaxSize(ctx context.Context) (deletedRows int64, iterat
 	return deletedRows, iterations, nil
 }
 
-// performClear deletes every row from every table and checkpoints, then
-// resets the in-writer resource cache so a full wipe cannot suppress a
-// resource row that needs to be inserted again.
+// performClear deletes every row from every table and checkpoints.
 func (s *Storage) performClear(ctx context.Context) (err error) {
 	ctx, span := startStorageSpan(ctx, "storage.performClear")
 	defer func() { endStorageSpan(span, err) }()
+	s.resetDimensionCaches()
 	for _, table := range []string{"span_links", "spans", "trace_summaries", "metric_exemplars", "metric_points", "logs", "metric_series", "histogram_layouts", "resources", "dropped_traces"} {
 		if _, err := s.writer.ExecContext(ctx, `DELETE FROM `+table); err != nil { //nolint:gosec // table is a fixed internal identifier, never user input
 			return fmt.Errorf("storage: clear %s: %w", table, err)
@@ -1371,7 +1434,6 @@ func (s *Storage) performClear(ctx context.Context) (err error) {
 	if _, err := s.writer.ExecContext(ctx, `CHECKPOINT`); err != nil {
 		return fmt.Errorf("storage: checkpoint: %w", err)
 	}
-	s.resourceCache = newLRUSet[uint64](resourceCacheCap)
 	return nil
 }
 

@@ -178,3 +178,29 @@ func BenchmarkMetricsPageHistory(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkWriteMetricsNewSeries exercises the full insert path with the
+// same point mix as BenchmarkWriteMetricsRepresentative.
+func BenchmarkWriteMetricsNewSeries(b *testing.B) {
+	s, err := Open(b.Context(), Options{})
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { _ = s.Close() })
+	batch := ConvertMetrics(representativeMetricPayload())
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		for j := range batch.Series {
+			key := uint64(i*len(batch.Series) + j)
+			batch.Series[j].SeriesKey = key
+			batch.Points[j].SeriesKey = key
+		}
+		s.writeMetrics(b.Context(), batch)
+	}
+	b.StopTimer()
+	var count int
+	if err := s.DB().QueryRowContext(b.Context(), "SELECT count(*) FROM metric_series").Scan(&count); err != nil || count != b.N*len(batch.Series) {
+		b.Fatalf("series count = %d, want %d, err = %v", count, b.N*len(batch.Series), err)
+	}
+}
