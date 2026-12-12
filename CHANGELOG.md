@@ -1,5 +1,22 @@
 # Changelog
 
+## [3.0.2](https://github.com/mashiro/otelop/compare/v3.0.1...v3.0.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **deps:** update all non-major dependencies ([#526](https://github.com/mashiro/otelop/issues/526)) ([888728a](https://github.com/mashiro/otelop/commit/888728aef6fd4302be6622fc295c092f796784ac))
+* **deps:** update all non-major dependencies ([#530](https://github.com/mashiro/otelop/issues/530)) ([12d2771](https://github.com/mashiro/otelop/commit/12d27718210fa0fdb1c7aed20ae7ecdc09e564f3))
+* **deps:** update all non-major dependencies ([#533](https://github.com/mashiro/otelop/issues/533)) ([701669d](https://github.com/mashiro/otelop/commit/701669d5a55e9cff64b0aeefaba7e254a69e6941))
+* **deps:** update all non-major dependencies ([#538](https://github.com/mashiro/otelop/issues/538)) ([ce0140f](https://github.com/mashiro/otelop/commit/ce0140f92ca33e96b931f85a61b88178c98e3d8a))
+* **deps:** update all non-major dependencies ([#539](https://github.com/mashiro/otelop/issues/539)) ([13fc676](https://github.com/mashiro/otelop/commit/13fc67602fd2d3fee45aae083c1e61c828d61c08))
+* **deps:** update all non-major dependencies ([#541](https://github.com/mashiro/otelop/issues/541)) ([d27606a](https://github.com/mashiro/otelop/commit/d27606afd5b505749be006db0e228ab0e1032170))
+* **deps:** update all non-major dependencies ([#549](https://github.com/mashiro/otelop/issues/549)) ([0a1f56d](https://github.com/mashiro/otelop/commit/0a1f56d81ea994f4fe46e3cd162deb1f7b627fb1))
+* **deps:** update module github.com/coder/websocket to v1.8.16 ([#546](https://github.com/mashiro/otelop/issues/546)) ([238f621](https://github.com/mashiro/otelop/commit/238f621def55494a1527cdd1dd8615105abf6a9c))
+* **deps:** update opentelemetry-go ([#536](https://github.com/mashiro/otelop/issues/536)) ([0a34221](https://github.com/mashiro/otelop/commit/0a342210b5864d6e0989e8c3692d589b1a57b9fb))
+* **deps:** update opentelemetry-go ([#540](https://github.com/mashiro/otelop/issues/540)) ([c52d49f](https://github.com/mashiro/otelop/commit/c52d49fc7676218bfd75959e9a3fa48e17816d60))
+* **graphql:** expose schema descriptions through introspection and clarify pagination limits ([#550](https://github.com/mashiro/otelop/issues/550)) ([211e0d0](https://github.com/mashiro/otelop/commit/211e0d0dc04586f8b3ff68208c5d518ee12cd70d))
+
 ## [3.0.1](https://github.com/mashiro/otelop/compare/v3.0.0...v3.0.1) (2026-12-03)
 
 
