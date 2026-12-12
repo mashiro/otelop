@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.0.3](https://github.com/mashiro/otelop/compare/v3.0.2...v3.0.3) (2026-12-12)
+
+
+### Performance Improvements
+
+* **storage:** reduce allocations during metric conversion ([#552](https://github.com/mashiro/otelop/issues/552)) ([b28485d](https://github.com/mashiro/otelop/commit/b28485d0a002e62824d9c5588397a963b47abb5e))
+* **storage:** streamline writes for recurring metric series ([#554](https://github.com/mashiro/otelop/issues/554)) ([a2ed64d](https://github.com/mashiro/otelop/commit/a2ed64d080c4e392c71053e487f0051f5ba4bce7))
+
 ## [3.0.2](https://github.com/mashiro/otelop/compare/v3.0.1...v3.0.2) (2026-12-12)
 
 
