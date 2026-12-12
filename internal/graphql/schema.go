@@ -100,6 +100,7 @@ const maxQueryLength = 50 * 1024
 // at startup, not at query time.
 func MustNewSchema(s *storage.Storage, runtime RuntimeInfo) *gql.Schema {
 	return gql.MustParseSchema(schemaSource, &Resolver{storage: s, runtime: runtime},
+		gql.UseStringDescriptions(),
 		gql.Tracer(slogTracer{}),
 		gql.MaxDepth(maxQueryDepth),
 		gql.MaxQueryLength(maxQueryLength),

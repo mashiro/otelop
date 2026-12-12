@@ -227,3 +227,29 @@ func TestMetricsLimit_ExcessiveClampsToMax(t *testing.T) {
 		t.Errorf("limit = %v, want 1000 (the clamped max)", got)
 	}
 }
+
+func TestIntrospectionListLimits(t *testing.T) {
+	data := exec(t, newTestStorage(t), `{
+		__schema { queryType { fields { name description args { name description } } } }
+	}`, nil)
+	query := data["__schema"].(map[string]any)["queryType"].(map[string]any)
+	limits := map[string]string{}
+	for _, item := range query["fields"].([]any) {
+		field := item.(map[string]any)
+		name := field["name"].(string)
+		if field["description"] == nil {
+			t.Errorf("missing Query.%s description", name)
+		}
+		for _, input := range field["args"].([]any) {
+			arg := input.(map[string]any)
+			if arg["name"] == "limit" {
+				limits[name], _ = arg["description"].(string)
+			}
+		}
+	}
+	for _, name := range []string{"traces", "metrics", "logs"} {
+		if !strings.Contains(limits[name], "1000") {
+			t.Errorf("%s limit description = %q, want page cap of 1000", name, limits[name])
+		}
+	}
+}
