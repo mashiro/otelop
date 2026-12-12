@@ -296,17 +296,15 @@ func Open(ctx context.Context, opts Options) (*Storage, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("storage: reserve writer connection: %w", err)
 	}
+	// NewTableAppender reads types in physical column order. Legacy databases
+	// added some columns at the end, so derive a fixed-order, empty type source.
 	if _, err := writerConn.ExecContext(ctx, `
-		CREATE TEMP TABLE metric_series_staging AS
-		SELECT * FROM metric_series WHERE false;
-		CREATE TEMP TABLE metric_series_refresh AS
-		SELECT series_key, description, last_seen FROM metric_series WHERE false;
-		CREATE TEMP TABLE histogram_layouts_staging AS
-		SELECT * FROM histogram_layouts WHERE false;
+		CREATE TEMP TABLE metric_series_input AS
+		SELECT `+metricSeriesColumns+` FROM metric_series WHERE false
 	`); err != nil {
 		_ = writerConn.Close()
 		_ = db.Close()
-		return nil, fmt.Errorf("storage: prepare metric staging tables: %w", err)
+		return nil, fmt.Errorf("storage: prepare metric series input: %w", err)
 	}
 	s := &Storage{
 		opts:      opts,
@@ -832,7 +830,7 @@ func (s *Storage) writeMetrics(ctx context.Context, batch MetricBatch) {
 		slog.Error("storage: upsert metric series failed", "error", err)
 		return
 	}
-	if err := s.upsertHistogramLayouts(ctx, batch.HistogramLayouts); err != nil {
+	if err := s.upsertHistogramLayouts(batch.HistogramLayouts); err != nil {
 		slog.Error("storage: upsert histogram layouts failed", "error", err)
 		return
 	}
@@ -933,18 +931,20 @@ func (s *Storage) resetDimensionCaches() {
 	s.layoutCache = newLRUSet[uint64](layoutCacheCap)
 }
 
-func (s *Storage) upsertHistogramLayouts(ctx context.Context, rows []HistogramLayoutRow) error {
+func (s *Storage) upsertHistogramLayouts(rows []HistogramLayoutRow) error {
 	// Layouts are immutable. A miss can safely re-merge the entire batch.
 	if !slices.ContainsFunc(rows, func(row HistogramLayoutRow) bool {
 		return !s.layoutCache.Contains(row.LayoutHash)
 	}) {
 		return nil
 	}
-	if _, err := s.writer.ExecContext(ctx, `DELETE FROM histogram_layouts_staging`); err != nil {
-		return fmt.Errorf("storage: clear histogram layout staging table: %w", err)
-	}
 	err := s.writer.Raw(func(driverConn any) error {
-		appender, appendErr := duckdb.NewAppenderWithColumns(driverConn.(driver.Conn), "", "", "histogram_layouts_staging", []string{
+		appender, appendErr := duckdb.NewTableAppender(driverConn.(driver.Conn), `
+			MERGE INTO histogram_layouts AS target
+			USING appended_data AS incoming(layout_hash, kind, explicit_bounds, scale, zero_threshold)
+			ON target.layout_hash = incoming.layout_hash
+			WHEN NOT MATCHED THEN INSERT BY NAME
+		`, "", "", "histogram_layouts", []string{
 			"layout_hash", "kind", "explicit_bounds", "scale", "zero_threshold",
 		})
 		if appendErr != nil {
@@ -960,16 +960,6 @@ func (s *Storage) upsertHistogramLayouts(ctx context.Context, rows []HistogramLa
 		}
 		return appender.Flush()
 	})
-	if err != nil {
-		return fmt.Errorf("storage: stage histogram layouts: %w", err)
-	}
-	_, err = s.writer.ExecContext(ctx, `
-		MERGE INTO histogram_layouts AS target
-		USING histogram_layouts_staging AS incoming
-		ON target.layout_hash = incoming.layout_hash
-		WHEN NOT MATCHED THEN INSERT (layout_hash, kind, explicit_bounds, scale, zero_threshold)
-		VALUES (incoming.layout_hash, incoming.kind, incoming.explicit_bounds, incoming.scale, incoming.zero_threshold)
-	`)
 	if err != nil {
 		return fmt.Errorf("storage: merge histogram layouts: %w", err)
 	}
@@ -1100,10 +1090,16 @@ func (s *Storage) upsertResources(ctx context.Context, rows []ResourceRow) (err 
 	return nil
 }
 
+const metricSeriesColumns = `
+	series_key, service_name, metric_name, metric_type, number_kind, unit, description,
+	temporality, is_monotonic, attributes, attributes_raw, scope_name, scope_version,
+	scope_schema_url, scope_dropped_attributes_count, scope_attributes, scope_attributes_raw,
+	resource_hash, first_seen, last_seen`
+
 // ConvertMetrics deduplicates series keys within a batch. A single miss
 // keeps mixed batches on one MERGE, avoiding a second round trip.
 func (s *Storage) upsertSeries(ctx context.Context, rows []MetricSeriesRow) (err error) {
-	ctx, span := startStorageSpan(ctx, "storage.upsertSeries", attribute.Int("db.rows", len(rows)))
+	_, span := startStorageSpan(ctx, "storage.upsertSeries", attribute.Int("db.rows", len(rows)))
 	defer func() { endStorageSpan(span, err) }()
 	if len(rows) == 0 {
 		return nil
@@ -1113,19 +1109,19 @@ func (s *Storage) upsertSeries(ctx context.Context, rows []MetricSeriesRow) (err
 	})
 	span.SetAttributes(attribute.Bool("storage.series.refresh_only", refreshOnly))
 	if refreshOnly {
-		return s.refreshSeries(ctx, rows)
+		return s.refreshSeries(rows)
 	}
 	now := time.Now()
-	if _, err := s.writer.ExecContext(ctx, `DELETE FROM metric_series_staging`); err != nil {
-		return fmt.Errorf("storage: clear metric series staging table: %w", err)
-	}
 	err = s.writer.Raw(func(driverConn any) error {
-		appender, appendErr := duckdb.NewAppenderWithColumns(driverConn.(driver.Conn), "", "", "metric_series_staging", []string{
-			"series_key", "service_name", "metric_name", "metric_type", "number_kind", "unit", "description",
-			"temporality", "is_monotonic", "attributes", "attributes_raw", "scope_name", "scope_version",
-			"scope_schema_url", "scope_dropped_attributes_count", "scope_attributes", "scope_attributes_raw",
-			"resource_hash", "first_seen", "last_seen",
-		})
+		appender, appendErr := duckdb.NewTableAppender(driverConn.(driver.Conn), `
+			MERGE INTO metric_series AS target
+			USING appended_data AS incoming(`+metricSeriesColumns+`)
+			ON target.series_key = incoming.series_key
+			WHEN MATCHED THEN UPDATE SET
+				description = incoming.description,
+				last_seen = incoming.last_seen
+			WHEN NOT MATCHED THEN INSERT BY NAME
+		`, "", "", "metric_series_input", nil)
 		if appendErr != nil {
 			return appendErr
 		}
@@ -1151,30 +1147,6 @@ func (s *Storage) upsertSeries(ctx context.Context, rows []MetricSeriesRow) (err
 		return appender.Flush()
 	})
 	if err != nil {
-		return fmt.Errorf("storage: stage metric series: %w", err)
-	}
-	_, err = s.writer.ExecContext(ctx, `
-		MERGE INTO metric_series AS target
-		USING metric_series_staging AS incoming
-		ON target.series_key = incoming.series_key
-		WHEN MATCHED THEN UPDATE SET
-			description = incoming.description,
-			last_seen = incoming.last_seen
-		WHEN NOT MATCHED THEN INSERT (
-			series_key, service_name, metric_name, metric_type, number_kind, unit, description,
-			temporality, is_monotonic, attributes, attributes_raw, scope_name, scope_version,
-			scope_schema_url, scope_dropped_attributes_count, scope_attributes, scope_attributes_raw,
-			resource_hash, first_seen, last_seen
-		) VALUES (
-			incoming.series_key, incoming.service_name, incoming.metric_name, incoming.metric_type,
-			incoming.number_kind, incoming.unit, incoming.description, incoming.temporality,
-			incoming.is_monotonic, incoming.attributes, incoming.attributes_raw, incoming.scope_name,
-			incoming.scope_version, incoming.scope_schema_url, incoming.scope_dropped_attributes_count,
-			incoming.scope_attributes, incoming.scope_attributes_raw, incoming.resource_hash,
-			incoming.first_seen, incoming.last_seen
-		)
-	`)
-	if err != nil {
 		return fmt.Errorf("storage: merge metric series: %w", err)
 	}
 	// Only complete batches can use refreshSeries. Reset as a group to
@@ -1190,15 +1162,16 @@ func (s *Storage) upsertSeries(ctx context.Context, rows []MetricSeriesRow) (err
 	return nil
 }
 
-// Only description and last_seen can change for a known series. Keep the
-// immutable attributes and scope metadata out of the staging table.
-func (s *Storage) refreshSeries(ctx context.Context, rows []MetricSeriesRow) error {
+// Only description and last_seen can change for a known series.
+func (s *Storage) refreshSeries(rows []MetricSeriesRow) error {
 	now := time.Now()
-	if _, err := s.writer.ExecContext(ctx, "DELETE FROM metric_series_refresh"); err != nil {
-		return fmt.Errorf("storage: clear series refresh table: %w", err)
-	}
 	err := s.writer.Raw(func(driverConn any) error {
-		appender, err := duckdb.NewAppenderWithColumns(driverConn.(driver.Conn), "", "", "metric_series_refresh", []string{
+		appender, err := duckdb.NewTableAppender(driverConn.(driver.Conn), `
+			UPDATE metric_series AS target
+			SET description = incoming.description, last_seen = incoming.last_seen
+			FROM appended_data AS incoming(series_key, description, last_seen)
+			WHERE target.series_key = incoming.series_key
+		`, "", "", "metric_series", []string{
 			"series_key", "description", "last_seen",
 		})
 		if err != nil {
@@ -1212,15 +1185,6 @@ func (s *Storage) refreshSeries(ctx context.Context, rows []MetricSeriesRow) err
 		}
 		return appender.Flush()
 	})
-	if err != nil {
-		return fmt.Errorf("storage: stage series refresh: %w", err)
-	}
-	_, err = s.writer.ExecContext(ctx, `
-		UPDATE metric_series AS target
-		SET description = incoming.description, last_seen = incoming.last_seen
-		FROM metric_series_refresh AS incoming
-		WHERE target.series_key = incoming.series_key
-	`)
 	if err != nil {
 		return fmt.Errorf("storage: refresh metric series: %w", err)
 	}
