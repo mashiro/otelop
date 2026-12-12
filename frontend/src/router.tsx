@@ -41,14 +41,6 @@ function remember(context: RouterContext, tab: ServiceTab, destination: SignalDe
   if (tab !== "metrics") context.tabHistory.eventSearch = destination.search;
 }
 
-// Lists and the summary are views of one service; without one, start from the
-// Services page. Detail URLs (shared links, cross-signal jumps) open as-is.
-function requireService(search: SignalSearch, isLeaf: boolean) {
-  if (isLeaf && !search.service) {
-    throw redirect({ to: "/", search: eventWindowSearch(eventWindowFromSearch(search)) });
-  }
-}
-
 function listDeps(search: SignalSearch, fields?: readonly string[]) {
   return {
     window: eventWindowFromSearch(search),
@@ -103,7 +95,8 @@ export function createAppRouter(history?: RouterHistory, store = getDefaultStore
     path: "/summary",
     component: ServiceSummary,
     beforeLoad: ({ context, search, preload }) => {
-      requireService(search, true);
+      if (!search.service)
+        throw redirect({ to: "/", search: eventWindowSearch(eventWindowFromSearch(search)) });
       if (!preload) remember(context, "summary", { to: "/summary", search });
     },
     ...tabLoad,
@@ -123,7 +116,6 @@ export function createAppRouter(history?: RouterHistory, store = getDefaultStore
     component: TraceList,
     beforeLoad: ({ context, search, preload, matches }) => {
       const isLeaf = matches.at(-1)?.routeId === "/traces";
-      requireService(search, isLeaf);
       if (!preload && isLeaf) remember(context, "traces", { to: "/traces", search });
     },
     ...tabLoad,
@@ -173,7 +165,6 @@ export function createAppRouter(history?: RouterHistory, store = getDefaultStore
     component: LogList,
     beforeLoad: ({ context, search, preload, matches }) => {
       const isLeaf = matches.at(-1)?.routeId === "/logs";
-      requireService(search, isLeaf);
       if (!preload && isLeaf) remember(context, "logs", { to: "/logs", search });
     },
     ...tabLoad,
@@ -199,7 +190,6 @@ export function createAppRouter(history?: RouterHistory, store = getDefaultStore
     component: MetricList,
     beforeLoad: ({ context, search, preload, matches }) => {
       const isLeaf = matches.at(-1)?.routeId === "/metrics";
-      requireService(search, isLeaf);
       if (!preload && isLeaf) remember(context, "metrics", { to: "/metrics", search });
     },
     ...tabLoad,

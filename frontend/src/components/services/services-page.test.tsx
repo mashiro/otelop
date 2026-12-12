@@ -83,6 +83,7 @@ beforeEach(() => {
       const end = start + 2;
       return {
         services,
+        signalCounts: { traceCount: 4108, metricCount: 78, logCount: 1512 },
         metrics: {
           items: reportedMetrics.slice(start, end),
           hasNextPage: end < reportedMetrics.length,
@@ -112,6 +113,23 @@ async function renderPage(href = "/") {
   return routing;
 }
 describe("ServicesPage", () => {
+  it("opens all services from the first row with distinct counts and the current window", async () => {
+    const { router } = await renderPage("/?range=6h");
+    const row = page.getByRole("row").nth(1);
+    await expect.element(row.getByRole("cell", { name: "All services" })).toBeInTheDocument();
+    expect(
+      row
+        .getByRole("cell")
+        .elements()
+        .map((cell) => cell.textContent),
+    ).toEqual(["All services", "—", "—", "—", "—", expect.stringContaining("4108"), "—"]);
+    await expect.element(row.getByText("4108")).toBeInTheDocument();
+    await expect.element(row.getByText("78")).toBeInTheDocument();
+    await expect.element(row.getByText("1512")).toBeInTheDocument();
+    await row.click();
+    expect(router.state.location.pathname).toBe("/traces");
+    expect(router.state.location.search).toEqual({ range: "6h" });
+  });
   it("summarizes inbound requests per service over the selected window", async () => {
     await renderPage("/");
     await expect.element(page.getByText("checkout", { exact: true })).toBeInTheDocument();
@@ -224,6 +242,7 @@ describe("ServicesPage", () => {
     await page.getByRole("searchbox", { name: "Search services" }).fill("CLAUDE");
     await expect.element(page.getByText("checkout", { exact: true })).not.toBeInTheDocument();
     await expect.element(page.getByText("claude-code", { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByText("All services")).not.toBeInTheDocument();
   });
   it("shows the shared empty-matches state when the search finds no service", async () => {
     await renderPage("/");

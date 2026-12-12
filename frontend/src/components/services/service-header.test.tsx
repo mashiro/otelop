@@ -81,11 +81,20 @@ describe("ServiceHeader", () => {
       .not.toBeInTheDocument();
     await expect.element(page.getByText("All retained data", { exact: true })).toBeInTheDocument();
   });
-  it("hides scope filters until a service is chosen", async () => {
-    const { wrapper } = await createTestRouter("/traces/abc", createStore());
-    await render(<ServiceHeader tab="traces" />, { wrapper });
-    await expect
-      .element(page.getByRole("button", { name: "Scope filter" }))
-      .not.toBeInTheDocument();
+  it("switches from a summary to all services and back to a single service", async () => {
+    const { router, wrapper } = await createTestRouter(
+      "/summary?service=checkout&range=6h&scope=resource.env%3Aprod",
+      createStore(),
+    );
+    await render(<ServiceHeader tab="summary" />, { wrapper });
+    const picker = page.getByRole("combobox", { name: "Service" });
+    await picker.click();
+    await page.getByRole("option", { name: "All services" }).click();
+    await expect.poll(() => router.state.location.pathname).toBe("/traces");
+    expect(router.state.location.search).toEqual({ range: "6h", scope: ["resource.env:prod"] });
+    await expect.element(page.getByRole("button", { name: "Scope filter" })).toBeInTheDocument();
+    await picker.click();
+    await page.getByRole("option", { name: "payments" }).click();
+    await expect.poll(() => router.state.location.search.service).toBe("payments");
   });
 });

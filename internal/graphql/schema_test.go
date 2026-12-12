@@ -1033,6 +1033,7 @@ func TestClearMutation(t *testing.T) {
 func TestServices(t *testing.T) {
 	s := seedStorage(t)
 	query := `query($from: Time, $to: Time) {
+		signalCounts(from: $from, to: $to) { traceCount logCount metricCount }
 		services(from: $from, to: $to) { name sdkLanguage traceCount logCount metricCount lastSeen }
 	}`
 	lastSeen := time.Date(2026, 4, 11, 12, 0, 0, 10_000_000, time.UTC).Format(time.RFC3339Nano)
@@ -1041,6 +1042,9 @@ func TestServices(t *testing.T) {
 		"name": "svc-a", "sdkLanguage": nil, "traceCount": float64(2), "logCount": float64(2),
 		"metricCount": float64(1), "lastSeen": lastSeen,
 	}}
+	if !reflect.DeepEqual(data["signalCounts"], map[string]any{"traceCount": float64(2), "logCount": float64(2), "metricCount": float64(1)}) {
+		t.Fatalf("signalCounts = %v", data["signalCounts"])
+	}
 	if !reflect.DeepEqual(data["services"], want) {
 		t.Fatalf("services = %v, want %v", data["services"], want)
 	}
@@ -1050,6 +1054,9 @@ func TestServices(t *testing.T) {
 	want[0].(map[string]any)["traceCount"] = float64(0)
 	want[0].(map[string]any)["logCount"] = float64(0)
 	want[0].(map[string]any)["metricCount"] = float64(0)
+	if !reflect.DeepEqual(data["signalCounts"], map[string]any{"traceCount": float64(0), "logCount": float64(0), "metricCount": float64(0)}) {
+		t.Fatalf("signalCounts = %v", data["signalCounts"])
+	}
 	if !reflect.DeepEqual(data["services"], want) {
 		t.Fatalf("services in empty window = %v, want %v", data["services"], want)
 	}

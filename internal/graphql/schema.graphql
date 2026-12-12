@@ -28,6 +28,9 @@ type Query {
   """
   services(from: Time, to: Time): [ServiceSummary!]!
 
+  "Unfiltered signal totals in [from, to), including unnamed services. Omitted bounds default to the full retention window."
+  signalCounts(from: Time, to: Time): SignalCounts!
+
   """
   Which service calls which, derived from the spans of traces whose startTime
   is in [from, to) (the traces window rule; both bounds default to the full
@@ -657,6 +660,15 @@ type AggregatePoint {
   p95: Float
   "Estimated 99th percentile; same derivation and nullability as p50."
   p99: Float
+}
+
+type SignalCounts {
+  "Distinct traces starting in the window, counted once across services."
+  traceCount: Int!
+  "Log records timestamped in the window."
+  logCount: Int!
+  "Distinct (service, metric name) pairs with a series whose received lifetime overlaps the window."
+  metricCount: Int!
 }
 
 """

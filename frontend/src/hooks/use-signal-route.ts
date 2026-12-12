@@ -125,10 +125,10 @@ export function useScope() {
   // The open detail view and the tab's filters describe the previous service,
   // so the tab returns to its unfiltered list; the window and the scope
   // filters stay. Other tabs do the same when opened: see tabDestination.
-  const setService = (service: string) => {
+  const setService = (service: string | undefined) => {
     const tab = router.state.matches.at(-1)?.staticData.tab ?? "summary";
     return navigate({
-      to: `/${tab}`,
+      to: tab === "summary" && !service ? "/traces" : `/${tab}`,
       search: (previous) => ({
         ...eventWindowSearch(eventWindowFromSearch(previous)),
         ...scopeSearch({ ...readScope(previous), service }),

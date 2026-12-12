@@ -28,6 +28,7 @@ function App() {
   const activeTab = useRouterState({
     select: (state) => state.matches.at(-1)?.staticData.tab,
   });
+  const service = useRouterState({ select: (state) => state.location.search.service });
   const isLoading = useRouterState({ select: (state) => state.isLoading });
   const setActiveTab = (tab: ServiceTab) => {
     const { tabHistory } = router.options.context;
@@ -57,7 +58,7 @@ function App() {
         >
           <ServiceHeader tab={activeTab} />
           <TabsList variant="pill" className="max-w-full shrink-0">
-            {SERVICE_TABS.map((tab) => (
+            {SERVICE_TABS.filter((tab) => tab.key !== "summary" || service).map((tab) => (
               <TabsTrigger key={tab.key} value={tab.key} size="lg" tone={tab.tone}>
                 {tab.label}
               </TabsTrigger>
