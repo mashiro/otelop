@@ -157,3 +157,44 @@ func TestHashResource_NestedValues(t *testing.T) {
 		t.Fatal("expected nested slice/map values to hash independent of top-level key order")
 	}
 }
+
+// These keys must keep matching dimensions stored by earlier releases.
+func TestStoredMetricKeys(t *testing.T) {
+	scale, threshold := int32(-2), 0.125
+	keys := map[string]uint64{
+		"resource": hashResource("schema", 3, []byte{1, 2}),
+		"series": hashSeries(metricSeriesIdentity{
+			ResourceHash: 42, Scope: metricScopeIdentity{
+				SchemaURL: "schema", Name: "scope", Version: "v1",
+				DroppedAttributesCount: 2, AttributesRaw: []byte{3},
+			},
+			MetricName: "requests", MetricType: "Sum", NumberKind: "int",
+			Unit: "1", Temporality: "delta", IsMonotonic: true, AttributesRaw: []byte{4, 5},
+		}),
+		"explicit":    histogramLayoutHash("explicit", []float64{-1, 0, 1.5}, nil, nil),
+		"exponential": histogramLayoutHash("exponential", nil, &scale, &threshold),
+	}
+	want := map[string]uint64{
+		"resource":    0x84b03b7bf55b42a8,
+		"series":      0xd436a3000f12f3c3,
+		"explicit":    0x5d2f3ccf616a6b62,
+		"exponential": 0xcea98ee278bea67,
+	}
+	for name, key := range keys {
+		if key != want[name] {
+			t.Errorf("%s: got %#x, want %#x", name, key, want[name])
+		}
+	}
+}
+
+func TestMetricKeyAllocations(t *testing.T) {
+	identity := metricSeriesIdentity{MetricName: "duration", AttributesRaw: []byte{1, 2}}
+	bounds := []float64{0, 1, 2, 4, 8}
+	allocs := testing.AllocsPerRun(100, func() {
+		_ = hashSeries(identity)
+		_ = histogramLayoutHash("explicit", bounds, nil, nil)
+	})
+	if allocs != 0 {
+		t.Errorf("metric keys allocated %g times per point", allocs)
+	}
+}
