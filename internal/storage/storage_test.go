@@ -1200,3 +1200,41 @@ func TestStorage_Sweep_MaxSizeTrimsWhenStoredDataExceedsCeiling(t *testing.T) {
 			result.MaxSizeIterations, used, after, s.opts.MaxSize, newest)
 	}
 }
+
+func TestWriteMetricsRetryAndMixedSeries(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	ctx := context.Background()
+	now := time.Now()
+	batch := ConvertMetrics(buildHistogram("duration", "svc", 1, 2, 2, 2, now))
+	// Fail the point append after the dimension writes, then retry.
+	if _, err := s.writer.ExecContext(ctx, "ALTER TABLE metric_points RENAME TO unavailable_points"); err != nil {
+		t.Fatal(err)
+	}
+	s.writeMetrics(ctx, batch)
+	if _, err := s.writer.ExecContext(ctx, "ALTER TABLE unavailable_points RENAME TO metric_points"); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := s.DB().QueryRowContext(ctx, "SELECT count(*) FROM metric_series").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("after rollback: series = %d, want 0, err = %v", count, err)
+	}
+	s.writeMetrics(ctx, batch)
+	if err := s.DB().QueryRowContext(ctx, `
+		SELECT count(*) FROM metric_points
+		JOIN metric_series USING (series_key)
+		JOIN histogram_layouts ON histogram_layout_hash = layout_hash
+		JOIN resources USING (resource_hash)`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("after retry: joined points = %d, want 1, err = %v", count, err)
+	}
+
+	other := ConvertMetrics(buildHistogram("latency", "svc", 2, 4, 2, 2, now))
+	batch.Series[0].Description = "updated"
+	batch.Series = append(batch.Series, other.Series...)
+	batch.Points = append(batch.Points, other.Points...)
+	s.writeMetrics(ctx, batch)
+	if err := s.DB().QueryRowContext(ctx, `
+		SELECT count(*) FROM metric_points JOIN metric_series USING (series_key)
+		WHERE metric_name = 'latency' OR (metric_name = 'duration' AND description = 'updated')`).Scan(&count); err != nil || count != 3 {
+		t.Fatalf("mixed batch: joined points = %d, want 3, err = %v", count, err)
+	}
+}
