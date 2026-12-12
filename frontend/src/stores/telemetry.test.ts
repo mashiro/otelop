@@ -2,6 +2,7 @@ import { describe, it, expect } from "vite-plus/test";
 import { createStore } from "jotai";
 import {
   metricsAtom,
+  metricCatalogIncompleteAtom,
   addMetricAtom,
   addMetricsAtom,
   addTraceAtom,
@@ -720,6 +721,7 @@ describe("addMetricsAtom", () => {
 
     store.set(addMetricsAtom, [makeMetric({ name: "m1" }), makeMetric({ name: "m2" })]);
 
+    expect(store.get(metricCatalogIncompleteAtom)).toBe(true);
     expect(store.get(metricsAtom)).toHaveLength(1);
   });
 

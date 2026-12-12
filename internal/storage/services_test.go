@@ -173,6 +173,14 @@ func TestServicesCountsFollowCaseInsensitiveServiceFilter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// One trace spans both services, and each service filter matches both names.
+	counts, err := s.SignalCounts(ctx, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts != (SignalCounts{TraceCount: 2, LogCount: 2, MetricCount: 2}) {
+		t.Fatalf("unfiltered counts = %+v, want 2/2/2", counts)
+	}
 	names := make([]string, len(got))
 	for i, summary := range got {
 		names[i] = summary.Name

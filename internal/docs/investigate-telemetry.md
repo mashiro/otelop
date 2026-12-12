@@ -192,13 +192,17 @@ the window:
 
 ```graphql
 query($from: Time, $to: Time) {
+  signalCounts(from: $from, to: $to) { traceCount logCount metricCount }
   services(from: $from, to: $to) {
     name sdkLanguage traceCount logCount metricCount lastSeen
   }
 }
 ```
 
-Each count equals what the matching list returns for
+Use `signalCounts` for unfiltered totals. It includes unnamed services and
+counts a trace spanning multiple services only once.
+
+Each per-service count equals what the matching list returns for
 `service_name:"<name>"` over the same window. That filter is
 case-insensitive, so names that differ only by case share their counts. A
 service with retained data but nothing in the window is listed with zero

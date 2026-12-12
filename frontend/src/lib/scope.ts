@@ -2,10 +2,7 @@ import type { SignalSearch } from "./route-search";
 import { serializeLogTerm } from "./log-search";
 import { readFilters, serializeFilters, type LogFilter } from "./log-query-state";
 
-// A service scope narrows every signal tab at once. service.name is required
-// by OTel, so it is the one mandatory dimension; anything else (env, version,
-// region, …) is a user-chosen resource filter, because only resource keys are
-// shared by the traces, logs, and metrics search grammars.
+// Only resource filters are shared by all three signal search grammars.
 export interface Scope {
   service: string | undefined;
   filters: LogFilter[];
@@ -33,7 +30,8 @@ export function scopeSearch(
 
 // The service term is quoted so names containing spaces or `*` stay literal.
 export function scopeQuery(scope: Scope): string {
-  if (!scope.service) return "";
+  const filters = serializeFilters(scope.filters).enabled.join(" ");
+  if (!scope.service) return filters;
   const service = serializeLogTerm({
     field: "service_name",
     key: "service_name",
@@ -42,7 +40,7 @@ export function scopeQuery(scope: Scope): string {
     quoted: true,
     negated: false,
   });
-  return combineSearch(service, serializeFilters(scope.filters).enabled.join(" "));
+  return combineSearch(service, filters);
 }
 
 export function combineSearch(...parts: string[]): string {

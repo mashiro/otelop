@@ -36,7 +36,7 @@ function queryMetric(overrides = {}) {
 }
 describe("useMetricListSearch", () => {
   it("never writes metricsAtom even on a zero-hit search", async () => {
-    requestMock.mockResolvedValue({ metrics: { items: [] } });
+    requestMock.mockResolvedValue({ metrics: { hasNextPage: false, endCursor: null, items: [] } });
     const { store } = await renderWithStore("nomatch");
     store.set(metricsAtom, [makeMetric({ serviceName: "frontend", name: "http.requests" })]);
     await expect.poll(() => requestMock).toHaveBeenCalledTimes(1); // The buffer is untouched by the search result — this is the bug fix:
@@ -49,7 +49,11 @@ describe("useMetricListSearch", () => {
   });
   it("records full server summaries without touching the canonical buffer", async () => {
     requestMock.mockResolvedValue({
-      metrics: { items: [queryMetric({ name: "retained.metric", serviceName: "backend" })] },
+      metrics: {
+        hasNextPage: false,
+        endCursor: null,
+        items: [queryMetric({ name: "retained.metric", serviceName: "backend" })],
+      },
     });
     const { store } = await renderWithStore("http");
     const original = [makeMetric({ serviceName: "frontend", name: "http.requests" })];
@@ -67,7 +71,7 @@ describe("useMetricListSearch", () => {
     });
     expect(store.get(metricsAtom)).toBe(original);
   });
-  it("leaves every empty-search bootstrap to useInitialLoad", async () => {
+  it("reuses a complete bootstrap for an empty search", async () => {
     const store = createStore();
     store.set(metricsAtom, [makeMetric()]); // Mount fresh — as the metrics tab does — with the buffer already
     // populated (e.g. by hooks/use-initial-load.ts) and no active search.
@@ -78,8 +82,32 @@ describe("useMetricListSearch", () => {
     });
     expect(requestMock).not.toHaveBeenCalled();
   });
+  it("keeps the same service filter through every cursor and deduplicates overlapping pages", async () => {
+    const search = 'service_name:"api"';
+    const first = queryMetric({ serviceName: "api", name: "first" });
+    const second = queryMetric({ serviceName: "api", name: "second" });
+    requestMock
+      .mockResolvedValueOnce({ metrics: { items: [first], hasNextPage: true, endCursor: "one" } })
+      .mockResolvedValueOnce({
+        metrics: { items: [first, second], hasNextPage: true, endCursor: "two" },
+      })
+      .mockResolvedValueOnce({
+        metrics: {
+          items: [queryMetric({ serviceName: "api", name: "third" })],
+          hasNextPage: false,
+          endCursor: "last",
+        },
+      });
+    const { store } = await renderWithStore(search);
+    await expect
+      .poll(() => store.get(metricSearchResultAtom).items.map((item) => item.name))
+      .toEqual(["first", "second", "third"]);
+    expect(requestMock.mock.calls.map(([, vars]) => vars)).toEqual(
+      [null, "one", "two"].map((after) => ({ search, after })),
+    );
+  });
   it("fetches again when the search text changes", async () => {
-    requestMock.mockResolvedValue({ metrics: { items: [] } });
+    requestMock.mockResolvedValue({ metrics: { hasNextPage: false, endCursor: null, items: [] } });
     const { rerender } = await renderWithStore("a");
     await expect.poll(() => requestMock).toHaveBeenCalledTimes(1);
     await rerender({ search: "ab" });
@@ -88,7 +116,9 @@ describe("useMetricListSearch", () => {
   });
 });
 it("does not repeat structured searches when live metrics arrive", async () => {
-  requestMock.mockResolvedValue({ metrics: { items: [queryMetric()] } });
+  requestMock.mockResolvedValue({
+    metrics: { hasNextPage: false, endCursor: null, items: [queryMetric()] },
+  });
   const { store } = await renderWithStore("service_name:frontend");
   await expect.poll(() => store.get(metricSearchResultAtom).items).toHaveLength(1);
   flushSync(() => store.set(addMetricsAtom, [makeMetric({ name: "new.metric" })]));

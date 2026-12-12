@@ -4,7 +4,7 @@ import { metricFields } from "@/lib/metric-search";
 import { traceFields } from "@/lib/trace-search";
 import { parseSpanLink } from "@/lib/span-link-selection";
 import { traceByIdOptions } from "@/hooks/use-trace-by-id";
-import { tracesAtom } from "@/stores/telemetry";
+import { metricCatalogIncompleteAtom, tracesAtom } from "@/stores/telemetry";
 import {
   type RouterHistory,
   createRootRouteWithContext,
@@ -39,14 +39,6 @@ declare module "@tanstack/react-router" {
 function remember(context: RouterContext, tab: ServiceTab, destination: SignalDestination) {
   context.tabHistory.destinations[tab] = destination;
   if (tab !== "metrics") context.tabHistory.eventSearch = destination.search;
-}
-
-// Lists and the summary are views of one service; without one, start from the
-// Services page. Detail URLs (shared links, cross-signal jumps) open as-is.
-function requireService(search: SignalSearch, isLeaf: boolean) {
-  if (isLeaf && !search.service) {
-    throw redirect({ to: "/", search: eventWindowSearch(eventWindowFromSearch(search)) });
-  }
 }
 
 function listDeps(search: SignalSearch, fields?: readonly string[]) {
@@ -103,7 +95,8 @@ export function createAppRouter(history?: RouterHistory, store = getDefaultStore
     path: "/summary",
     component: ServiceSummary,
     beforeLoad: ({ context, search, preload }) => {
-      requireService(search, true);
+      if (!search.service)
+        throw redirect({ to: "/", search: eventWindowSearch(eventWindowFromSearch(search)) });
       if (!preload) remember(context, "summary", { to: "/summary", search });
     },
     ...tabLoad,
@@ -123,7 +116,6 @@ export function createAppRouter(history?: RouterHistory, store = getDefaultStore
     component: TraceList,
     beforeLoad: ({ context, search, preload, matches }) => {
       const isLeaf = matches.at(-1)?.routeId === "/traces";
-      requireService(search, isLeaf);
       if (!preload && isLeaf) remember(context, "traces", { to: "/traces", search });
     },
     ...tabLoad,
@@ -173,7 +165,6 @@ export function createAppRouter(history?: RouterHistory, store = getDefaultStore
     component: LogList,
     beforeLoad: ({ context, search, preload, matches }) => {
       const isLeaf = matches.at(-1)?.routeId === "/logs";
-      requireService(search, isLeaf);
       if (!preload && isLeaf) remember(context, "logs", { to: "/logs", search });
     },
     ...tabLoad,
@@ -199,7 +190,6 @@ export function createAppRouter(history?: RouterHistory, store = getDefaultStore
     component: MetricList,
     beforeLoad: ({ context, search, preload, matches }) => {
       const isLeaf = matches.at(-1)?.routeId === "/metrics";
-      requireService(search, isLeaf);
       if (!preload && isLeaf) remember(context, "metrics", { to: "/metrics", search });
     },
     ...tabLoad,
@@ -209,8 +199,9 @@ export function createAppRouter(history?: RouterHistory, store = getDefaultStore
         signalSearchText(readFilterQuery(search, metricFields)),
       ),
     }),
-    loader: async ({ deps, location }) => {
-      if (location.pathname !== "/metrics" || !deps.query) return;
+    loader: async ({ context, deps, location }) => {
+      if (location.pathname !== "/metrics") return;
+      if (!deps.query && !context.store.get(metricCatalogIncompleteAtom)) return;
       const { metricSearchOptions } = await import("./hooks/use-metric-list-search");
       await queryClient.prefetchQuery(metricSearchOptions(deps.query));
     },

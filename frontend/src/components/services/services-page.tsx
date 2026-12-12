@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { Server } from "lucide-react";
+import { Box, ChevronRight, Layers, Server } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -26,7 +26,7 @@ import { EventWindowControls } from "@/components/common/event-window-controls";
 import { EmptyMatches } from "@/components/common/empty-state";
 import { useTimeWindow } from "@/hooks/use-signal-route";
 import { useServices } from "@/hooks/use-services";
-import { useBusiestInboundStats } from "@/hooks/use-inbound-stats";
+import { type InboundStats, useBusiestInboundStats } from "@/hooks/use-inbound-stats";
 import { useReportedMetricsByService } from "@/hooks/use-service-summary";
 import type { ReportedMetrics } from "@/lib/apm-catalog";
 import { eventWindowSearch } from "@/lib/route-search";
@@ -40,7 +40,7 @@ type ServiceSummary = ServicesQuery["services"][number];
 
 export function ServicesPage() {
   const [window] = useTimeWindow();
-  const { services, loading, error } = useServices(window);
+  const { services, counts, loading, error } = useServices(window);
   const { reportedByService, error: reportedError } = useReportedMetricsByService(window);
   const [query, setQuery] = useState("");
   const view = useSearch({ strict: false, select: (search) => search.view ?? "list" });
@@ -49,6 +49,9 @@ export function ServicesPage() {
     service.name.toLowerCase().includes(query.trim().toLowerCase()),
   );
 
+  const hasSignals =
+    counts && (counts.traceCount > 0 || counts.metricCount > 0 || counts.logCount > 0);
+  const totals = query.trim() ? undefined : counts;
   return (
     <Tabs
       value={view}
@@ -58,7 +61,7 @@ export function ServicesPage() {
           search: (previous) => ({ ...previous, view: value === "map" ? "map" : undefined }),
         })
       }
-      className="mx-auto min-h-0 w-full max-w-350 flex-1 gap-4"
+      className="min-h-0 w-full flex-1 gap-4"
     >
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1">
@@ -107,7 +110,7 @@ export function ServicesPage() {
       <TabsContent value="list" className="flex min-h-0 flex-col">
         <div className="flex min-h-0 flex-1 flex-col gap-4">
           <Card size="flush" className="min-h-0 flex-1 overflow-auto">
-            {!loading && !error && services.length === 0 ? (
+            {!loading && !error && services.length === 0 && !hasSignals ? (
               <Empty>
                 <EmptyHeader>
                   <EmptyMedia variant="icon" aria-hidden="true">
@@ -119,7 +122,7 @@ export function ServicesPage() {
                   </EmptyDescription>
                 </EmptyHeader>
               </Empty>
-            ) : !loading && !error && visible.length === 0 ? (
+            ) : !loading && !error && visible.length === 0 && !totals ? (
               <EmptyMatches label="services" />
             ) : (
               <Table spacing="comfortable">
@@ -132,9 +135,20 @@ export function ServicesPage() {
                     <TableHead align="right">p95</TableHead>
                     <TableHead>Signals</TableHead>
                     <TableHead align="right">Last seen</TableHead>
+                    <TableHead aria-hidden="true" className="w-px" />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
+                  {totals && (
+                    <TableRow
+                      interactive
+                      onClick={() =>
+                        void navigate({ to: "/traces", search: eventWindowSearch(window) })
+                      }
+                    >
+                      <ServiceCells counts={totals} />
+                    </TableRow>
+                  )}
                   {visible.map((service) => (
                     <ServiceRow
                       key={service.name}
@@ -158,7 +172,8 @@ export function ServicesPage() {
             )}
           </Card>
           <p className="text-xs text-muted-foreground">
-            — : the service reports no inbound duration metric in this window.
+            Inbound figures are shown only for individual services reporting duration metrics in
+            this window.
           </p>
         </div>
       </TabsContent>
@@ -187,10 +202,31 @@ function ServiceRow({
     });
   return (
     <TableRow interactive onClick={() => void open()}>
+      <ServiceCells counts={service} stats={stats} />
+    </TableRow>
+  );
+}
+
+function ServiceCells({
+  counts,
+  stats,
+}: {
+  counts: ServiceSummary | NonNullable<ServicesQuery["signalCounts"]>;
+  stats?: InboundStats | null;
+}) {
+  const service = "name" in counts ? counts : undefined;
+  const Icon = service ? Box : Layers;
+  return (
+    <>
       <TableCell variant="mono" emphasis="strong">
-        {service.name}
+        <span className="flex items-center gap-2">
+          <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          {service?.name ?? "All services"}
+        </span>
       </TableCell>
-      <TableCell emphasis="muted">{sdkLanguageLabel(service.sdkLanguage)}</TableCell>
+      <TableCell emphasis="muted">
+        {service ? sdkLanguageLabel(service.sdkLanguage) : "—"}
+      </TableCell>
       <TableCell variant="mono" align="right">
         {stats ? formatRequests(stats) : "—"}
       </TableCell>
@@ -202,14 +238,17 @@ function ServiceRow({
       </TableCell>
       <TableCell>
         <span className="flex gap-1.5">
-          <SignalCountBadge signal={SIGNALS.traces} count={service.traceCount} muteWhenEmpty />
-          <SignalCountBadge signal={SIGNALS.metrics} count={service.metricCount} muteWhenEmpty />
-          <SignalCountBadge signal={SIGNALS.logs} count={service.logCount} muteWhenEmpty />
+          <SignalCountBadge signal={SIGNALS.traces} count={counts.traceCount} muteWhenEmpty />
+          <SignalCountBadge signal={SIGNALS.metrics} count={counts.metricCount} muteWhenEmpty />
+          <SignalCountBadge signal={SIGNALS.logs} count={counts.logCount} muteWhenEmpty />
         </span>
       </TableCell>
       <TableCell align="right" emphasis="muted">
-        {service.lastSeen ? formatRelativeTime(service.lastSeen) : "—"}
+        {service?.lastSeen ? formatRelativeTime(service.lastSeen) : "—"}
       </TableCell>
-    </TableRow>
+      <TableCell aria-hidden="true" emphasis="muted">
+        <ChevronRight className="size-4" />
+      </TableCell>
+    </>
   );
 }

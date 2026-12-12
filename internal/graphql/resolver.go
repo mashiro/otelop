@@ -300,6 +300,24 @@ func (r *Resolver) FilterSuggestions(ctx context.Context, args struct {
 	return r.storage.FilterSuggestions(ctx, args.Signal, stringArg(args.Key), args.Input, from, to)
 }
 
+func (r *Resolver) SignalCounts(ctx context.Context, args struct {
+	From *gql.Time
+	To   *gql.Time
+}) (*signalCountsResolver, error) {
+	from, to := r.resolveWindow(args.From, args.To)
+	counts, err := r.storage.SignalCounts(ctx, from, to)
+	if err != nil {
+		return nil, err
+	}
+	return &signalCountsResolver{counts}, nil
+}
+
+type signalCountsResolver struct{ counts storage.SignalCounts }
+
+func (r *signalCountsResolver) TraceCount() int32  { return int32(r.counts.TraceCount) }
+func (r *signalCountsResolver) LogCount() int32    { return int32(r.counts.LogCount) }
+func (r *signalCountsResolver) MetricCount() int32 { return int32(r.counts.MetricCount) }
+
 func (r *Resolver) Services(ctx context.Context, args struct {
 	From *gql.Time
 	To   *gql.Time

@@ -38,8 +38,8 @@ describe("scopeQuery", () => {
     });
     expect(scopeQuery(scope)).toBe('service_name:"checkout" resource.env:prod');
   });
-  it("is empty without a service", () => {
-    expect(scopeQuery(readScope({ scope: ["resource.env:prod"] }))).toBe("");
+  it("keeps resource filters across all services", () => {
+    expect(scopeQuery(readScope({ scope: ["resource.env:prod"] }))).toBe("resource.env:prod");
   });
 });
 

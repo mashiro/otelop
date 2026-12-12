@@ -28,8 +28,8 @@ type ServiceSummary struct {
 //
 // Resources outlive their signals until the next sweep prunes them, so a
 // service is listed only when one of its resources still owns a span, log,
-// or metric series. Resources without a service.name are omitted: the UI
-// scopes every list to a named service.
+// or metric series. Resources without a service.name contribute
+// only to the unfiltered counts.
 //
 // The lists' service_name:"X" filter is a case-insensitive ILIKE, so counts
 // are keyed by lower(service_name): services differing only by case each
@@ -150,4 +150,29 @@ func (s *Storage) Services(ctx context.Context, from, to time.Time) (items []Ser
 		items = append(items, item)
 	}
 	return items, rows.Err()
+}
+
+// SignalCounts reports unfiltered list sizes in a time window.
+type SignalCounts struct {
+	TraceCount  int64
+	LogCount    int64
+	MetricCount int64
+}
+
+func (s *Storage) SignalCounts(ctx context.Context, from, to time.Time) (counts SignalCounts, err error) {
+	ctx, span := startStorageSpan(ctx, "storage.SignalCounts")
+	defer func() { endStorageSpan(span, err) }()
+	started := time.Now()
+	defer func() { s.recordQuery(ctx, "query_signal_counts", started, err) }()
+	err = s.DB().QueryRowContext(ctx, `
+		SELECT
+			(SELECT count(*) FROM trace_summaries WHERE start_ts >= make_timestamp_ns($1) AND start_ts < make_timestamp_ns($2)),
+			(SELECT count(*) FROM logs WHERE ts >= make_timestamp_ns($1) AND ts < make_timestamp_ns($2)),
+			(SELECT count(DISTINCT (service_name, metric_name)) FROM metric_series
+			 WHERE first_seen < make_timestamp_ns($2) AND last_seen >= make_timestamp_ns($1))
+	`, timestampNanos(from), timestampNanos(to)).Scan(&counts.TraceCount, &counts.LogCount, &counts.MetricCount)
+	if err != nil {
+		return counts, fmt.Errorf("storage: count signals: %w", err)
+	}
+	return counts, nil
 }

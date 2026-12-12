@@ -12,7 +12,7 @@ import {
   useRelatedSignals,
   useScope,
 } from "./use-signal-route";
-import { tracesAtom, metricsAtom, logsAtom } from "@/stores/telemetry";
+import { tracesAtom, metricsAtom, logsAtom, metricSearchResultAtom } from "@/stores/telemetry";
 import { makeTrace, makeMetric, makeLog } from "@/test/factories";
 import { draftTerm } from "@/lib/log-filter";
 
@@ -22,6 +22,16 @@ async function setup(href = "/traces") {
   return { store, ...routing };
 }
 describe("URL-backed signal state", () => {
+  it("opens a retained metric outside the live buffer and prefers live updates", async () => {
+    const { store, wrapper } = await setup("/metrics/api/cpu");
+    const retained = makeMetric({ serviceName: "api", name: "cpu" });
+    store.set(metricSearchResultAtom, { search: "", items: [retained] });
+    const { result } = await renderHook(() => useMetricSelection(), { wrapper });
+    expect(result.current.metric).toBe(retained);
+    const live = { ...retained, latestValue: 42 };
+    flushSync(() => store.set(metricsAtom, [live]));
+    await expect.poll(() => result.current.metric).toBe(live);
+  });
   it("restores selections from Router params as buffered data arrives", async () => {
     const { store, router, wrapper } = await setup("/traces/outside-page?service=api");
     const { result } = await renderHook(

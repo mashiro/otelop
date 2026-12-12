@@ -4,7 +4,12 @@ import { queryClient } from "@/lib/query-client";
 import { atom, useSetAtom, useStore } from "jotai";
 import { graphql } from "@/gql";
 import { gqlClient } from "@/lib/graphql";
-import { setMetricsAtom, setTotalCountsAtom, renderWindowMaxAtom } from "@/stores/telemetry";
+import {
+  metricCatalogIncompleteAtom,
+  setMetricsAtom,
+  setTotalCountsAtom,
+  renderWindowMaxAtom,
+} from "@/stores/telemetry";
 import { normalizeMetric } from "@/lib/normalize";
 import type { MetricData } from "@/types/telemetry";
 
@@ -16,18 +21,9 @@ import type { MetricData } from "@/types/telemetry";
 // history beyond them is queryable from the server (see
 // hooks/use-metric-range-points.ts).
 //
-// Traces and logs used to bootstrap here too (alongside metrics, in one
-// combined query), both via an unbounded `limit: 0` fetch — the ring-buffer-
-// era design issue #160 replaced with server-side pagination scoped to the
-// tab's selected time range (see hooks/use-trace-list-page.ts,
-// hooks/use-log-list-page.ts, mounted from the traces/logs tabs
-// themselves). Metrics still bootstrap unbounded here (`limit: 0`, every
-// group), but no longer with dataPoints (issue #162): a metrics list of ~40
-// groups was paying ~39 Metric.dataPoints resolutions — each re-deriving a
-// whole retained series — just to render list rows the detail view (which
-// fetches its own points on demand, see hooks/use-metric-range-points.ts)
-// doesn't need populated. pointCount/latestValue are cheap, purpose-built
-// summary fields for exactly what the list renders (see MetricList).
+// Seed only the first page of summaries. The Metrics tab fetches the full
+// catalog on demand when this page is incomplete. Detail charts fetch their
+// own points, so bootstrapping never needs to resolve dataPoints.
 //
 // config { traceCount metricCount logCount } feeds the header badges (see
 // stores/telemetry.ts's totalTraceCountAtom/totalMetricCountAtom/
@@ -47,7 +43,8 @@ const InitialLoadQuery = graphql(`
       logCount
       renderWindowMax
     }
-    metrics(limit: 0) {
+    metrics(limit: 1000) {
+      hasNextPage
       items {
         name
         description
@@ -90,6 +87,7 @@ export function useInitialLoad() {
     const metrics: MetricData[] = data.metrics.items.map((m) =>
       normalizeMetric({ ...m, dataPoints: [] }),
     );
+    if (data.metrics.hasNextPage) store.set(metricCatalogIncompleteAtom, true);
     setMetrics(metrics);
   }, [data, store, markInitialized, setMetrics, setTotalCounts, setRenderWindowMax]);
 }

@@ -35,22 +35,18 @@ export function ServiceHeader({ tab }: { tab: ServiceTab }) {
           /
         </span>
         <ServiceSelect value={scope.service} onChange={(service) => void setService(service)} />
-        {scope.service && (
-          <>
-            <FilterChips
-              filters={scope.filters}
-              onChange={(update) => void setFilters(update)}
-              label="Scope filters"
-              config={SCOPE_FILTER_CONFIG}
-            />
-            <AddFilterPopover
-              config={SCOPE_FILTER_CONFIG}
-              triggerLabel="Scope filter"
-              description="Narrow every tab by a resource attribute, such as an environment or version."
-              onAdd={(term) => void addFilter(term)}
-            />
-          </>
-        )}
+        <FilterChips
+          filters={scope.filters}
+          onChange={(update) => void setFilters(update)}
+          label="Scope filters"
+          config={SCOPE_FILTER_CONFIG}
+        />
+        <AddFilterPopover
+          config={SCOPE_FILTER_CONFIG}
+          triggerLabel="Scope filter"
+          description="Narrow every tab by a resource attribute, such as an environment or version."
+          onAdd={(term) => void addFilter(term)}
+        />
       </nav>
       <div className="flex min-h-7 shrink-0 items-center">
         <EventWindowControls tone={WINDOW_TONE[tab]} allRetained={tab === "metrics"} />

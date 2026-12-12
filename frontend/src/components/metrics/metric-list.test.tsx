@@ -8,6 +8,7 @@ import { flushSync } from "react-dom";
 import { MetricList } from "./metric-list";
 import {
   metricSearchResultAtom,
+  metricCatalogIncompleteAtom,
   metricsAtom,
   renderWindowMaxAtom,
   addMetricAtom,
@@ -49,11 +50,12 @@ function render(ui: ReactElement) {
 beforeEach(async () => {
   routing = await createTestRouter("/metrics");
   const store = getDefaultStore();
+  store.set(metricCatalogIncompleteAtom, false);
   store.set(metricsAtom, []);
   store.set(metricSearchResultAtom, { search: "", items: [] });
   store.set(renderWindowMaxAtom, TEST_RENDER_WINDOW_MAX);
   requestMock.mockReset();
-  requestMock.mockResolvedValue({ metrics: { items: [] } });
+  requestMock.mockResolvedValue({ metrics: { hasNextPage: false, endCursor: null, items: [] } });
   badgeRenders.current = 0;
 });
 
@@ -111,7 +113,7 @@ describe("MetricList", () => {
     const store = getDefaultStore();
     store.set(metricsAtom, [makeMetric({ serviceName: "frontend", name: "http.requests" })]);
     await routing.router.navigate({ to: ".", search: { q: "nomatch" } });
-    requestMock.mockResolvedValue({ metrics: { items: [] } });
+    requestMock.mockResolvedValue({ metrics: { hasNextPage: false, endCursor: null, items: [] } });
 
     await render(<MetricList />);
 
@@ -123,7 +125,7 @@ describe("MetricList", () => {
     const store = getDefaultStore();
     store.set(metricsAtom, [makeMetric({ serviceName: "frontend", name: "http.requests" })]);
     await routing.router.navigate({ to: ".", search: { q: "nomatch" } });
-    requestMock.mockResolvedValue({ metrics: { items: [] } });
+    requestMock.mockResolvedValue({ metrics: { hasNextPage: false, endCursor: null, items: [] } });
 
     await render(<MetricList />);
     await expect.element(page.getByText("No matching metrics", { exact: true })).toBeVisible();
@@ -140,7 +142,7 @@ describe("MetricList", () => {
       makeMetric({ serviceName: "frontend", name: "http.errors" }),
     ]);
     await routing.router.navigate({ to: ".", search: { q: "nomatch" } });
-    requestMock.mockResolvedValue({ metrics: { items: [] } });
+    requestMock.mockResolvedValue({ metrics: { hasNextPage: false, endCursor: null, items: [] } });
 
     await render(<MetricList />);
 
@@ -153,7 +155,11 @@ describe("MetricList", () => {
     store.set(metricsAtom, []);
     await routing.router.navigate({ to: ".", search: { q: "archive" } });
     requestMock.mockResolvedValue({
-      metrics: { items: [queryMetric({ serviceName: "archive", name: "old.requests" })] },
+      metrics: {
+        hasNextPage: false,
+        endCursor: null,
+        items: [queryMetric({ serviceName: "archive", name: "old.requests" })],
+      },
     });
 
     await render(<MetricList />);
@@ -161,6 +167,33 @@ describe("MetricList", () => {
     await expect.element(page.getByText("old.requests", { exact: true })).toBeVisible();
     await expect.poll(() => store.get(metricsAtom)).toEqual([]);
     await expect.element(page.getByPlaceholder("Search metric names…")).toBeVisible();
+  });
+
+  it("browses older groups beyond the bootstrap page without replacing live metrics", async () => {
+    const store = getDefaultStore();
+    const live = makeMetric({ name: "current", latestValue: 7 });
+    store.set(metricsAtom, [live]);
+    store.set(metricCatalogIncompleteAtom, true);
+    requestMock
+      .mockResolvedValueOnce({
+        metrics: {
+          items: [queryMetric({ name: "current", latestValue: 1 })],
+          hasNextPage: true,
+          endCursor: "older",
+        },
+      })
+      .mockResolvedValueOnce({
+        metrics: {
+          items: [queryMetric({ name: "retained" })],
+          hasNextPage: false,
+          endCursor: null,
+        },
+      });
+    await render(<MetricList />);
+    await expect.element(page.getByText("retained", { exact: true })).toBeVisible();
+    expect(requestMock.mock.calls.map(([, vars]) => vars.after)).toEqual([null, "older"]);
+    expect(page.getByText("current", { exact: true }).elements()).toHaveLength(1);
+    expect(store.get(metricsAtom)).toEqual([live]);
   });
 
   it("skips the redundant full-list fetch on mount when search is empty and the buffer already has data", async () => {
@@ -445,7 +478,11 @@ it("distinguishes a pending or failed structured search from empty results and r
   await page.getByRole("button", { name: "Retry" }).click();
   await expect.element(page.getByRole("status")).toBeVisible();
   resolveSearch({
-    metrics: { items: [queryMetric({ serviceName: "api", name: "recovered.metric" })] },
+    metrics: {
+      hasNextPage: false,
+      endCursor: null,
+      items: [queryMetric({ serviceName: "api", name: "recovered.metric" })],
+    },
   });
   await expect.element(page.getByText("recovered.metric", { exact: true })).toBeVisible();
   await expect.element(page.getByRole("alert")).not.toBeInTheDocument();

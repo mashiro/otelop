@@ -183,15 +183,18 @@ describe("application routing", () => {
     await page.getByRole("tab", { name: "Traces" }).click();
     await expect.poll(() => router.state.location.pathname).toBe("/traces/abc");
   });
-  it.each(["/logs", "/traces", "/metrics", "/summary"])(
-    "sends %s without a service to the Services page, keeping the window",
-    async (path) => {
-      await show(`${path}?range=6h&q=timeout`);
-      await expect.element(page.getByText("Services route", { exact: true })).toBeInTheDocument();
-      expect(router.state.location.pathname).toBe("/");
-      expect(router.state.location.search).toEqual({ range: "6h" });
-    },
-  );
+  it.each(["/logs", "/traces", "/metrics"])("opens %s across all services", async (path) => {
+    await show(`${path}?range=6h&q=timeout`);
+    expect(router.state.location.pathname).toBe(path);
+    expect(router.state.location.search).toEqual({ range: "6h", q: "timeout" });
+    await expect.element(page.getByRole("tab", { name: "Summary" })).not.toBeInTheDocument();
+  });
+  it("sends a summary without a service to the Services page, keeping the window", async () => {
+    await show("/summary?range=6h&q=timeout");
+    await expect.element(page.getByText("Services route", { exact: true })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/");
+    expect(router.state.location.search).toEqual({ range: "6h" });
+  });
   it("opens detail links without a service", async () => {
     await show("/traces/abc");
     await expect.element(page.getByText("Trace route", { exact: true })).toBeInTheDocument();

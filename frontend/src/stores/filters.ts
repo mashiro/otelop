@@ -126,10 +126,9 @@ export function createFilteredMetricsAtom(userSearch: string, scope = "") {
   const matchers = terms.map((term) => createTermMatcher(term));
   return atom<MetricData[]>((get) => {
     const buffered = get(metricsAtom);
-    if (!search) return buffered;
-
     const result = get(metricSearchResultAtom);
     const serverItems = result.search === search ? result.items : [];
+    if (!search && serverItems.length === 0) return buffered;
     const bufferedByKey = new Map(buffered.map((metric) => [metricKeyToString(metric), metric]));
     const included = new Set<string>();
     const matches = serverItems.map((metric) => {

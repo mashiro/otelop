@@ -60,6 +60,8 @@ export const wsStatusAtom = atom<WsStatus>("disconnected");
 // Signal data
 export const tracesAtom = atom<TraceData[]>([]);
 export const metricsAtom = atom<MetricData[]>([]);
+// Once a page or a live eviction leaves gaps, the buffer alone cannot serve the catalog.
+export const metricCatalogIncompleteAtom = atom(false);
 export const logsAtom = atom<LogData[]>([]);
 // The window represented by the current server-backed list. It advances only
 // when a replacement request succeeds, so selecting another window does not
@@ -377,6 +379,7 @@ export const addMetricsAtom = atom(null, (get, set, newMetrics: MetricData[]) =>
   }
   if (addedGroupCount > 0) set(newMetricCountAtom, (n) => n + addedGroupCount);
   const next = [...newGroups.reverse(), ...working];
+  if (next.length > maxMetrics) set(metricCatalogIncompleteAtom, true);
   set(metricsAtom, next.length > maxMetrics ? next.slice(0, maxMetrics) : next);
 });
 
