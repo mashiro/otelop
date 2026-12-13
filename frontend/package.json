@@ -63,5 +63,5 @@
     "vite-plus": "catalog:",
     "vitest-browser-react": "2.3.0"
   },
-  "packageManager": "pnpm@12.28.0"
+  "packageManager": "pnpm@12.29.0"
 }
