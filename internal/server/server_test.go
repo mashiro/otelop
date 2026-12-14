@@ -46,7 +46,7 @@ func newTestServerWithHTTPAddr(t *testing.T, httpAddr string, ready func() bool)
 	go hub.Run(ctx)
 
 	fsys := fstest.MapFS{"index.html": {Data: []byte("<html></html>")}}
-	return New(st, hub, fsys, otelopgraphql.RuntimeInfo{HTTPAddr: httpAddr}, ready)
+	return New(st, hub, fsys, otelopgraphql.RuntimeInfo{HTTPAddr: httpAddr}, false, ready)
 }
 
 func TestHandleWebSocket_OriginAllowlist(t *testing.T) {

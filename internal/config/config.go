@@ -138,11 +138,12 @@ type Config struct {
 	// Exporters is keyed by the table name, which also names the exporter in
 	// the generated Collector config. File-only: a variable number of named
 	// tables has no sensible flag/env shape.
-	Exporters map[string]ExporterConfig `toml:"exporters"`
-	Storage   StorageConfig             `toml:"storage"`
-	UI        UIConfig                  `toml:"ui"`
-	LogLevel  string                    `toml:"log_level"`
-	Debug     bool                      `toml:"debug"`
+	Exporters     map[string]ExporterConfig `toml:"exporters"`
+	Storage       StorageConfig             `toml:"storage"`
+	UI            UIConfig                  `toml:"ui"`
+	LogLevel      string                    `toml:"log_level"`
+	SelfTelemetry SelfTelemetryConfig       `toml:"self_telemetry"`
+	Debug         bool                      `toml:"debug"`
 }
 
 // Defaults returns a Config populated with the built-in fallback values.
@@ -161,7 +162,8 @@ func Defaults() Config {
 		UI: UIConfig{
 			RenderWindowMax: DefaultRenderWindowMax,
 		},
-		LogLevel: DefaultLogLevel,
+		LogLevel:      DefaultLogLevel,
+		SelfTelemetry: defaultSelfTelemetry(),
 	}
 }
 

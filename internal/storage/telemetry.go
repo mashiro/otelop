@@ -15,7 +15,6 @@ type storageTelemetry struct {
 	writeDuration  metric.Float64Histogram
 	writeRows      metric.Int64Counter
 	commitDuration metric.Float64Histogram
-	queueDropped   metric.Int64Counter
 }
 
 type duckDBStats struct {
@@ -29,7 +28,7 @@ type duckDBStats struct {
 }
 
 // RegisterTelemetry enables DuckDB and storage-pipeline telemetry. The caller
-// only invokes it in debug mode, after the self-telemetry MeterProvider is ready.
+// only invokes it when self-metrics are enabled, after the self-telemetry MeterProvider is ready.
 func (s *Storage) RegisterTelemetry(meter metric.Meter) error {
 	queryDuration, err := meter.Float64Histogram("otelop.duckdb.query.duration",
 		metric.WithUnit("s"),
@@ -66,14 +65,6 @@ func (s *Storage) RegisterTelemetry(meter metric.Meter) error {
 	if err != nil {
 		return err
 	}
-	queueDropped, err := meter.Int64Counter("otelop.storage.queue.dropped",
-		metric.WithUnit("{item}"),
-		metric.WithDescription("Items dropped from a full storage queue"),
-	)
-	if err != nil {
-		return err
-	}
-
 	databaseSize, err := meter.Int64ObservableGauge("otelop.duckdb.database.size",
 		metric.WithUnit("By"), metric.WithDescription("Allocated DuckDB database size"))
 	if err != nil {
@@ -109,14 +100,11 @@ func (s *Storage) RegisterTelemetry(meter metric.Meter) error {
 	if err != nil {
 		return err
 	}
-	queueDepth, err := meter.Int64ObservableGauge("otelop.storage.queue.depth",
-		metric.WithUnit("{item}"), metric.WithDescription("Current number of items waiting in a storage queue"))
-	if err != nil {
+	if err := s.registerQueueTelemetry(meter); err != nil {
 		return err
 	}
-
 	if _, err = meter.RegisterCallback(func(ctx context.Context, observer metric.Observer) error {
-		stats, err := s.duckDBStats(ctx)
+		stats, err := s.duckDBStats(suppressTracing(ctx))
 		if err != nil {
 			return err
 		}
@@ -131,23 +119,12 @@ func (s *Storage) RegisterTelemetry(meter metric.Meter) error {
 	}, databaseSize, walSize, totalBlocks, usedBlocks, freeBlocks, memoryUsage, tempUsage); err != nil {
 		return err
 	}
-	if _, err = meter.RegisterCallback(func(_ context.Context, observer metric.Observer) error {
-		observer.ObserveInt64(queueDepth, int64(len(s.queue)), metric.WithAttributes(attribute.String("queue", "write")))
-		if s.commitCh != nil {
-			observer.ObserveInt64(queueDepth, int64(len(s.commitCh)), metric.WithAttributes(attribute.String("queue", "commit")))
-		}
-		return nil
-	}, queueDepth); err != nil {
-		return err
-	}
-
 	s.telemetry.Store(&storageTelemetry{
 		queryDuration:  queryDuration,
 		queryErrors:    queryErrors,
 		writeDuration:  writeDuration,
 		writeRows:      writeRows,
 		commitDuration: commitDuration,
-		queueDropped:   queueDropped,
 	})
 	return nil
 }
@@ -183,17 +160,6 @@ func (s *Storage) recordCommit(ctx context.Context, signal string, started time.
 	}
 	telemetry.commitDuration.Record(ctx, time.Since(started).Seconds(),
 		metric.WithAttributes(attribute.String("signal", signal)))
-}
-
-func (s *Storage) recordQueueDrop(ctx context.Context, queue, signal string) {
-	telemetry := s.telemetry.Load()
-	if telemetry == nil {
-		return
-	}
-	telemetry.queueDropped.Add(ctx, 1, metric.WithAttributes(
-		attribute.String("queue", queue),
-		attribute.String("signal", signal),
-	))
 }
 
 func (s *Storage) duckDBStats(ctx context.Context) (stats duckDBStats, err error) {

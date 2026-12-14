@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"strconv"
@@ -51,6 +52,7 @@ func printInfoResolved(w io.Writer, cfgPath string, opts otelruntime.Options) er
 		return err
 	}
 
+	tel := opts.Telemetry()
 	rows := banner.Rows{
 		{Label: "Config file", Value: cfgDisplay},
 		{Label: "Web UI", Value: "http://" + banner.WebUIDisplay(opts.HTTPAddr)},
@@ -64,6 +66,9 @@ func printInfoResolved(w io.Writer, cfgPath string, opts otelruntime.Options) er
 	rows = append(rows, banner.Rows{
 		{Label: "Log level", Value: opts.LogLevel},
 		{Label: "Debug", Value: strconv.FormatBool(opts.Debug)},
+		{Label: "Self metrics", Value: fmt.Sprintf("enabled=%t interval=%s runtime=%t", tel.Metrics, tel.Interval, tel.Runtime)},
+		{Label: "Self traces", Value: fmt.Sprintf("enabled=%t %s", tel.Traces, formatSampler(tel.SamplingRatio))},
+		{Label: "Self logs", Value: fmt.Sprintf("enabled=%t level=%s", tel.Logs, strings.ToLower(tel.Level.String()))},
 		{Label: "Render window max", Value: strconv.Itoa(opts.RenderWindowMax)},
 		{Label: "Storage path", Value: storagePath},
 		{Label: "Retention", Value: opts.Retention},
@@ -72,6 +77,16 @@ func printInfoResolved(w io.Writer, cfgPath string, opts otelruntime.Options) er
 	}...)
 	banner.Write(w, " info — configuration", rows)
 	return nil
+}
+
+func formatSampler(ratio *float64) string {
+	if ratio != nil {
+		return fmt.Sprintf("sampling_ratio=%g", *ratio)
+	}
+	if strings.TrimSpace(os.Getenv("OTEL_TRACES_SAMPLER")) != "" {
+		return "sampler=OTEL_TRACES_SAMPLER"
+	}
+	return "sampling_ratio=1"
 }
 
 // formatExporterOptions lists the per-exporter settings that differ from

@@ -33,9 +33,9 @@ type Server struct {
 	listener   net.Listener
 }
 
-// New creates a new Server. When runtime.Debug is true, HTTP requests are
-// instrumented with OpenTelemetry spans via otelhttp.
-func New(s *storage.Storage, hub *ws.Hub, frontendFS fs.FS, runtime otelopgraphql.RuntimeInfo, ready func() bool) *Server {
+// New creates a new Server. When instrumentHTTP is true, HTTP requests are
+// instrumented with OpenTelemetry via otelhttp.
+func New(s *storage.Storage, hub *ws.Hub, frontendFS fs.FS, runtime otelopgraphql.RuntimeInfo, instrumentHTTP bool, ready func() bool) *Server {
 	srv := &Server{
 		storage: s,
 		hub:     hub,
@@ -93,7 +93,7 @@ func New(s *storage.Storage, hub *ws.Hub, frontendFS fs.FS, runtime otelopgraphq
 		})
 	}
 
-	if runtime.Debug {
+	if instrumentHTTP {
 		base := handler
 		instrumented := otelhttp.NewHandler(base, "",
 			otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {

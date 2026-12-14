@@ -16,6 +16,8 @@ import (
 	"github.com/mashiro/otelop/internal/collector"
 	"github.com/mashiro/otelop/internal/config"
 	otelopgraphql "github.com/mashiro/otelop/internal/graphql"
+	"github.com/mashiro/otelop/internal/logger"
+	"github.com/mashiro/otelop/internal/selftelemetry"
 )
 
 type ExporterAuthOptions struct {
@@ -61,6 +63,28 @@ type Options struct {
 	RenderWindowMax int
 	LogLevel        string
 	Debug           bool
+	SelfTelemetry   *config.SelfTelemetryConfig
+}
+
+func (opts Options) Telemetry() selftelemetry.Options {
+	cfg := opts.SelfTelemetry
+	if cfg == nil {
+		defaults := config.Defaults()
+		cfg = &defaults.SelfTelemetry
+	}
+	enabled := func(v *bool) bool {
+		if v == nil {
+			return opts.Debug
+		}
+		return *v
+	}
+	// Validate checks the resolved log level before setup or display.
+	level, _ := logger.ParseLevel(cfg.Logs.Level)
+	return selftelemetry.Options{
+		Metrics: enabled(cfg.Metrics.Enabled), Interval: time.Duration(cfg.Metrics.Interval), Runtime: cfg.Metrics.Runtime,
+		Traces: enabled(cfg.Traces.Enabled), SamplingRatio: cfg.Traces.SamplingRatio,
+		Logs: enabled(cfg.Logs.Enabled), Level: level,
+	}
 }
 
 // ExportersFromConfig converts the `[exporters.*]` tables into options,
@@ -109,6 +133,11 @@ func normalizeEnum(s string) string {
 func Validate(opts Options) error {
 	if opts.RenderWindowMax < 1 {
 		return fmt.Errorf("ui-render-window-max must be >= 1, got %d", opts.RenderWindowMax)
+	}
+	if opts.SelfTelemetry != nil {
+		if err := opts.SelfTelemetry.Validate(); err != nil {
+			return err
+		}
 	}
 	for _, e := range opts.Exporters {
 		if err := validateExporter(e, opts.OTLPGRPCAddr, opts.OTLPHTTPAddr); err != nil {

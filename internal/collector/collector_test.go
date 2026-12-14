@@ -4,10 +4,13 @@ import (
 	"context"
 	"reflect"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/exporter"
+
+	otelopexporter "github.com/mashiro/otelop/internal/exporter"
 )
 
 func pipelineExporters(t *testing.T, cfg map[string]any, name string) []any {
@@ -128,12 +131,21 @@ func TestBuildConfigMap_SelfTelemetryDisabled(t *testing.T) {
 }
 
 func TestBuildConfigMap_SelfTelemetryEnabled(t *testing.T) {
-	cfg := buildConfigMap(Config{
+	settings := Config{
 		GRPCEndpoint:          "0.0.0.0:4317",
 		HTTPEndpoint:          "0.0.0.0:4318",
 		LogLevel:              "info",
 		SelfTelemetryEndpoint: "localhost:4317",
-	})
+		SelfTelemetryInterval: 250 * time.Millisecond,
+	}
+	col, err := New(otelopexporter.NewFactory(nil), settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := col.DryRun(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	cfg := buildConfigMap(settings)
 	metrics := cfg["service"].(obj)["telemetry"].(obj)["metrics"].(obj)
 	if metrics["level"] != "normal" {
 		t.Fatalf("metrics level = %#v, want normal", metrics["level"])
@@ -143,8 +155,8 @@ func TestBuildConfigMap_SelfTelemetryEnabled(t *testing.T) {
 		t.Fatalf("metrics readers = %#v, want one entry", metrics["readers"])
 	}
 	periodic := readers[0].(obj)["periodic"].(obj)
-	if periodic["interval"] != selfTelemetryIntervalMs {
-		t.Fatalf("interval = %#v, want %d", periodic["interval"], selfTelemetryIntervalMs)
+	if periodic["interval"] != int64(250) {
+		t.Fatalf("interval = %#v, want %d", periodic["interval"], int64(250))
 	}
 	otlp := periodic["exporter"].(obj)["otlp"].(obj)
 	if otlp["endpoint"] != "http://localhost:4317" {

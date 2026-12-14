@@ -5,25 +5,22 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/confmap/provider/envprovider"
 	"go.opentelemetry.io/collector/exporter"
 	"go.opentelemetry.io/collector/otelcol"
+
+	"github.com/mashiro/otelop/internal/selftelemetry"
 )
 
 var version = "dev"
 
 type obj map[string]any
 
-// selfTelemetryIntervalMs is the periodic OTLP reader interval for the
-// Collector's own component metrics. Mirrors the SDK-side cadence in
-// internal/selftelemetry so both data sources tick together.
-const (
-	selfTelemetryIntervalMs      = 10_000
-	selfTelemetryExportTimeoutMs = 1_000
-)
+const selfTelemetryExportTimeoutMs = 1_000
 
 // BatchConfig enables exporterhelper batching on an upstream exporter.
 // Zero-valued fields are omitted so exporterhelper's defaults apply.
@@ -61,6 +58,7 @@ type Config struct {
 	// gRPC to that endpoint. Empty disables self-telemetry and the default
 	// Prometheus :8888 listener too.
 	SelfTelemetryEndpoint string
+	SelfTelemetryInterval time.Duration
 }
 
 // upstreamIDs splits the upstream exporter IDs by whether their metrics
@@ -72,13 +70,18 @@ type upstreamIDs struct {
 func buildConfigMap(cfg Config) map[string]any {
 	exporters, ids := buildExportersConfig(cfg.Exporters)
 
+	service := obj{
+		"telemetry": buildTelemetryConfig(cfg),
+		"pipelines": buildPipelinesConfig(ids),
+	}
 	out := obj{
 		"receivers": buildReceiversConfig(cfg),
 		"exporters": exporters,
-		"service": obj{
-			"telemetry": buildTelemetryConfig(cfg),
-			"pipelines": buildPipelinesConfig(ids),
-		},
+		"service":   service,
+	}
+	if cfg.SelfTelemetryEndpoint != "" {
+		out["extensions"] = obj{flushMetricsExtension: obj{}}
+		service["extensions"] = []any{flushMetricsExtension}
 	}
 	if len(ids.delta) > 0 {
 		out["processors"] = obj{
@@ -131,10 +134,14 @@ func buildPipelinesConfig(ids upstreamIDs) obj {
 }
 
 func buildTelemetryConfig(cfg Config) obj {
-	return obj{
+	tel := obj{
 		"logs":    obj{"level": cfg.LogLevel},
 		"metrics": buildTelemetryMetricsConfig(cfg),
 	}
+	if cfg.SelfTelemetryEndpoint != "" {
+		tel["resource"] = obj{"attributes": []any{obj{"name": selftelemetry.InternalResourceAttribute, "value": true}}}
+	}
+	return tel
 }
 
 // buildTelemetryMetricsConfig configures the Collector's self-telemetry. In
@@ -154,7 +161,7 @@ func buildTelemetryMetricsConfig(cfg Config) obj {
 		"readers": []any{
 			obj{
 				"periodic": obj{
-					"interval": selfTelemetryIntervalMs,
+					"interval": max(int64(1), cfg.SelfTelemetryInterval.Milliseconds()),
 					"exporter": obj{
 						"otlp": obj{
 							"protocol": "grpc",
@@ -292,6 +299,11 @@ func New(exporterFactory exporter.Factory, cfg Config) (*otelcol.Collector, erro
 		return nil, err
 	}
 
+	if cfg.SelfTelemetryEndpoint != "" {
+		watcher := metricsWatcherFactory()
+		factories.Extensions[watcher.Type()] = watcher
+		factories.Telemetry = localTelemetryFactory{factories.Telemetry}
+	}
 	set := otelcol.CollectorSettings{
 		BuildInfo: component.BuildInfo{
 			Command:     "otelop",

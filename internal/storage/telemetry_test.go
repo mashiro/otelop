@@ -5,9 +5,12 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 func TestRegisterTelemetryCollectsStorageMetrics(t *testing.T) {
@@ -24,15 +27,26 @@ func TestRegisterTelemetryCollectsStorageMetrics(t *testing.T) {
 	}
 	s.AddLogs(context.Background(), buildLog([16]byte{1}, "telemetry", "otelop", time.Now()))
 	s.Sync()
-	s.recordQueueDrop(context.Background(), "write", "logs")
+
 	_, _, err := s.LogsPage(context.Background(), time.Unix(0, 0), time.Now().Add(time.Hour), nil, 10, "")
 	if err != nil {
 		t.Fatalf("LogsPage: %v", err)
 	}
 
+	recorder := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(tp)
+	defer func() {
+		otel.SetTracerProvider(previous)
+		_ = tp.Shutdown(context.Background())
+	}()
 	var resourceMetrics metricdata.ResourceMetrics
 	if err := reader.Collect(context.Background(), &resourceMetrics); err != nil {
 		t.Fatalf("Collect: %v", err)
+	}
+	for _, span := range recorder.Ended() {
+		t.Errorf("collecting storage metrics emitted span %q", span.Name())
 	}
 	metrics := make(map[string]metricdata.Metrics)
 	for _, scope := range resourceMetrics.ScopeMetrics {
@@ -79,12 +93,15 @@ func TestRegisterTelemetryCollectsStorageMetrics(t *testing.T) {
 	assertAttribute(t, commitDuration.DataPoints[0].Attributes, "signal", "logs")
 
 	queueDropped := metrics["otelop.storage.queue.dropped"].Data.(metricdata.Sum[int64])
-	if len(queueDropped.DataPoints) != 1 || queueDropped.DataPoints[0].Value != 1 {
-		t.Fatalf("queue dropped = %+v, want one dropped logs batch", queueDropped.DataPoints)
+	if len(queueDropped.DataPoints) != 3 {
+		t.Fatalf("expected a baseline for each write signal: %+v", queueDropped.DataPoints)
 	}
-	assertAttribute(t, queueDropped.DataPoints[0].Attributes, "queue", "write")
-	assertAttribute(t, queueDropped.DataPoints[0].Attributes, "signal", "logs")
-
+	for _, p := range queueDropped.DataPoints {
+		assertAttribute(t, p.Attributes, "queue", "write")
+		if p.Value != 0 {
+			t.Fatalf("unexpected write drop: %+v", p)
+		}
+	}
 	queueDepth := metrics["otelop.storage.queue.depth"].Data.(metricdata.Gauge[int64])
 	if len(queueDepth.DataPoints) != 2 {
 		t.Fatalf("queue depth points = %d, want write and commit", len(queueDepth.DataPoints))

@@ -297,6 +297,13 @@ Environment variables use the same path in uppercase with underscores and an `OT
 | `otlp_http` | `--otlp-http` | `OTELOP_OTLP_HTTP` |
 | `log_level` | `--log-level` | `OTELOP_LOG_LEVEL` |
 | `debug` | `--debug` | `OTELOP_DEBUG` |
+| `self_telemetry.metrics.enabled` | `--self-telemetry-metrics-enabled` | `OTELOP_SELF_TELEMETRY_METRICS_ENABLED` |
+| `self_telemetry.metrics.interval` | `--self-telemetry-metrics-interval` | `OTELOP_SELF_TELEMETRY_METRICS_INTERVAL` |
+| `self_telemetry.metrics.runtime` | `--self-telemetry-metrics-runtime` | `OTELOP_SELF_TELEMETRY_METRICS_RUNTIME` |
+| `self_telemetry.traces.enabled` | `--self-telemetry-traces-enabled` | `OTELOP_SELF_TELEMETRY_TRACES_ENABLED` |
+| `self_telemetry.traces.sampling_ratio` | `--self-telemetry-traces-sampling-ratio` | `OTELOP_SELF_TELEMETRY_TRACES_SAMPLING_RATIO` |
+| `self_telemetry.logs.enabled` | `--self-telemetry-logs-enabled` | `OTELOP_SELF_TELEMETRY_LOGS_ENABLED` |
+| `self_telemetry.logs.level` | `--self-telemetry-logs-level` | `OTELOP_SELF_TELEMETRY_LOGS_LEVEL` |
 | `storage.path` | `--storage-path` | `OTELOP_STORAGE_PATH` |
 | `storage.retention` | `--storage-retention` | `OTELOP_STORAGE_RETENTION` |
 | `storage.max_size` | `--storage-max-size` | `OTELOP_STORAGE_MAX_SIZE` |
@@ -305,11 +312,27 @@ Environment variables use the same path in uppercase with underscores and an `OT
 
 `[exporters.<name>]` tables have no CLI flag or environment variable. Each one forwards the same traces, metrics, and logs to another OTLP endpoint while `otelop` still stores them locally for the UI. Run `otelop docs show configuration` for authentication, delta metrics, and batching options.
 
-When `debug = true` or `--debug` is set, otelop exports its own telemetry back
-to its local receiver. This includes request and storage traces, process and
-collector metrics, DuckDB query/storage metrics, and application logs. Leave it
-disabled for normal use if you do not want otelop's own activity mixed into the
-data you are inspecting.
+Self-telemetry is off by default. To collect only metrics from otelop and its
+embedded Collector, add this table to the config file:
+
+```toml
+[self_telemetry.metrics]
+enabled = true
+interval = "10s"
+runtime = true
+```
+
+`debug = true`, `--debug`, or `OTELOP_DEBUG=true` enables all three signals
+unless you set a signal's `enabled` explicitly. Run `otelop info` to check the
+resolved settings and `otelop docs show configuration` for trace sampling
+and log filtering. Self-telemetry enters the local receiver and follows the
+same forwarding rules as other data.
+
+A full storage write queue drops the newest batch while the local exporter
+still reports success. Enable self-metrics and use `otelop.storage.queue.*`
+with `queue=write` to track drops by signal, drop fraction, queue occupancy,
+and last drop time. See `otelop docs show configuration` for calculations and
+sampling limits.
 
 ## Kubernetes health probes
 
