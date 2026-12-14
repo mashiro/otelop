@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"go.opentelemetry.io/collector/otelcol"
-	"go.opentelemetry.io/contrib/bridges/otelslog"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/metric"
 
@@ -103,7 +102,8 @@ func Start(ctx context.Context, opts Options) (*Runtime, error) {
 		MaxSizeDisplay:   opts.MaxSize,
 		RenderWindowMax:  opts.RenderWindowMax,
 	}
-	rt.srv = server.New(rt.storage, rt.hub, otelop.FrontendFS(), runtimeInfo, func() bool {
+	tel := opts.Telemetry()
+	rt.srv = server.New(rt.storage, rt.hub, otelop.FrontendFS(), runtimeInfo, tel.Traces || tel.Metrics, func() bool {
 		return rt.ready.Load() && ctx.Err() == nil && rt.col.GetState() == otelcol.StateRunning
 	})
 
@@ -119,7 +119,7 @@ func Start(ctx context.Context, opts Options) (*Runtime, error) {
 	}()
 
 	selfTelemetryEndpoint := ""
-	if opts.Debug {
+	if tel.Metrics || tel.Traces || tel.Logs {
 		selfTelemetryEndpoint, err = netutil.Loopback(opts.OTLPGRPCAddr)
 		if err != nil {
 			rt.Shutdown()
@@ -127,13 +127,18 @@ func Start(ctx context.Context, opts Options) (*Runtime, error) {
 		}
 	}
 
+	var metricsEndpoint string
+	if tel.Metrics {
+		metricsEndpoint = selfTelemetryEndpoint
+	}
 	slog.Debug("starting collector", "grpc", opts.OTLPGRPCAddr, "http", opts.OTLPHTTPAddr)
 	col, err := collector.New(otelopexporter.NewFactory(rt.storage), collector.Config{
 		GRPCEndpoint:          opts.OTLPGRPCAddr,
 		HTTPEndpoint:          opts.OTLPHTTPAddr,
 		Exporters:             collectorExporters(opts.Exporters),
 		LogLevel:              opts.LogLevel,
-		SelfTelemetryEndpoint: selfTelemetryEndpoint,
+		SelfTelemetryEndpoint: metricsEndpoint,
+		SelfTelemetryInterval: tel.Interval,
 	})
 	if err != nil {
 		rt.Shutdown()
@@ -155,18 +160,23 @@ func Start(ctx context.Context, opts Options) (*Runtime, error) {
 	}
 	go watchCollectorErrors(colErrCh, rt.cancel, slog.Default())
 
-	if opts.Debug {
+	if selfTelemetryEndpoint != "" {
 		slog.Debug("starting self-telemetry", "endpoint", selfTelemetryEndpoint)
-		result, err := selftelemetry.Setup(ctx, selfTelemetryEndpoint)
+		result, err := selftelemetry.Setup(ctx, selfTelemetryEndpoint, tel)
 		if err != nil {
 			rt.Shutdown()
 			return nil, fmt.Errorf("failed to setup self-telemetry: %w", err)
 		}
 		rt.shutdownTelemetry = result.Shutdown
-
-		otelHandler := otelslog.NewHandler("otelop", otelslog.WithLoggerProvider(result.LoggerProvider))
-		logger.Setup(level, otelHandler)
-
+		if result.LogHandler != nil {
+			logger.Setup(level, result.LogHandler)
+			rt.shutdownTelemetry = func(ctx context.Context) error {
+				logger.Setup(level)
+				return result.Shutdown(ctx)
+			}
+		}
+	}
+	if tel.Metrics {
 		if err := registerMetrics(rt.storage, rt.hub); err != nil {
 			rt.Shutdown()
 			return nil, fmt.Errorf("failed to register metrics: %w", err)
@@ -275,7 +285,7 @@ func registerMetrics(s *storage.Storage, hub *ws.Hub) error {
 		return err
 	}
 	if _, err := meter.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
-		traces, metrics, logs, err := s.Counts(ctx)
+		traces, metrics, logs, err := s.Counts(selftelemetry.SuppressTracing(ctx))
 		if err != nil {
 			return err
 		}

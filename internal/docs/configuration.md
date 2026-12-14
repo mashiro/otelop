@@ -179,5 +179,78 @@ max_size = 3145728
 `otelop info` lists the configured exporters, and `otelop status` and the
 **Server info** dialog list the ones the running instance uses.
 
-With `debug = true`, otelop exports its own telemetry back to itself. Leave it
-off unless self-observation is intentional.
+## Self-telemetry
+
+All three signals are off by default. Set `debug = true`, `--debug`, or
+`OTELOP_DEBUG=true` to enable every signal that has no explicit `enabled`
+value. An explicit `enabled = false` still wins over `--debug`. Other settings
+only tune a signal and never enable it. Check the result with `otelop info`.
+
+For metrics alone, use just the first table below with debug off. The full
+example also samples 10% of root traces and exports warnings and errors.
+
+```toml
+[self_telemetry.metrics]
+enabled = true
+interval = "10s"
+runtime = true
+
+[self_telemetry.traces]
+enabled = true
+sampling_ratio = 0.1
+
+[self_telemetry.logs]
+enabled = true
+level = "warn"
+```
+
+- `metrics.interval` requires a positive Go duration string with units
+  (default `"10s"`). Bare integers such as `10` are rejected. The embedded
+  Collector uses whole milliseconds with a minimum of 1 ms. `runtime` defaults
+  to true. Set it to false to omit Go runtime instrumentation while keeping
+  application, DuckDB, HTTP, and Collector component metrics.
+- When `traces.sampling_ratio` is omitted, the OpenTelemetry SDK honors
+  `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG`. Its default samples
+  all root traces and follows the parent for child spans. An explicit ratio
+  from 0 to 1 overrides the SDK sampler for a parent-based sampler with that
+  root sampling probability. Zero drops all new root traces.
+- `logs.level` sets the minimum exported application log level. It accepts
+  `debug` (default), `info`, `warn`, and `error`. The separate `log_level`
+  setting still controls stderr and Collector logging.
+
+The usual flag and environment mapping applies, for example
+`--self-telemetry-metrics-enabled` and `OTELOP_SELF_TELEMETRY_METRICS_ENABLED`.
+Self-telemetry goes to the local OTLP gRPC receiver, so it is stored alongside
+application data and forwarded to any configured upstream exporters.
+
+### Monitor write queue drops
+
+Enable self-metrics to see queue pressure. When the write queue fills, otelop
+drops the incoming batch and still returns success to the local exporter.
+A successful OTLP response therefore does not guarantee local persistence.
+The queue never waits for space or requests a retry for a data batch.
+
+Use the `otelop.storage.queue.` prefix and filter on `queue=write`. For
+`attempts`, `dropped`, and `last_drop_time`, select a `signal` of `traces`,
+`metrics`, or `logs`. Depth and capacity describe the shared queue.
+
+- `dropped` and `attempts` are cumulative batch counts. For one signal and
+  process over the same time range, divide the increase in dropped batches
+  by the increase in attempts. For example, if drops rise from 4 to 7 while
+  attempts rise from 100 to 160, the drop fraction is 3 / 60 = 5%. With no
+  attempts the fraction is undefined. In GraphQL, subtract endpoint
+  `dataPoints.cumulative` values or sum interval `value` fields over matching
+  intervals. Split the calculation at restarts.
+- `depth / capacity` gives sampled occupancy. For example, 768 / 1024 = 75%.
+  Brief bursts can fill and drain the queue between samples.
+- `last_drop_time` is Unix time in seconds. It is absent until the first
+  write drop for that signal and stays at the last drop after recovery.
+
+Counts start with the storage instance, even before metrics registration.
+They measure batches of varying sizes, including self-telemetry, and exclude
+control messages. They cannot tell how many records were lost or whether an
+accepted batch later failed to persist. Self-metrics use the same queue and
+can themselves be dropped. A later sample can recover cumulative counts
+while the process lives, but missing samples hide timing and a restart can
+lose unobserved drops. A drop with `queue=commit` only skips a notification
+after persistence and must be excluded from the write drop fraction.

@@ -16,6 +16,7 @@ import (
 func isolateInfoEnv(t *testing.T, cfgPath string) {
 	t.Helper()
 	clearConfigEnv(t)
+	t.Setenv("OTEL_TRACES_SAMPLER", "")
 	t.Setenv(config.EnvConfigFile, cfgPath)
 	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), "xdg-data"))
 }
@@ -209,4 +210,97 @@ memory_limit = "128MB"
 			t.Errorf("output should not show config-file value %q, env should win:\n%s", unwanted, stdout)
 		}
 	}
+}
+
+func TestInfoSelfTelemetry(t *testing.T) {
+	for _, tc := range []struct {
+		name, file, env string
+		args            []string
+		want            []string
+	}{
+		{"defaults", "", "", nil, []string{"enabled=false interval=10s runtime=true", "enabled=false sampling_ratio=1", "enabled=false level=debug"}},
+		{"debug", "debug=true", "", nil, []string{"enabled=true interval=10s runtime=true", "enabled=true sampling_ratio=1", "enabled=true level=debug"}},
+		{"env", "[self_telemetry.metrics]\nenabled=false\n[self_telemetry.traces]\nsampling_ratio=0", "true", nil, []string{"enabled=false interval=10s", "enabled=true sampling_ratio=0", "enabled=true level=debug"}},
+		{"flag", "[self_telemetry.traces]\nenabled=false\n[self_telemetry.logs]\nenabled=false", "false", []string{"--debug"}, []string{"enabled=true interval=10s", "enabled=false sampling_ratio=1", "enabled=false level=debug"}},
+		{"custom", "[self_telemetry.metrics]\nenabled=true\ninterval='250ms'\nruntime=false\n[self_telemetry.traces]\nsampling_ratio=0.1\n[self_telemetry.logs]\nlevel='warn'", "true", []string{"--debug=false"}, []string{"enabled=true interval=250ms runtime=false", "enabled=false sampling_ratio=0.1", "enabled=false level=warn"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.toml")
+			isolateInfoEnv(t, path)
+			if tc.env != "" {
+				t.Setenv("OTELOP_DEBUG", tc.env)
+			}
+			if err := os.WriteFile(path, []byte(tc.file), 0600); err != nil {
+				t.Fatal(err)
+			}
+			out, _, err := runTestApp(append([]string{"info"}, tc.args...)...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(out, want) {
+					t.Errorf("missing %q in %s", want, out)
+				}
+			}
+		})
+	}
+}
+
+func TestInvalidSelfTelemetry(t *testing.T) {
+	for _, setting := range []string{"metrics.interval=10", "metrics.interval='10'", "metrics.interval='0s'", "metrics.interval='-1s'", "metrics.interval='bad'", "traces.sampling_ratio=-0.1", "traces.sampling_ratio=1.1", "traces.sampling_ratio=nan", "logs.level='info+1'", "logs.level='bad'"} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		isolateInfoEnv(t, path)
+		if err := os.WriteFile(path, []byte("self_telemetry."+setting), 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := runTestApp("info")
+		key, _, _ := strings.Cut(setting, "=")
+		if err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("%s: %v", setting, err)
+		}
+	}
+}
+
+func TestSelfTelemetrySignalOverrides(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	isolateInfoEnv(t, path)
+	if err := os.WriteFile(path, []byte("debug=true\n[self_telemetry.metrics]\nenabled=true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OTELOP_SELF_TELEMETRY_METRICS_ENABLED", "false")
+	t.Setenv("OTELOP_SELF_TELEMETRY_LOGS_ENABLED", "true")
+	t.Setenv("OTELOP_SELF_TELEMETRY_TRACES_SAMPLING_RATIO", "0.7")
+	out, _, err := runTestApp("info", "--self-telemetry-logs-enabled=false", "--self-telemetry-traces-sampling-ratio=0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"enabled=false interval=10s", "enabled=true sampling_ratio=0", "enabled=false level=debug"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in %s", want, out)
+		}
+	}
+}
+
+func TestInfoSDKSampler(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	isolateInfoEnv(t, path)
+	t.Setenv("OTEL_TRACES_SAMPLER", "always_off")
+	check := func(want string, args ...string) {
+		t.Helper()
+		out, _, err := runTestApp(append([]string{"info", "--debug"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, "enabled=true "+want) {
+			t.Errorf("missing %q in %s", want, out)
+		}
+	}
+	check("sampler=OTEL_TRACES_SAMPLER")
+	if err := os.WriteFile(path, []byte("self_telemetry.traces.sampling_ratio=1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check("sampling_ratio=1")
+	t.Setenv("OTELOP_SELF_TELEMETRY_TRACES_SAMPLING_RATIO", "0.25")
+	check("sampling_ratio=0.25")
+	check("sampling_ratio=0", "--self-telemetry-traces-sampling-ratio=0")
 }

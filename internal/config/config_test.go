@@ -377,3 +377,18 @@ func TestDefaultPath_HonoursXDG(t *testing.T) {
 		t.Errorf("DefaultPath = %q, want %q", got, want)
 	}
 }
+
+func TestLoadSelfTelemetry(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte("[self_telemetry.metrics]\nenabled=true\ninterval='2s'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := cfg.SelfTelemetry.Metrics
+	if m.Enabled == nil || !*m.Enabled || time.Duration(m.Interval) != 2*time.Second || !m.Runtime {
+		t.Fatalf("metrics = %+v", m)
+	}
+}

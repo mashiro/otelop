@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/urfave/cli/v3"
 
@@ -20,6 +21,7 @@ func serverFlags(cfg config.Config) []cli.Flag {
 // configFlags keeps start, restart, and info consistent about how a config
 // value resolves across CLI flag > env var > config file > default.
 func configFlags(cfg config.Config) []cli.Flag {
+	tel := cfg.SelfTelemetry
 	return []cli.Flag{
 		&cli.StringFlag{Name: "http", Value: cfg.HTTPAddr, Usage: "Web UI + REST API listen address", Sources: cli.EnvVars("OTELOP_HTTP")},
 		&cli.StringFlag{Name: "otlp-grpc", Value: cfg.OTLPGRPCAddr, Usage: "OTLP gRPC receiver endpoint", Sources: cli.EnvVars("OTELOP_OTLP_GRPC")},
@@ -31,6 +33,13 @@ func configFlags(cfg config.Config) []cli.Flag {
 		&cli.IntFlag{Name: "ui-render-window-max", Value: cfg.UI.RenderWindowMax, Usage: "max rows the traces/metrics/logs tables render at once", Sources: cli.EnvVars("OTELOP_UI_RENDER_WINDOW_MAX")},
 		&cli.StringFlag{Name: "log-level", Value: cfg.LogLevel, Usage: "log level (debug|info|warn|error)", Sources: cli.EnvVars("OTELOP_LOG_LEVEL")},
 		&cli.BoolFlag{Name: "debug", Value: cfg.Debug, Usage: "export otelop's own telemetry to itself", Sources: cli.EnvVars("OTELOP_DEBUG")},
+		&cli.BoolFlag{Name: "self-telemetry-metrics-enabled", Value: tel.Metrics.Enabled != nil && *tel.Metrics.Enabled, Usage: "export application and collector metrics (inherits debug when omitted)", Sources: cli.EnvVars("OTELOP_SELF_TELEMETRY_METRICS_ENABLED")},
+		&cli.DurationFlag{Name: "self-telemetry-metrics-interval", Value: time.Duration(tel.Metrics.Interval), Usage: "self-metrics collection interval", Sources: cli.EnvVars("OTELOP_SELF_TELEMETRY_METRICS_INTERVAL")},
+		&cli.BoolFlag{Name: "self-telemetry-metrics-runtime", Value: tel.Metrics.Runtime, Usage: "include Go runtime metrics", Sources: cli.EnvVars("OTELOP_SELF_TELEMETRY_METRICS_RUNTIME")},
+		&cli.BoolFlag{Name: "self-telemetry-traces-enabled", Value: tel.Traces.Enabled != nil && *tel.Traces.Enabled, Usage: "export request and storage traces (inherits debug when omitted)", Sources: cli.EnvVars("OTELOP_SELF_TELEMETRY_TRACES_ENABLED")},
+		&cli.Float64Flag{Name: "self-telemetry-traces-sampling-ratio", DefaultText: "OpenTelemetry SDK sampler", Usage: "fraction of root traces to sample (0 to 1)", Sources: cli.EnvVars("OTELOP_SELF_TELEMETRY_TRACES_SAMPLING_RATIO")},
+		&cli.BoolFlag{Name: "self-telemetry-logs-enabled", Value: tel.Logs.Enabled != nil && *tel.Logs.Enabled, Usage: "export application logs (inherits debug when omitted)", Sources: cli.EnvVars("OTELOP_SELF_TELEMETRY_LOGS_ENABLED")},
+		&cli.StringFlag{Name: "self-telemetry-logs-level", Value: tel.Logs.Level, Usage: "minimum exported log level (debug|info|warn|error)", Sources: cli.EnvVars("OTELOP_SELF_TELEMETRY_LOGS_LEVEL")},
 	}
 }
 
@@ -38,6 +47,22 @@ func configFlags(cfg config.Config) []cli.Flag {
 // parsed command into otelruntime.Options. Exporters come straight from the
 // config file because they have no flag/env surface.
 func runtimeOptionsFromCmd(cmd *cli.Command, cfg config.Config, version string) otelruntime.Options {
+	tel := cfg.SelfTelemetry
+	if cmd.IsSet("self-telemetry-metrics-enabled") {
+		tel.Metrics.Enabled = new(cmd.Bool("self-telemetry-metrics-enabled"))
+	}
+	tel.Metrics.Interval = config.MetricsInterval(cmd.Duration("self-telemetry-metrics-interval"))
+	tel.Metrics.Runtime = cmd.Bool("self-telemetry-metrics-runtime")
+	if cmd.IsSet("self-telemetry-traces-enabled") {
+		tel.Traces.Enabled = new(cmd.Bool("self-telemetry-traces-enabled"))
+	}
+	if cmd.IsSet("self-telemetry-traces-sampling-ratio") {
+		tel.Traces.SamplingRatio = new(cmd.Float64("self-telemetry-traces-sampling-ratio"))
+	}
+	if cmd.IsSet("self-telemetry-logs-enabled") {
+		tel.Logs.Enabled = new(cmd.Bool("self-telemetry-logs-enabled"))
+	}
+	tel.Logs.Level = cmd.String("self-telemetry-logs-level")
 	return otelruntime.Options{
 		Version:         version,
 		HTTPAddr:        cmd.String("http"),
@@ -51,6 +76,7 @@ func runtimeOptionsFromCmd(cmd *cli.Command, cfg config.Config, version string) 
 		RenderWindowMax: cmd.Int("ui-render-window-max"),
 		LogLevel:        cmd.String("log-level"),
 		Debug:           cmd.Bool("debug"),
+		SelfTelemetry:   &tel,
 	}
 }
 

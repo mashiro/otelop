@@ -36,7 +36,7 @@ const (
 
 	// writeQueueSize bounds the channel between AddX callers and the writer
 	// goroutine. Sized to absorb a burst without blocking OTLP receivers;
-	// once full, AddX drops the batch (see enqueueDrop) rather than
+	// once full, AddX drops the batch (see enqueue) rather than
 	// backpressuring ingest — the same policy internal/websocket's hub
 	// applies to slow broadcast consumers.
 	writeQueueSize = 1024
@@ -210,10 +210,12 @@ type Storage struct {
 	// for the whole "check closed, send" sequence; Close takes Lock before
 	// flipping closed and closing the channel, so no sender can be
 	// in-flight when the channel closes.
-	mu     sync.RWMutex
-	closed bool
-	queue  chan writerMsg
-	wg     sync.WaitGroup
+	mu          sync.RWMutex
+	closed      bool
+	queue       chan writerMsg
+	writeStats  [msgLogs + 1]writeQueueStats
+	commitDrops [KindLogs + 1]atomic.Int64
+	wg          sync.WaitGroup
 
 	// Only the writer uses these caches. A miss repeats an idempotent upsert.
 	resourceCache *lruSet[uint64]
@@ -355,7 +357,7 @@ func (s *Storage) AddTraces(ctx context.Context, td ptrace.Traces) {
 	if len(batch.Resources) == 0 && len(batch.Spans) == 0 {
 		return
 	}
-	s.enqueue(writerMsg{ctx: context.WithoutCancel(ctx), enqueuedAt: time.Now(), kind: msgTraces, traces: batch}, "traces")
+	s.enqueue(writerMsg{ctx: context.WithoutCancel(ctx), enqueuedAt: time.Now(), kind: msgTraces, traces: batch})
 }
 
 // AddMetrics converts md and enqueues it for the writer.
@@ -372,7 +374,7 @@ func (s *Storage) AddMetrics(ctx context.Context, md pmetric.Metrics) {
 	if len(batch.Series) == 0 && len(batch.Points) == 0 {
 		return
 	}
-	s.enqueue(writerMsg{ctx: context.WithoutCancel(ctx), enqueuedAt: time.Now(), kind: msgMetrics, metrics: batch}, "metrics")
+	s.enqueue(writerMsg{ctx: context.WithoutCancel(ctx), enqueuedAt: time.Now(), kind: msgMetrics, metrics: batch})
 }
 
 // AddLogs converts ld and enqueues it for the writer.
@@ -389,14 +391,14 @@ func (s *Storage) AddLogs(ctx context.Context, ld plog.Logs) {
 	if len(batch.Resources) == 0 && len(batch.Logs) == 0 {
 		return
 	}
-	s.enqueue(writerMsg{ctx: context.WithoutCancel(ctx), enqueuedAt: time.Now(), kind: msgLogs, logs: batch}, "logs")
+	s.enqueue(writerMsg{ctx: context.WithoutCancel(ctx), enqueuedAt: time.Now(), kind: msgLogs, logs: batch})
 }
 
 // enqueue submits msg to the writer, dropping it (with a warning) if the
 // queue is full. This is the same backpressure policy internal/websocket's
 // hub applies: a slow/stuck writer degrades ingest by dropping the newest
 // data rather than blocking the OTLP receiver pipeline.
-func (s *Storage) enqueue(msg writerMsg, what string) {
+func (s *Storage) enqueue(msg writerMsg) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.closed {
@@ -404,9 +406,10 @@ func (s *Storage) enqueue(msg writerMsg, what string) {
 	}
 	select {
 	case s.queue <- msg:
+		s.writeStats[msg.kind].accepted.Add(1)
 	default:
-		s.recordQueueDrop(context.Background(), "write", what)
-		slog.Warn("storage: write queue full, dropping batch", "signal", what)
+		s.writeStats[msg.kind].drop()
+		slog.WarnContext(msg.ctx, "storage: write queue full, dropping batch", "signal", writerMsgSignal(msg.kind))
 	}
 }
 
@@ -584,8 +587,8 @@ func (s *Storage) dispatchCommit(ctx context.Context, ev CommitEvent) {
 	select {
 	case s.commitCh <- commitJob{ctx: ctx, enqueuedAt: time.Now(), ev: ev}:
 	default:
-		s.recordQueueDrop(context.Background(), "commit", signalKindName(ev.Kind))
-		slog.Warn("storage: commit event queue full, dropping broadcast", "kind", ev.Kind)
+		s.commitDrops[ev.Kind].Add(1)
+		slog.WarnContext(ctx, "storage: commit event queue full, dropping broadcast", "kind", ev.Kind)
 	}
 }
 

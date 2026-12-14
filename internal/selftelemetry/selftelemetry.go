@@ -3,11 +3,13 @@ package selftelemetry
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/ptrace"
+	"go.opentelemetry.io/contrib/bridges/otelslog"
 	"go.opentelemetry.io/contrib/instrumentation/runtime"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -95,84 +97,134 @@ func LogsAreInternal(ld plog.Logs) bool {
 	return true
 }
 
-// Result holds the providers created by Setup.
-type Result struct {
-	LoggerProvider *sdklog.LoggerProvider
-	Shutdown       func(context.Context) error
+type Options struct {
+	Metrics       bool
+	Interval      time.Duration
+	Runtime       bool
+	Traces        bool
+	SamplingRatio *float64
+	Logs          bool
+	Level         slog.Level
 }
 
-// Setup initializes OTel SDK providers that export telemetry back to
-// otelop's own OTLP gRPC endpoint.
-func Setup(ctx context.Context, endpoint string) (*Result, error) {
+type Result struct {
+	LogHandler slog.Handler
+	Shutdown   func(context.Context) error
+}
+
+// Setup publishes providers only after all enabled signals are ready.
+func Setup(ctx context.Context, endpoint string, opts Options) (*Result, error) {
 	res, err := newResource(ctx)
 	if err != nil {
 		return nil, err
 	}
-
-	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
-		propagation.TraceContext{},
-		propagation.Baggage{},
-	))
-
-	// TracerProvider
-	traceExp, err := otlptracegrpc.New(ctx,
-		otlptracegrpc.WithEndpoint(endpoint),
-		otlptracegrpc.WithInsecure(),
-	)
-	if err != nil {
-		return nil, err
+	var tp *sdktrace.TracerProvider
+	var mp *sdkmetric.MeterProvider
+	var lp *sdklog.LoggerProvider
+	shutdown := func(ctx context.Context) error {
+		var errs []error
+		if tp != nil {
+			errs = append(errs, tp.Shutdown(ctx))
+		}
+		if mp != nil {
+			errs = append(errs, mp.Shutdown(ctx))
+		}
+		if lp != nil {
+			errs = append(errs, lp.Shutdown(ctx))
+		}
+		return errors.Join(errs...)
 	}
-
-	tp := sdktrace.NewTracerProvider(
-		sdktrace.WithBatcher(traceExp),
-		sdktrace.WithResource(res),
-	)
-	otel.SetTracerProvider(tp)
-
-	// MeterProvider
-	metricExp, err := otlpmetricgrpc.New(ctx,
-		otlpmetricgrpc.WithEndpoint(endpoint),
-		otlpmetricgrpc.WithInsecure(),
-		otlpmetricgrpc.WithTemporalitySelector(selfTelemetryTemporality),
-	)
-	if err != nil {
-		return nil, err
+	if opts.Traces {
+		exp, err := otlptracegrpc.New(ctx, otlptracegrpc.WithEndpoint(endpoint), otlptracegrpc.WithInsecure())
+		if err != nil {
+			return nil, err
+		}
+		options := []sdktrace.TracerProviderOption{sdktrace.WithBatcher(exp), sdktrace.WithResource(res)}
+		// WithSampler overrides OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG.
+		if opts.SamplingRatio != nil {
+			options = append(options, sdktrace.WithSampler(traceSampler(*opts.SamplingRatio)))
+		}
+		tp = sdktrace.NewTracerProvider(options...)
 	}
-
-	mp := sdkmetric.NewMeterProvider(
-		sdkmetric.WithReader(sdkmetric.NewPeriodicReader(metricExp,
-			sdkmetric.WithInterval(10*time.Second),
-		)),
-		sdkmetric.WithResource(res),
-		sdkmetric.WithView(durationHistogramView()),
-	)
-	otel.SetMeterProvider(mp)
-
-	// LoggerProvider
-	logExp, err := otlploggrpc.New(ctx,
-		otlploggrpc.WithEndpoint(endpoint),
-		otlploggrpc.WithInsecure(),
-	)
-	if err != nil {
-		return nil, err
+	if opts.Metrics {
+		exp, err := otlpmetricgrpc.New(
+			ctx,
+			otlpmetricgrpc.WithEndpoint(endpoint),
+			otlpmetricgrpc.WithInsecure(),
+			otlpmetricgrpc.WithTemporalitySelector(selfTelemetryTemporality),
+		)
+		if err != nil {
+			return nil, errors.Join(err, shutdown(ctx))
+		}
+		mp = sdkmetric.NewMeterProvider(
+			sdkmetric.WithReader(sdkmetric.NewPeriodicReader(exp, sdkmetric.WithInterval(opts.Interval))),
+			sdkmetric.WithResource(res),
+			sdkmetric.WithView(durationHistogramView()),
+		)
+		if opts.Runtime {
+			if err := runtime.Start(runtime.WithMeterProvider(mp)); err != nil {
+				return nil, errors.Join(err, shutdown(ctx))
+			}
+		}
 	}
-
-	lp := sdklog.NewLoggerProvider(
-		sdklog.WithProcessor(sdklog.NewBatchProcessor(logExp)),
-		sdklog.WithResource(res),
-	)
-
-	// Go runtime metrics (memory, GC, goroutines, etc.)
-	if err := runtime.Start(); err != nil {
-		return nil, err
+	result := &Result{}
+	if opts.Logs {
+		exp, err := otlploggrpc.New(ctx, otlploggrpc.WithEndpoint(endpoint), otlploggrpc.WithInsecure())
+		if err != nil {
+			return nil, errors.Join(err, shutdown(ctx))
+		}
+		lp = sdklog.NewLoggerProvider(
+			sdklog.WithProcessor(sdklog.NewBatchProcessor(exp)),
+			sdklog.WithResource(res),
+		)
+		result.LogHandler = logHandler{otelslog.NewHandler("otelop", otelslog.WithLoggerProvider(lp)), opts.Level}
 	}
+	prevTP, prevMP, prevProp := otel.GetTracerProvider(), otel.GetMeterProvider(), otel.GetTextMapPropagator()
+	if tp != nil {
+		otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
+			propagation.TraceContext{},
+			propagation.Baggage{},
+		))
+		otel.SetTracerProvider(tp)
+	}
+	if mp != nil {
+		otel.SetMeterProvider(mp)
+	}
+	result.Shutdown = func(ctx context.Context) error {
+		if tp != nil {
+			otel.SetTracerProvider(prevTP)
+			otel.SetTextMapPropagator(prevProp)
+		}
+		if mp != nil {
+			otel.SetMeterProvider(prevMP)
+		}
+		return shutdown(ctx)
+	}
+	return result, nil
+}
 
-	return &Result{
-		LoggerProvider: lp,
-		Shutdown: func(ctx context.Context) error {
-			return errors.Join(tp.Shutdown(ctx), mp.Shutdown(ctx), lp.Shutdown(ctx))
-		},
-	}, nil
+func traceSampler(ratio float64) sdktrace.Sampler {
+	return sdktrace.ParentBased(sdktrace.TraceIDRatioBased(ratio))
+}
+
+// Filter only the OTLP branch so stderr keeps its independent threshold.
+type logHandler struct {
+	slog.Handler
+	level slog.Level
+}
+
+func (h logHandler) Enabled(ctx context.Context, level slog.Level) bool {
+	return level >= h.level && !TracingSuppressed(ctx) && h.Handler.Enabled(ctx, level)
+}
+
+func (h logHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	h.Handler = h.Handler.WithAttrs(attrs)
+	return h
+}
+
+func (h logHandler) WithGroup(name string) slog.Handler {
+	h.Handler = h.Handler.WithGroup(name)
+	return h
 }
 
 // selfTelemetryTemporality exports duration histograms as independent
