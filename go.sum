@@ -350,6 +350,8 @@ go.opentelemetry.io/collector/internal/fanoutconsumer v0.167.0 h1:suxH6wNIVJAP04
 go.opentelemetry.io/collector/internal/fanoutconsumer v0.167.0/go.mod h1:MzJ5j0T2BRl8PdoG53Yxp/2HnPrQOF4TIoK+E6jq9GY=
 go.opentelemetry.io/collector/internal/sharedcomponent v0.166.0 h1:0GcYuyMZwfeAJKaQbPA660uWgGPtKdmn2yqwvWV41WQ=
 go.opentelemetry.io/collector/internal/sharedcomponent v0.166.0/go.mod h1:X1J+Wtdu7IK6PDuBO+916rrkFh5zCeC5OjAtKhBtzz0=
+go.opentelemetry.io/collector/internal/sharedcomponent v0.167.0 h1:tu+hWWQmF7OBEp5gaKraljsIUgh+BsQmdmMsk2y2Gik=
+go.opentelemetry.io/collector/internal/sharedcomponent v0.167.0/go.mod h1:YYWRnjC0aw9XsbdWSxfs1yspktb2pZNzGH7bcConbM0=
 go.opentelemetry.io/collector/internal/statusutil v0.167.0 h1:d+Ui7K/rXgSJNwH3o310vZlsMHMiV0qZ++gMCzEt4pc=
 go.opentelemetry.io/collector/internal/statusutil v0.167.0/go.mod h1:XYE1fCaJAMWb3/bp5/JFYHGyPQwmzCE4YPKMOb2zheA=
 go.opentelemetry.io/collector/internal/telemetry v0.167.0 h1:qdzhCTath8T1UJf/LZ9b4Gl0zWBjRLG/50bjAaKMotk=
@@ -382,10 +384,16 @@ go.opentelemetry.io/collector/receiver v1.73.0 h1:WFYD2UN18T5HHgh+XYVREBBj7XtKbp
 go.opentelemetry.io/collector/receiver v1.73.0/go.mod h1:osymeANdWqjEIDMptX7xq8TRdKRWwhOGLKK6q+JPpu0=
 go.opentelemetry.io/collector/receiver/otlpreceiver v0.166.0 h1:FOR0nStJZn45MtcfAfxMd9WiVUP2a3x86CnbNk8/eS0=
 go.opentelemetry.io/collector/receiver/otlpreceiver v0.166.0/go.mod h1:82/3/9PUfn51XanL+XhfTL4lM3oE+STkNB5EuKHYZnE=
+go.opentelemetry.io/collector/receiver/otlpreceiver v1.73.0 h1:tQlh/Ga9tXkU2QuIgxO9v5j+/LzsBAjxcI2AkVLh7zs=
+go.opentelemetry.io/collector/receiver/otlpreceiver v1.73.0/go.mod h1:bXomZKS56htO5dejmQx8wHJFWOHzl+AC50x7n4bZGc4=
 go.opentelemetry.io/collector/receiver/receiverhelper v0.166.0 h1:zlR4KEI3DgEiGtLQ3AFXAa1iWhulySzxsz3S/kWhJP0=
 go.opentelemetry.io/collector/receiver/receiverhelper v0.166.0/go.mod h1:I6QVvo33bc/oA4dllOT0rWVCTOTwqQN2WN7LgLlf8vA=
+go.opentelemetry.io/collector/receiver/receiverhelper v0.167.0 h1:88Mf/o0EbcFexH1ZJYcMBIDnQrwIF2kZWQ964xEXBRA=
+go.opentelemetry.io/collector/receiver/receiverhelper v0.167.0/go.mod h1:GtUkWni2Z9eaDqcEHu5eRMYgNiS7ekjAOncRMqLTJBs=
 go.opentelemetry.io/collector/receiver/receiverhelper/xreceiverhelper v0.166.0 h1:cBIKvd3r4nCet2YeE3LJmGkP2A9tkGs5mQOwSgLso3g=
 go.opentelemetry.io/collector/receiver/receiverhelper/xreceiverhelper v0.166.0/go.mod h1:CMnA/nsxWeEN4i87UukbiYS4/SoLjsjI+nqgELaACEA=
+go.opentelemetry.io/collector/receiver/receiverhelper/xreceiverhelper v0.167.0 h1:+dUGAcKE+YcAqWRrWukhhbCddI/mwGU7K5yX1yhrX6Y=
+go.opentelemetry.io/collector/receiver/receiverhelper/xreceiverhelper v0.167.0/go.mod h1:lbMJA4ljqh40l6xFrYqf9H2y9ZtoKGWYEw3F93vPsl4=
 go.opentelemetry.io/collector/receiver/receivertest v0.167.0 h1:Xk1NiZF/oZIqIs4dsUXl28kIHzlErzMe/mY7OXbar7o=
 go.opentelemetry.io/collector/receiver/receivertest v0.167.0/go.mod h1:AgPXmy/QvEv428U0ZG832eo8fXN9epqVcbfIKBvVBt8=
 go.opentelemetry.io/collector/receiver/xreceiver v0.167.0 h1:3m6A+rDM6onYziNG9tEHjTftuVypnaW1JAlV61NVCzY=
