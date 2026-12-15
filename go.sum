@@ -230,8 +230,8 @@ github.com/tklauser/go-sysconf v0.4.0/go.mod h1:8mTNWyog7H+MpKijp4VmKJAd2bbYQ2zu
 github.com/tklauser/numcpus v0.12.0 h1:NR85qdvHA9pFse3x3weVZ0r0ST8R6l5RHbZrlRaqob4=
 github.com/tklauser/numcpus v0.12.0/go.mod h1:ABHeXzJnr/qqwguhClkZKT1/8VABcYrsyUiUGobwWJg=
 github.com/ulikunitz/xz v0.5.11/go.mod h1:nbz6k7qbPmH4IRqmfOplQw/tblSgqTqBwxkY0oWt/14=
-github.com/urfave/cli/v3 v3.14.0 h1:a8414NQlHJs0c/iBsulKLzlES0n/lEAskbL2LKpU4/s=
-github.com/urfave/cli/v3 v3.14.0/go.mod h1:vXn6HxPNccJSzQr2QvwVncOKrgYGIHU0HY5h8B2nQj4=
+github.com/urfave/cli/v3 v3.15.0 h1:GQVZRC5zHFmR+Rnn2nziNfRT7/8SItu4GtRxynsGdeM=
+github.com/urfave/cli/v3 v3.15.0/go.mod h1:46u8vEChwARuHoD5yXzYNOFNgcle005IZDuzevnAdvo=
 github.com/valyala/gozstd v1.20.1 h1:xPnnnvjmaDDitMFfDxmQ4vpx0+3CdTg2o3lALvXTU/g=
 github.com/valyala/gozstd v1.20.1/go.mod h1:y5Ew47GLlP37EkTB+B4s7r6A5rdaeB7ftbl9zoYiIPQ=
 github.com/x448/float16 v0.8.4 h1:qLwI1I70+NjRFUR3zs1JPUCgaCXSh3SW62uAKT1mSBM=
@@ -348,8 +348,6 @@ go.opentelemetry.io/collector/internal/componentalias v0.167.0 h1:aeRL+sXs4TMoFz
 go.opentelemetry.io/collector/internal/componentalias v0.167.0/go.mod h1:mnE0EjVbcwVLma5jvn8se3uuROtw1qh+iRScPWuLdwM=
 go.opentelemetry.io/collector/internal/fanoutconsumer v0.167.0 h1:suxH6wNIVJAP04EWgcl9PxPqkDGFzNju7BgWxN5DLig=
 go.opentelemetry.io/collector/internal/fanoutconsumer v0.167.0/go.mod h1:MzJ5j0T2BRl8PdoG53Yxp/2HnPrQOF4TIoK+E6jq9GY=
-go.opentelemetry.io/collector/internal/sharedcomponent v0.166.0 h1:0GcYuyMZwfeAJKaQbPA660uWgGPtKdmn2yqwvWV41WQ=
-go.opentelemetry.io/collector/internal/sharedcomponent v0.166.0/go.mod h1:X1J+Wtdu7IK6PDuBO+916rrkFh5zCeC5OjAtKhBtzz0=
 go.opentelemetry.io/collector/internal/sharedcomponent v0.167.0 h1:tu+hWWQmF7OBEp5gaKraljsIUgh+BsQmdmMsk2y2Gik=
 go.opentelemetry.io/collector/internal/sharedcomponent v0.167.0/go.mod h1:YYWRnjC0aw9XsbdWSxfs1yspktb2pZNzGH7bcConbM0=
 go.opentelemetry.io/collector/internal/statusutil v0.167.0 h1:d+Ui7K/rXgSJNwH3o310vZlsMHMiV0qZ++gMCzEt4pc=
@@ -382,16 +380,10 @@ go.opentelemetry.io/collector/processor/xprocessor v0.167.0 h1:T07G6uFQMImHm+/7G
 go.opentelemetry.io/collector/processor/xprocessor v0.167.0/go.mod h1:IsA1+Tsc8sqy+z2/61e1A6liQB0z6r9YAbOsCg1QKKA=
 go.opentelemetry.io/collector/receiver v1.73.0 h1:WFYD2UN18T5HHgh+XYVREBBj7XtKbpycJPXiqCMNHmA=
 go.opentelemetry.io/collector/receiver v1.73.0/go.mod h1:osymeANdWqjEIDMptX7xq8TRdKRWwhOGLKK6q+JPpu0=
-go.opentelemetry.io/collector/receiver/otlpreceiver v0.166.0 h1:FOR0nStJZn45MtcfAfxMd9WiVUP2a3x86CnbNk8/eS0=
-go.opentelemetry.io/collector/receiver/otlpreceiver v0.166.0/go.mod h1:82/3/9PUfn51XanL+XhfTL4lM3oE+STkNB5EuKHYZnE=
 go.opentelemetry.io/collector/receiver/otlpreceiver v1.73.0 h1:tQlh/Ga9tXkU2QuIgxO9v5j+/LzsBAjxcI2AkVLh7zs=
 go.opentelemetry.io/collector/receiver/otlpreceiver v1.73.0/go.mod h1:bXomZKS56htO5dejmQx8wHJFWOHzl+AC50x7n4bZGc4=
-go.opentelemetry.io/collector/receiver/receiverhelper v0.166.0 h1:zlR4KEI3DgEiGtLQ3AFXAa1iWhulySzxsz3S/kWhJP0=
-go.opentelemetry.io/collector/receiver/receiverhelper v0.166.0/go.mod h1:I6QVvo33bc/oA4dllOT0rWVCTOTwqQN2WN7LgLlf8vA=
 go.opentelemetry.io/collector/receiver/receiverhelper v0.167.0 h1:88Mf/o0EbcFexH1ZJYcMBIDnQrwIF2kZWQ964xEXBRA=
 go.opentelemetry.io/collector/receiver/receiverhelper v0.167.0/go.mod h1:GtUkWni2Z9eaDqcEHu5eRMYgNiS7ekjAOncRMqLTJBs=
-go.opentelemetry.io/collector/receiver/receiverhelper/xreceiverhelper v0.166.0 h1:cBIKvd3r4nCet2YeE3LJmGkP2A9tkGs5mQOwSgLso3g=
-go.opentelemetry.io/collector/receiver/receiverhelper/xreceiverhelper v0.166.0/go.mod h1:CMnA/nsxWeEN4i87UukbiYS4/SoLjsjI+nqgELaACEA=
 go.opentelemetry.io/collector/receiver/receiverhelper/xreceiverhelper v0.167.0 h1:+dUGAcKE+YcAqWRrWukhhbCddI/mwGU7K5yX1yhrX6Y=
 go.opentelemetry.io/collector/receiver/receiverhelper/xreceiverhelper v0.167.0/go.mod h1:lbMJA4ljqh40l6xFrYqf9H2y9ZtoKGWYEw3F93vPsl4=
 go.opentelemetry.io/collector/receiver/receivertest v0.167.0 h1:Xk1NiZF/oZIqIs4dsUXl28kIHzlErzMe/mY7OXbar7o=
