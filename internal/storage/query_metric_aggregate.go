@@ -311,7 +311,7 @@ func (s *Storage) metricAggregatePercentiles(ctx context.Context, serviceName, m
 				accumulator = newDistributionAccumulator()
 				accumulators[key] = accumulator
 			}
-			accumulator.add(point, previous, pointCounts(point))
+			accumulator.add(point, previous)
 		}
 		previous = point
 	}

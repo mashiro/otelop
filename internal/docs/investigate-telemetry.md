@@ -516,6 +516,14 @@ Interpret point fields by metric type:
 | Sum | A delta Sum is already an interval value. A cumulative monotonic Sum is delta-derived. A cumulative non-monotonic Sum is returned as its source value. | For a monotonic Sum, `cumulative` is the exporter total for cumulative input. Delta-input totals are window-dependent as described below. |
 | Histogram, Summary, ExponentialHistogram | Interval arithmetic mean (`sum / count`), or `0` when no average can be derived. Inspect `count` and `sum` before interpreting zero. | `count` and `sum` are interval deltas. `min` and `max` are sender-reported point extrema and are not delta-derived. |
 
+A delta-derived value is the difference from the previous observation of the
+same series. When the series restarted in between, the observation is
+returned whole instead. A restart shows as a changed start timestamp or as a
+value or count lower than the previous one. For a histogram it also shows in
+the buckets: one that holds fewer observations than before, an
+ExponentialHistogram scale that went up, or a zero threshold that went down.
+A distribution's `sum` follows its `count` in this.
+
 For delta-temporality inputs, cumulative fields are window-dependent. The
 running total starts at the selected GraphQL time window, so do not interpret
 it as a retained-lifetime total. For cumulative-temporality inputs, cumulative
@@ -578,8 +586,15 @@ For Histogram and ExponentialHistogram metrics, aggregate points also carry
 counts, equal to `metricDistributionStats` over that bucket's window. They are
 null for other types and for a bucket without observations.
 
-A series missing a requested `groupBy` attribute contributes to the empty
-string (`""`) group instead of being dropped.
+A cumulative histogram is differenced bucket by bucket. For an
+ExponentialHistogram the previous observation is first merged down to the
+scale of the current one, so a sender that lowers its scale or changes its
+bucket range loses nothing. When the current observation has a larger zero
+threshold, the buckets under it count as part of the zero bucket; a threshold
+inside a bucket the previous observation occupies is raised to the end of
+that bucket. Explicit bounds that changed without a restart cannot be
+subtracted: that observation is left out of the percentiles while `count`
+and `sum` still include it.
 
 Both `metricAggregate` and `metricDistributionStats` accept an optional
 `search` in the `metrics` search grammar, for example
@@ -612,6 +627,9 @@ empty `groupValues`; with `groupBy`, `groupValues` is filled and `attributes`
 is empty. `groupBy: []` returns one group for the whole metric, with both
 empty. Summary quantiles cannot be merged
 across points or attribute series, so a Summary metric returns no groups.
+`count` and `mean` cover the observations `metricPoints` reports for the same
+window. Percentiles are null when none of them came with buckets that could
+be differenced.
 Percentiles are estimates interpolated from the sender's retained bucket
 boundaries; coarse bucket layouts produce coarse estimates, not exact observed
 values, and can look inconsistent with independently reduced `min` or `max`.
