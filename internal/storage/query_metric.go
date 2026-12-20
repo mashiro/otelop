@@ -318,7 +318,7 @@ targets AS (
 	FROM selected x JOIN metric_series s USING (service_name, metric_name)
 	GROUP BY s.service_name, s.metric_name
 ), recent_points AS (
-	SELECT p.series_key, p.id, p.ts, p.value_double, p.value_int, p.count, p.sum
+	SELECT ` + latestPointColumnsSQL + `
 	FROM targets t JOIN metric_points p USING (series_key)
 	WHERE p.ts >= make_timestamp_ns(?)
 	QUALIFY row_number() OVER (PARTITION BY p.series_key ORDER BY p.ts DESC, p.id DESC) <= 2
@@ -326,40 +326,23 @@ targets AS (
 	SELECT series_key FROM targets
 	ANTI JOIN (SELECT series_key FROM recent_points GROUP BY series_key HAVING count(*) >= 2) USING (series_key)
 ), older_points AS (
-	SELECT p.series_key, p.id, p.ts, p.value_double, p.value_int, p.count, p.sum
+	SELECT ` + latestPointColumnsSQL + `
 	FROM short_series t JOIN metric_points p USING (series_key)
 	WHERE p.ts < make_timestamp_ns(?)
 	QUALIFY row_number() OVER (PARTITION BY p.series_key ORDER BY p.ts DESC, p.id DESC) <= 2
 ), points AS (
-	SELECT t.service_name, t.metric_name, p.series_key, p.ts,
-		coalesce(p.value_double, cast(p.value_int AS DOUBLE)) AS value,
-		cast(p.count AS DOUBLE) AS count, p.sum,
-		s.metric_type, s.temporality, s.is_monotonic
+	SELECT p.*, s.metric_type, s.temporality, s.is_monotonic, NULL::VARCHAR AS attrs_json
 	FROM (SELECT * FROM recent_points UNION ALL SELECT * FROM older_points) p
-	JOIN targets t USING (series_key) JOIN metric_series s USING (series_key)
+	JOIN metric_series s USING (series_key)
 	QUALIFY row_number() OVER (PARTITION BY p.series_key ORDER BY p.ts DESC, p.id DESC) <= 2
 ),
-derived AS (
-	SELECT *,
-		CASE WHEN metric_type = 'Sum' AND temporality = 'cumulative' AND is_monotonic
-			THEN CASE WHEN lag(value) OVER w IS NULL THEN NULL
-				WHEN value < lag(value) OVER w THEN value ELSE value - lag(value) OVER w END
-			ELSE value END AS scalar_value,
-		CASE WHEN temporality = 'cumulative'
-			THEN CASE WHEN lag(count) OVER w IS NULL THEN NULL
-				WHEN count < lag(count) OVER w THEN count ELSE count - lag(count) OVER w END
-			ELSE count END AS count_delta,
-		CASE WHEN temporality = 'cumulative'
-			THEN CASE WHEN lag(sum) OVER w IS NULL THEN NULL
-				WHEN sum < lag(sum) OVER w THEN sum ELSE sum - lag(sum) OVER w END
-			ELSE sum END AS sum_delta
-	FROM points WINDOW w AS (PARTITION BY series_key ORDER BY ts)
-)
-SELECT service_name, metric_name,
-	CASE WHEN metric_type IN ` + distributionTypesSQL + `
-		THEN CASE WHEN sum_delta IS NULL OR count_delta IS NULL OR count_delta <= 0 THEN NULL ELSE sum_delta / count_delta END
-		ELSE scalar_value END AS latest_value
-FROM derived QUALIFY row_number() OVER (PARTITION BY service_name, metric_name ORDER BY ts DESC) = 1`
+` + metricDerivedFormula + `
+SELECT t.service_name, t.metric_name,
+	CASE WHEN d.metric_type IN ` + distributionTypesSQL + `
+		THEN CASE WHEN d.sum_delta IS NULL OR d.count_delta IS NULL OR d.count_delta <= 0 THEN NULL ELSE d.sum_delta / d.count_delta END
+		ELSE d.scalar_value END AS latest_value
+FROM derived d JOIN targets t USING (series_key)
+QUALIFY row_number() OVER (PARTITION BY t.service_name, t.metric_name ORDER BY d.ts DESC) = 1`
 	// The two newest observations are taken from a constant recent range so
 	// DuckDB can skip older row groups; any range [L, ∞) holding two of a
 	// series' points holds its newest two, and series with fewer fall back
@@ -433,6 +416,12 @@ const pointBucketsSQL = `CASE WHEN p.histogram_layout_hash IS NULL THEN NULL ELS
 		'negative_offset': cast(coalesce(p.negative_offset, 0) AS BIGINT),
 		'negative': coalesce(p.negative_bucket_counts, [])
 	} END`
+
+// latestPointColumnsSQL selects, from a metric_points row p, the columns
+// metricDerivedFormula reads, for the metrics page's latest-value query.
+const latestPointColumnsSQL = `0 AS request_index, p.id, p.series_key, p.ts, p.start_ts,
+		coalesce(p.value_double, cast(p.value_int AS DOUBLE)) AS value,
+		cast(p.count AS DOUBLE) AS count, p.sum, p.min, p.max, ` + pointBucketsSQL + ` AS buckets`
 
 // sliceSumSQL sums list's elements at the zero-based positions first to last,
 // both inclusive, of which any may lie outside the list.
@@ -538,7 +527,8 @@ var bucketsResetSQL = `CASE
 // derivation. A distribution's sum takes the reset decision of its count, as
 // distributionAccumulator.add does, so the two describe the same
 // observations and a sum that legitimately goes down (negative observations)
-// is not mistaken for a reset.
+// is not mistaken for a reset. The sum is optional, so a restarted point's
+// sum stands whether or not its predecessor carried one.
 var metricDerivedFormula = `
 lagged AS (
 	SELECT *, lag(buckets) OVER w AS prev_buckets
@@ -610,7 +600,7 @@ derived AS (
 		END AS count_cumulative,
 		CASE
 			WHEN temporality = 'cumulative' THEN
-				CASE WHEN lag(sum) OVER w IS NULL THEN NULL
+				CASE WHEN lag(ts) OVER w IS NULL THEN NULL
 				     WHEN start_ts <> lag(start_ts) OVER w OR count < lag(count) OVER w OR buckets_reset THEN sum
 				     ELSE sum - lag(sum) OVER w END
 			ELSE sum
