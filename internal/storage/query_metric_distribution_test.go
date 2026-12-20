@@ -2,7 +2,9 @@ package storage
 
 import (
 	"context"
+	"database/sql"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -215,5 +217,156 @@ func TestMetricDistributionStats_CumulativePredecessorAtAnyDistance(t *testing.T
 				t.Fatalf("series = %+v, want one group whose count is the delta (3) against the predecessor", series)
 			}
 		})
+	}
+}
+
+func TestDifferenceBuckets_MergesBucketsUnderTheLargerZeroThreshold(t *testing.T) {
+	exponential := func(scale int64, threshold float64, negativeOffset, positiveOffset int64, negative []uint64, zero uint64, positive []uint64) *histogramPoint {
+		return &histogramPoint{
+			kind:           "exponential",
+			layoutHash:     sql.Null[uint64]{V: uint64(scale) ^ math.Float64bits(threshold), Valid: true},
+			scale:          sql.NullInt64{Int64: scale, Valid: true},
+			zeroThreshold:  sql.NullFloat64{Float64: threshold, Valid: true},
+			zeroCount:      sql.Null[uint64]{V: zero, Valid: true},
+			negativeOffset: sql.NullInt64{Int64: negativeOffset, Valid: true},
+			negativeCounts: negative,
+			positiveOffset: sql.NullInt64{Int64: positiveOffset, Valid: true},
+			positiveCounts: positive,
+		}
+	}
+	for _, tc := range []struct {
+		name            string
+		point, previous *histogramPoint
+		threshold       float64
+		counts          []uint64
+	}{
+		{
+			// Scale 0: the negative buckets end at magnitudes 0.5, 1 and 2, the
+			// positive ones at 1 and 2. Everything up to 1 is in point's zero count.
+			name:      "both sides",
+			previous:  exponential(0, 0, -2, -1, []uint64{1, 2, 3}, 1, []uint64{4, 5}),
+			point:     exponential(0, 1, 0, 0, []uint64{5}, 9, []uint64{5}),
+			threshold: 1,
+			counts:    []uint64{2, 1, 0},
+		},
+		{
+			// Scale 1: 1.2 lies inside the bucket (1, sqrt 2], which holds
+			// observations, so the comparison is made up to sqrt 2.
+			name:      "inside an occupied bucket",
+			previous:  exponential(1, 0, 0, 0, nil, 0, []uint64{3, 1}),
+			point:     exponential(1, 1.2, 0, 0, nil, 1, []uint64{4, 1}),
+			threshold: math.Sqrt2,
+			counts:    []uint64{2, 0, 0},
+		},
+		{
+			// Only the point that already has the threshold holds observations
+			// in (1, sqrt 2]. They are above 1.2 by its own account, so 1.2 stands.
+			name:      "inside a bucket only the wider point occupies",
+			previous:  exponential(1, 0, 0, 1, nil, 2, []uint64{3}),
+			point:     exponential(1, 1.2, 0, 0, nil, 2, []uint64{1, 3}),
+			threshold: 1.2,
+			counts:    []uint64{0, 1, 0},
+		},
+		{
+			// Nothing was recorded in (1, sqrt 2], so 1.2 stands.
+			name:      "inside an empty bucket",
+			previous:  exponential(1, 0, 0, -1, nil, 0, []uint64{3, 0, 1}),
+			point:     exponential(1, 1.2, 0, 1, nil, 4, []uint64{2}),
+			threshold: 1.2,
+			counts:    []uint64{1, 1},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			layout, counts, _ := differenceBuckets(tc.point, tc.previous)
+			if layout == nil {
+				t.Fatal("buckets were not differenced")
+			}
+			if layout.zeroThreshold.Float64 != tc.threshold {
+				t.Errorf("zero threshold = %v, want %v", layout.zeroThreshold.Float64, tc.threshold)
+			}
+			if !slices.Equal(counts, tc.counts) {
+				t.Errorf("counts = %v, want %v", counts, tc.counts)
+			}
+		})
+	}
+
+	if layout, _, reset := differenceBuckets(exponential(0, 1, 0, 0, nil, 1, nil), exponential(0, -1, 0, 0, nil, 1, nil)); layout != nil || reset {
+		t.Errorf("a negative zero threshold: differenced = %v, reset = %v, want neither", layout != nil, reset)
+	}
+	// A zero count cannot be split, so a stream that goes on does not lower
+	// its threshold.
+	if layout, _, reset := differenceBuckets(exponential(0, 0, 0, -1, nil, 9, []uint64{1, 4}), exponential(0, 1, 0, 0, nil, 9, []uint64{4})); layout != nil || !reset {
+		t.Errorf("a lowered zero threshold: differenced = %v, reset = %v, want a reset", layout != nil, reset)
+	}
+}
+
+func TestDifferenceBuckets_AlignsBothSidesAtTheLowerScale(t *testing.T) {
+	exponential := func(scale, negativeOffset, positiveOffset int64, negative []uint64, zero uint64, positive []uint64) *histogramPoint {
+		return &histogramPoint{
+			kind:           "exponential",
+			layoutHash:     sql.Null[uint64]{V: uint64(scale), Valid: true},
+			scale:          sql.NullInt64{Int64: scale, Valid: true},
+			zeroThreshold:  sql.NullFloat64{Valid: true},
+			zeroCount:      sql.Null[uint64]{V: zero, Valid: true},
+			negativeOffset: sql.NullInt64{Int64: negativeOffset, Valid: true},
+			negativeCounts: negative,
+			positiveOffset: sql.NullInt64{Int64: positiveOffset, Valid: true},
+			positiveCounts: positive,
+		}
+	}
+	// Negative buckets at indexes 4..7 and positive ones at -3..-2.
+	previous := exponential(3, 4, -3, []uint64{1, 2, 0, 4}, 5, []uint64{6, 7})
+	// One scale down they are indexes 2..3 and -2..-1; point's arrays start earlier.
+	point := exponential(2, 1, -2, []uint64{1, 3, 6}, 8, []uint64{6, 9, 2})
+
+	layout, counts, _ := differenceBuckets(point, previous)
+	if layout == nil {
+		t.Fatal("buckets were not differenced")
+	}
+	if layout.scale.Int64 != 2 || layout.negativeOffset.Int64 != 1 || layout.positiveOffset.Int64 != -2 {
+		t.Errorf("layout = scale %d, negative offset %d, positive offset %d, want 2, 1, -2",
+			layout.scale.Int64, layout.negativeOffset.Int64, layout.positiveOffset.Int64)
+	}
+	if want := []uint64{1, 0, 2, 3, 0, 2, 2}; !slices.Equal(counts, want) {
+		t.Errorf("counts = %v, want %v", counts, want)
+	}
+
+	for _, tc := range []struct {
+		name            string
+		point, previous *histogramPoint
+	}{
+		// Buckets cannot be split, so a stream that goes on does not raise its scale.
+		{"scale raised", exponential(3, 2, -4, []uint64{1, 0, 1, 2, 2, 4}, 8, []uint64{3, 3, 4, 5, 1, 1}),
+			exponential(2, 1, -2, []uint64{0, 3, 4}, 5, []uint64{6, 7, 0})},
+		{"an occupied previous bucket outside the point's range", exponential(2, 3, -2, []uint64{9}, 9, []uint64{9, 9}), previous},
+		{"a bucket with fewer observations", exponential(2, 1, -2, []uint64{1, 2, 6}, 8, []uint64{6, 9, 2}), previous},
+		{"a lower zero count", exponential(2, 1, -2, []uint64{1, 3, 6}, 4, []uint64{6, 9, 2}), previous},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if layout, _, reset := differenceBuckets(tc.point, tc.previous); layout != nil || !reset {
+				t.Errorf("differenced = %v, reset = %v, want a reset", layout != nil, reset)
+			}
+		})
+	}
+}
+
+func TestMetricPoints_HistogramSumMayDecreaseWithoutRestart(t *testing.T) {
+	s := openTestStorage(t, Options{})
+	ctx := context.Background()
+	base := time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC)
+	// Two more observations summing to -15: the count grows and the sum falls.
+	s.AddMetrics(ctx, explicitHistogram("m", pmetric.AggregationTemporalityCumulative, []uint64{2, 0, 0}, 10, 0, 0, base))
+	s.AddMetrics(ctx, explicitHistogram("m", pmetric.AggregationTemporalityCumulative, []uint64{4, 0, 0}, -5, 0, 0, base.Add(time.Minute)))
+	s.Sync()
+
+	points, err := s.MetricPoints(ctx, "svc", "m", base, base.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(points) != 2 || points[1].Count == nil || points[1].Sum == nil {
+		t.Fatalf("got %+v, want a second point with count and sum", points)
+	}
+	if *points[1].Count != 2 || *points[1].Sum != -15 {
+		t.Errorf("count delta = %v, sum delta = %v, want 2 and -15", *points[1].Count, *points[1].Sum)
 	}
 }

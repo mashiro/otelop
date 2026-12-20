@@ -124,7 +124,6 @@ func (s *Storage) MetricDistributionStats(ctx context.Context, serviceName, metr
 			point.groupAttributes = attributes
 		}
 
-		counts := pointCounts(point)
 		groupIdentity := any(point.groupValues)
 		if fullAttributes {
 			groupIdentity = point.groupAttributes
@@ -138,7 +137,7 @@ func (s *Storage) MetricDistributionStats(ctx context.Context, serviceName, metr
 			valuesByKey[key] = append([]string(nil), point.groupValues...)
 			attributesByKey[key] = point.groupAttributes
 		}
-		accumulator.add(point, previous, counts)
+		accumulator.add(point, previous)
 		previous = point
 	}
 	if err := rows.Err(); err != nil {
@@ -165,25 +164,31 @@ func (s *Storage) MetricDistributionStats(ctx context.Context, serviceName, metr
 	return result, nil
 }
 
-func (a *distributionAccumulator) add(point, previous *histogramPoint, counts []uint64) {
+// add accumulates what point adds to the window. A cumulative point adds the
+// growth since previous, the row read just before it: its count and sum by
+// the rule metricDerivedFormula's count_delta and sum_delta follow, so the
+// statistics always describe the observations the derived points do, and its
+// buckets when differenceBuckets can subtract them.
+func (a *distributionAccumulator) add(point, previous *histogramPoint) {
 	count := nullableUint64Float(point.count)
 	sum := nullableFloat(point.sum)
+	layout, counts := point, pointCounts(point)
 	if point.temporality == "cumulative" {
-		if previous == nil || previous.seriesKey != point.seriesKey ||
-			!point.layoutHash.Valid || !previous.layoutHash.Valid || point.layoutHash.V != previous.layoutHash.V {
+		if previous == nil || previous.seriesKey != point.seriesKey {
 			return
 		}
-		previousCounts := pointCounts(previous)
+		// A restarted stream is taken whole whatever layout it comes back
+		// with: an SDK starts over at its finest exponential scale.
 		reset := point.startTS.Valid && previous.startTS.Valid && !point.startTS.Time.Equal(previous.startTS.Time)
 		reset = reset || point.count.Valid && previous.count.Valid && point.count.V < previous.count.V
 		if !reset {
-			var ok bool
-			counts, ok = subtractCounts(counts, previousCounts)
-			if !ok {
-				counts = pointCounts(point)
-			} else {
+			var difference *histogramPoint
+			var differenced []uint64
+			difference, differenced, reset = differenceBuckets(point, previous)
+			if !reset {
 				count = subtractNullableUint64(point.count, previous.count)
 				sum = subtractNullable(point.sum, previous.sum)
+				layout, counts = difference, differenced
 			}
 		}
 	}
@@ -201,11 +206,13 @@ func (a *distributionAccumulator) add(point, previous *histogramPoint, counts []
 	// delta-derived for cumulative histograms.
 	a.minValue = minPointer(a.minValue, nullableFloat(point.min))
 	a.maxValue = maxPointer(a.maxValue, nullableFloat(point.max))
-	a.buckets = append(a.buckets, bucketsForPoint(point, counts)...)
+	if layout != nil {
+		a.buckets = append(a.buckets, bucketsForPoint(layout, counts)...)
+	}
 }
 
 func (a *distributionAccumulator) stats() *DistributionStats {
-	if a.totalCount <= 0 || len(a.buckets) == 0 {
+	if a.totalCount <= 0 {
 		return nil
 	}
 	stats := &DistributionStats{Count: int64(a.totalCount)}
@@ -419,6 +426,170 @@ func subtractCounts(current, previous []uint64) ([]uint64, bool) {
 		result[i] = current[i] - previous[i]
 	}
 	return result, true
+}
+
+// exponentialScaleLimit bounds the scales differenceBuckets and
+// bucketsResetSQL compare, so that a bucket index shifted between two of them
+// stays within 64 bits. The data model's scales lie well inside it.
+const exponentialScaleLimit = 30
+
+// differenceBuckets subtracts previous' buckets from point's. It returns the
+// layout the difference is in, as a point bucketsForPoint can read, and the
+// counts in pointCounts' order. The layout is nil when the buckets cannot be
+// subtracted, and reset then tells why: true when the buckets describe the
+// same ranges and point's cannot have grown out of previous', false when
+// they do not describe the same ranges.
+//
+// A stream that follows the data model never loses observations from a
+// bucket, raises its exponential scale or lowers its zero threshold without
+// starting over: buckets cannot be split, and neither can a zero count. Such
+// a point is the first of a restarted stream whose start timestamp and count
+// do not show it. The Collector's cumulativetodelta processor and Prometheus
+// read these the same way.
+//
+// Explicit histograms are compared when their bounds are equal. An
+// exponential one is merged down to its successor's scale first: buckets of
+// one scale map exactly into those of a lower one, so nothing is lost. An SDK
+// lowers the scale of a cumulative stream to fit a wider range. When the
+// successor has a larger zero threshold, both are brought to it by foldZero.
+func differenceBuckets(point, previous *histogramPoint) (layout *histogramPoint, counts []uint64, reset bool) {
+	if !point.layoutHash.Valid || !previous.layoutHash.Valid {
+		return nil, nil, false
+	}
+	if point.kind != "exponential" || previous.kind != "exponential" {
+		current, before := pointCounts(point), pointCounts(previous)
+		if point.layoutHash.V != previous.layoutHash.V || len(current) != len(before) {
+			return nil, nil, false
+		}
+		counts, ok := subtractCounts(current, before)
+		if !ok {
+			return nil, nil, true
+		}
+		return point, counts, false
+	}
+	if !point.scale.Valid || !previous.scale.Valid ||
+		point.scale.Int64 < -exponentialScaleLimit || point.scale.Int64 > exponentialScaleLimit ||
+		previous.scale.Int64 < -exponentialScaleLimit || previous.scale.Int64 > exponentialScaleLimit {
+		return nil, nil, false
+	}
+	threshold, earlier := point.zeroThreshold.Float64, previous.zeroThreshold.Float64
+	if !(threshold >= 0) || !(earlier >= 0) || math.IsInf(threshold, 1) {
+		return nil, nil, false
+	}
+	if point.scale.Int64 > previous.scale.Int64 || threshold < earlier {
+		return nil, nil, true
+	}
+	shift := uint64(previous.scale.Int64 - point.scale.Int64)
+	result := *point
+	current, before := *point, *previous
+	if threshold != earlier {
+		raised, cutoff := zeroFold(point.scale.Int64, threshold, previous, shift)
+		result.zeroThreshold = sql.NullFloat64{Float64: raised, Valid: true}
+		foldZero(&current, 0, cutoff)
+		foldZero(&before, shift, cutoff)
+	}
+	if current.zeroCount.V < before.zeroCount.V {
+		return nil, nil, true
+	}
+	side := func(current, before []uint64, offset, beforeOffset int64) ([]uint64, bool) {
+		aligned, ok := alignCounts(before, beforeOffset, shift, offset, len(current))
+		if !ok {
+			return nil, false
+		}
+		return subtractCounts(current, aligned)
+	}
+	negative, ok := side(current.negativeCounts, before.negativeCounts,
+		point.negativeOffset.Int64, previous.negativeOffset.Int64)
+	if !ok {
+		return nil, nil, true
+	}
+	positive, ok := side(current.positiveCounts, before.positiveCounts,
+		point.positiveOffset.Int64, previous.positiveOffset.Int64)
+	if !ok {
+		return nil, nil, true
+	}
+	result.negativeCounts, result.positiveCounts = negative, positive
+	counts = make([]uint64, 0, len(negative)+1+len(positive))
+	counts = append(counts, negative...)
+	counts = append(counts, current.zeroCount.V-before.zeroCount.V)
+	counts = append(counts, positive...)
+	return &result, counts, false
+}
+
+// zeroFold gives the zero bucket a point is compared with when it has a
+// larger zero threshold than previous: its threshold, and the index below
+// which buckets of scale are merged into it. The data model merges such
+// histograms at the larger threshold, with every bucket that ends at or
+// below it going into the zero bucket. The bucket at index i ends at
+// 2^((i+1)/2^scale), so those are the buckets below floor(log2(threshold) *
+// 2^scale). A threshold inside a bucket previous has observations in is
+// raised to the end of that bucket, which is then merged too: previous
+// cannot say which of them lie under the threshold. shift is how far
+// previous' scale is above scale.
+func zeroFold(scale int64, threshold float64, previous *histogramPoint, shift uint64) (float64, int64) {
+	position := math.Log2(threshold) * math.Ldexp(1, int(scale))
+	below := math.Floor(position)
+	cutoff := int64(below)
+	if position != below && occupiedAt(previous, shift, cutoff) {
+		cutoff++
+		base := math.Pow(2, math.Pow(2, -float64(scale)))
+		// bucketsForPoint's bound, so the zero bucket ends where the next begins.
+		threshold = math.Pow(base, float64(cutoff))
+	}
+	return threshold, cutoff
+}
+
+// occupiedAt reports whether p has observations in the bucket at index, on
+// either side of zero, once its scale is lowered by shift.
+func occupiedAt(p *histogramPoint, shift uint64, index int64) bool {
+	side := func(counts []uint64, offset int64) bool {
+		for i, count := range counts {
+			if count != 0 && (offset+int64(i))>>shift == index {
+				return true
+			}
+		}
+		return false
+	}
+	return side(p.negativeCounts, p.negativeOffset.Int64) || side(p.positiveCounts, p.positiveOffset.Int64)
+}
+
+// foldZero moves the observations of p's buckets that land below cutoff,
+// once its scale is lowered by shift, into its zero count.
+func foldZero(p *histogramPoint, shift uint64, cutoff int64) {
+	side := func(counts []uint64, offset int64) []uint64 {
+		kept := append([]uint64(nil), counts...)
+		for i, count := range kept {
+			if (offset+int64(i))>>shift < cutoff {
+				p.zeroCount.V += count
+				kept[i] = 0
+			}
+		}
+		return kept
+	}
+	p.negativeCounts = side(p.negativeCounts, p.negativeOffset.Int64)
+	p.positiveCounts = side(p.positiveCounts, p.positiveOffset.Int64)
+}
+
+// alignCounts re-lays exponential bucket counts that start at index
+// previousOffset as length buckets starting at index offset, at a scale
+// shift lower. Buckets are matched by index rather than by array position
+// because a point only carries the range of buckets it has observations
+// in, and that range moves and grows between exports. Lowering the scale by
+// one merges the buckets at indexes 2i and 2i+1 into index i. It reports
+// false when an occupied bucket has no place in the target range.
+func alignCounts(previous []uint64, previousOffset int64, shift uint64, offset int64, length int) ([]uint64, bool) {
+	aligned := make([]uint64, length)
+	for i, count := range previous {
+		if count == 0 {
+			continue
+		}
+		position := (previousOffset+int64(i))>>shift - offset
+		if position < 0 || position >= int64(length) {
+			return nil, false
+		}
+		aligned[position] += count
+	}
+	return aligned, true
 }
 
 func bucketsForPoint(p *histogramPoint, counts []uint64) []distributionBucket {

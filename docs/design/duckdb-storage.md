@@ -306,8 +306,10 @@ series. For each cumulative monotonic Sum or cumulative distribution series
 represented in the requested window, the query also loads its immediately
 preceding retained observation. `lag()` uses that observation to derive the
 first in-window interval value; when no predecessor exists, the first point is
-a `NULL` baseline and callers omit it. Counter resets emit the raw current
-value. Cumulative non-monotonic Sums remain raw source values.
+a `NULL` baseline and callers omit it. Counter resets emit the raw current value. A reset
+shows as a changed `start_ts` or as a decrease, and for a histogram also as
+buckets that cannot have grown out of the previous point's: one with fewer
+observations, a raised exponential scale, or a lowered zero threshold. Cumulative non-monotonic Sums remain raw source values.
 
 Delta-temporality inputs do not load a predecessor. Their running
 `cumulative`, `countCumulative`, and `sumCumulative` fields start at the query

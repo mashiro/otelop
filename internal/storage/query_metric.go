@@ -422,13 +422,98 @@ func decodeSeriesKeys(raw any) []uint64 {
 	return keys
 }
 
+// pointBucketsSQL packs the bucket columns of a metric_points row p that
+// bucketsResetSQL compares; NULL for a point that is not a histogram.
+const pointBucketsSQL = `CASE WHEN p.histogram_layout_hash IS NULL THEN NULL ELSE {
+		'layout': p.histogram_layout_hash,
+		'explicit': coalesce(p.bucket_counts, []),
+		'zero': coalesce(p.zero_count, 0),
+		'positive_offset': cast(coalesce(p.positive_offset, 0) AS BIGINT),
+		'positive': coalesce(p.positive_bucket_counts, []),
+		'negative_offset': cast(coalesce(p.negative_offset, 0) AS BIGINT),
+		'negative': coalesce(p.negative_bucket_counts, [])
+	} END`
+
+// sliceSumSQL sums list's elements at the zero-based positions first to last,
+// both inclusive, of which any may lie outside the list.
+func sliceSumSQL(list, first, last string) string {
+	return fmt.Sprintf(`(CASE WHEN (%[3]s) < 0 OR (%[2]s) >= len(%[1]s) OR (%[3]s) < (%[2]s) THEN 0
+		ELSE coalesce(list_sum(list_slice(%[1]s, greatest(%[2]s, 0) + 1, least(%[3]s, len(%[1]s) - 1) + 1)), 0) END)`,
+		list, first, last)
+}
+
+// bucketsResetSideSQL is bucketsResetSQL's test of one side of zero: whether
+// a bucket of the point holds fewer observations than the previous point's
+// buckets that map into it, or the previous point has observations where the
+// point has no bucket. Buckets below cutoff are in the zero count on both
+// sides and take no part.
+func bucketsResetSideSQL(side string) string {
+	current, offset := "buckets."+side, "buckets."+side+"_offset"
+	previous, previousOffset := "prev_buckets."+side, "prev_buckets."+side+"_offset"
+	aligned := `(CASE WHEN ` + offset + ` + j < cutoff THEN 0 ELSE ` +
+		sliceSumSQL(previous, `(`+offset+` + j) * merged - `+previousOffset, `(`+offset+` + j + 1) * merged - 1 - `+previousOffset) + ` END)`
+	kept := `(CASE WHEN ` + offset + ` + j < cutoff THEN 0 ELSE ` + current + `[j + 1] END)`
+	return `(coalesce(list_bool_or(list_transform(range(len(` + current + `)), lambda j: ` + aligned + ` > ` + kept + `)), false)
+		OR coalesce(list_sum(` + previous + `), 0) > ` + foldedSQL(previous, previousOffset, "cutoff * merged") + `
+			+ coalesce(list_sum(list_transform(range(len(` + current + `)), lambda j: ` + aligned + `)), 0))`
+}
+
+// foldedSQL sums the buckets of list, whose first is at index offset, that
+// lie below the index limit.
+func foldedSQL(list, offset, limit string) string {
+	return sliceSumSQL(list, "0", limit+" - "+offset+" - 1")
+}
+
+// bucketsResetSQL is differenceBuckets' reset as SQL, so count_delta and
+// sum_delta take a point whole exactly when distributionAccumulator.add
+// does: the buckets of a point describe the same ranges as the previous
+// point's and cannot have grown out of them. It reads the columns judged's
+// inner SELECT provides. merged is how many of the previous point's buckets
+// make one of the point's, and cutoff the index below which both points'
+// buckets count as part of the zero bucket (zeroFold); with equal thresholds
+// it lies below every index. Both are columns rather than a subquery of this
+// expression: DuckDB works a subquery out for every row, while it leaves a
+// CASE branch alone for the rows an earlier branch decided.
+var bucketsResetSQL = `CASE
+			WHEN buckets IS NULL OR prev_buckets IS NULL THEN FALSE
+			WHEN kind = 'exponential' AND prev_kind = 'exponential' THEN
+				CASE
+					WHEN scale IS NULL OR prev_scale IS NULL
+						OR scale NOT BETWEEN -30 AND 30 OR prev_scale NOT BETWEEN -30 AND 30
+						OR isnan(threshold) OR isnan(prev_threshold) OR isinf(threshold)
+						OR threshold < 0 OR prev_threshold < 0 THEN FALSE
+					WHEN scale > prev_scale OR threshold < prev_threshold THEN TRUE
+					-- Nearly every point has its predecessor's scale, threshold and
+					-- bucket range, and is then compared position by position; the
+					-- branch below gives the same answer for it at several times the cost.
+					WHEN scale = prev_scale AND threshold = prev_threshold
+						AND buckets.positive_offset = prev_buckets.positive_offset
+						AND len(buckets.positive) = len(prev_buckets.positive)
+						AND buckets.negative_offset = prev_buckets.negative_offset
+						AND len(buckets.negative) = len(prev_buckets.negative) THEN
+						buckets.zero < prev_buckets.zero
+						OR coalesce(list_bool_or(list_transform(buckets.positive,
+							lambda held, i: held < prev_buckets.positive[i])), false)
+						OR coalesce(list_bool_or(list_transform(buckets.negative,
+							lambda held, i: held < prev_buckets.negative[i])), false)
+					ELSE buckets.zero + ` + foldedSQL("buckets.positive", "buckets.positive_offset", "cutoff") + ` + ` + foldedSQL("buckets.negative", "buckets.negative_offset", "cutoff") + `
+							< prev_buckets.zero + ` + foldedSQL("prev_buckets.positive", "prev_buckets.positive_offset", "cutoff * merged") + ` + ` + foldedSQL("prev_buckets.negative", "prev_buckets.negative_offset", "cutoff * merged") + `
+						OR ` + bucketsResetSideSQL("positive") + `
+						OR ` + bucketsResetSideSQL("negative") + `
+				END
+			WHEN kind = 'exponential' OR prev_kind = 'exponential' THEN FALSE
+			WHEN buckets.layout <> prev_buckets.layout OR len(buckets.explicit) <> len(prev_buckets.explicit) THEN FALSE
+			ELSE coalesce(list_bool_or(list_transform(buckets.explicit,
+				lambda held, i: held < prev_buckets.explicit[i])), false)
+		END`
+
 // metricDerivedFormula is the shared per-series delta/cumulative derivation
 // (docs/design/duckdb-storage.md's "Reads" section): a `derived` CTE applying
 // window functions partitioned by series_key so counter resets/cumulative
 // baselines are resolved per-attribute-series before any caller merges or
 // sums across series. It expects a preceding `points` CTE already in scope
-// with columns request_index, id, series_key, ts, value, count, sum, min,
-// max, metric_type, temporality, is_monotonic, attrs_json — request_index is
+// with columns request_index, id, series_key, ts, start_ts, value, count,
+// sum, min, max, buckets, metric_type, temporality, is_monotonic, attrs_json — request_index is
 // zero for single-group callers and separates windows for the batch caller.
 // metricDerivedCTE below supplies the
 // group/window-wide `points` selection MetricPoints and MetricAggregate
@@ -443,18 +528,66 @@ func decodeSeriesKeys(raw any) []uint64 {
 // distributions.
 //
 // Delta derivation (both value and count/sum) special-cases a counter reset
-// (current < previous) by emitting the raw current value rather than
-// dropping the row — see the DerivedPoint doc comment on why this differs
-// from the old store package's seriesStore, which drops both the baseline and any
-// reset observation entirely.
-const metricDerivedFormula = `
+// by emitting the raw current value rather than dropping the row — see the
+// DerivedPoint doc comment on why this differs from the old store package's
+// seriesStore, which drops both the baseline and any reset observation
+// entirely. A reset is a changed start_ts or a decrease; a stream that
+// restarts and grows past its previous value before the next export shows
+// only the former. A histogram that did so can still show it in its buckets
+// (bucketsResetSQL), which the lagged and judged CTEs work out ahead of the
+// derivation. A distribution's sum takes the reset decision of its count, as
+// distributionAccumulator.add does, so the two describe the same
+// observations and a sum that legitimately goes down (negative observations)
+// is not mistaken for a reset.
+var metricDerivedFormula = `
+lagged AS (
+	SELECT *, lag(buckets) OVER w AS prev_buckets
+	FROM points
+	WINDOW w AS (PARTITION BY request_index, series_key ORDER BY ts)
+),
+judged AS (
+	SELECT
+		request_index, id, series_key, ts, start_ts, value, count, sum, min, max,
+		metric_type, temporality, is_monotonic, attrs_json,
+		` + bucketsResetSQL + ` AS buckets_reset
+	FROM (
+		SELECT *, CASE
+			WHEN threshold = prev_threshold THEN -4294967296
+			WHEN position <> below AND (
+				` + sliceSumSQL("prev_buckets.positive", "below * merged - prev_buckets.positive_offset", "(below + 1) * merged - 1 - prev_buckets.positive_offset") + ` > 0
+				OR ` + sliceSumSQL("prev_buckets.negative", "below * merged - prev_buckets.negative_offset", "(below + 1) * merged - 1 - prev_buckets.negative_offset") + ` > 0
+			) THEN below + 1
+			ELSE below END AS cutoff
+		FROM (
+			SELECT *, cast(floor(position) AS BIGINT) AS below
+			FROM (
+				-- merged and position are worked out for every row, also those
+				-- bucketsResetSQL decides without them, so their operands are
+				-- kept in range here.
+				SELECT g.*,
+					lc.kind AS kind, lp.kind AS prev_kind,
+					cast(lc.scale AS BIGINT) AS scale, cast(lp.scale AS BIGINT) AS prev_scale,
+					coalesce(lc.zero_threshold, 0) AS threshold, coalesce(lp.zero_threshold, 0) AS prev_threshold,
+					cast(1 AS BIGINT) << least(greatest(cast(lp.scale AS BIGINT) - cast(lc.scale AS BIGINT), 0), 60) AS merged,
+					CASE WHEN lc.zero_threshold > coalesce(lp.zero_threshold, 0) AND lc.zero_threshold > 0
+							AND NOT isnan(lc.zero_threshold) AND NOT isinf(lc.zero_threshold)
+							AND lc.scale BETWEEN -30 AND 30
+						THEN log2(lc.zero_threshold) * pow(2, lc.scale)
+						ELSE 0 END AS position
+				FROM lagged g
+				LEFT JOIN histogram_layouts lc ON lc.layout_hash = g.buckets.layout
+				LEFT JOIN histogram_layouts lp ON lp.layout_hash = g.prev_buckets.layout
+			)
+		)
+	)
+),
 derived AS (
 	SELECT
 		request_index, id, series_key, ts, attrs_json, metric_type, temporality, is_monotonic,
 		CASE
 			WHEN metric_type = 'Sum' AND temporality = 'cumulative' AND is_monotonic THEN
 				CASE WHEN lag(value) OVER w IS NULL THEN NULL
-				     WHEN value < lag(value) OVER w THEN value
+				     WHEN start_ts <> lag(start_ts) OVER w OR value < lag(value) OVER w THEN value
 				     ELSE value - lag(value) OVER w END
 			ELSE value
 		END AS scalar_value,
@@ -466,7 +599,7 @@ derived AS (
 		CASE
 			WHEN temporality = 'cumulative' THEN
 				CASE WHEN lag(count) OVER w IS NULL THEN NULL
-				     WHEN count < lag(count) OVER w THEN count
+				     WHEN start_ts <> lag(start_ts) OVER w OR count < lag(count) OVER w OR buckets_reset THEN count
 				     ELSE count - lag(count) OVER w END
 			ELSE count
 		END AS count_delta,
@@ -478,7 +611,7 @@ derived AS (
 		CASE
 			WHEN temporality = 'cumulative' THEN
 				CASE WHEN lag(sum) OVER w IS NULL THEN NULL
-				     WHEN sum < lag(sum) OVER w THEN sum
+				     WHEN start_ts <> lag(start_ts) OVER w OR count < lag(count) OVER w OR buckets_reset THEN sum
 				     ELSE sum - lag(sum) OVER w END
 			ELSE sum
 		END AS sum_delta,
@@ -488,7 +621,7 @@ derived AS (
 			ELSE NULL
 		END AS sum_cumulative,
 		min, max
-	FROM points
+	FROM judged
 	WINDOW w AS (PARTITION BY request_index, series_key ORDER BY ts)
 )
 `
@@ -498,13 +631,13 @@ derived AS (
 // every attribute-series belonging to (service_name, metric_name) within
 // [from, to). Placeholder order: service_name, metric_name, from (p.ts >=),
 // to (p.ts <).
-const metricDerivedCTE = `
+var metricDerivedCTE = `
 WITH points AS (
 	SELECT
 		0 AS request_index,
-		p.id, p.series_key, p.ts,
+		p.id, p.series_key, p.ts, p.start_ts,
 		coalesce(p.value_double, cast(p.value_int AS DOUBLE)) AS value,
-		cast(p.count AS DOUBLE) AS count, p.sum, p.min, p.max,
+		cast(p.count AS DOUBLE) AS count, p.sum, p.min, p.max, ` + pointBucketsSQL + ` AS buckets,
 		s.metric_type, s.temporality, s.is_monotonic, s.attributes::VARCHAR AS attrs_json
 	FROM metric_points p
 	JOIN metric_series s USING (series_key)
@@ -538,7 +671,7 @@ FROM derived
 ORDER BY ts
 `
 
-const metricPointsQuery = metricDerivedCTE + metricPointsSelect
+var metricPointsQuery = metricDerivedCTE + metricPointsSelect
 
 // metricPredecessorLookback bounds the first predecessor probe. The newest
 // observation older than a window is almost always within one export
@@ -553,9 +686,10 @@ const metricPredecessorLookback = time.Hour
 // row_number() ranking while letting DuckDB aggregate instead of sorting
 // every older observation of a series.
 const predecessorAggregateSQL = `arg_max({
-		'id': p.id, 'ts': p.ts,
+		'id': p.id, 'ts': p.ts, 'start_ts': p.start_ts,
 		'value': coalesce(p.value_double, cast(p.value_int AS DOUBLE)),
-		'count': cast(p.count AS DOUBLE), 'sum': p.sum, 'min': p.min, 'max': p.max
+		'count': cast(p.count AS DOUBLE), 'sum': p.sum, 'min': p.min, 'max': p.max,
+		'buckets': ` + pointBucketsSQL + `
 	}, (p.ts, p.id)) AS pred`
 
 // metricPointsWithPredecessorsCTE derives one or more metric groups, adding
@@ -565,7 +699,7 @@ const predecessorAggregateSQL = `arg_max({
 // the VALUES rows built by predecessorWindowArgs, the second an optional
 // target-series filter (metricSeriesScopeSQL, or "" for none); the filter's
 // arguments and then the scan bounds follow, as predecessorWindowArgs orders them.
-const metricPointsWithPredecessorsCTE = `
+var metricPointsWithPredecessorsCTE = `
 WITH requested(request_index, service_name, metric_name, from_ns, to_ns) AS (VALUES %s),
 target_series AS (
 	SELECT r.request_index, make_timestamp_ns(r.from_ns) AS from_ts, make_timestamp_ns(r.to_ns) AS to_ts,
@@ -577,9 +711,9 @@ target_series AS (
 ),
 window_points AS (
 	SELECT
-		s.request_index, p.id, p.series_key, p.ts,
+		s.request_index, p.id, p.series_key, p.ts, p.start_ts,
 		coalesce(p.value_double, cast(p.value_int AS DOUBLE)) AS value,
-		cast(p.count AS DOUBLE) AS count, p.sum, p.min, p.max,
+		cast(p.count AS DOUBLE) AS count, p.sum, p.min, p.max, ` + pointBucketsSQL + ` AS buckets,
 		s.metric_type, s.temporality, s.is_monotonic, s.attrs_json
 	FROM metric_points p
 	JOIN target_series s USING (series_key)
@@ -613,8 +747,8 @@ older_predecessors AS (
 points AS (
 	SELECT * FROM window_points
 	UNION ALL
-	SELECT q.request_index, q.pred.id, q.series_key, q.pred.ts, q.pred.value, q.pred.count,
-		q.pred.sum, q.pred.min, q.pred.max, s.metric_type, s.temporality, s.is_monotonic, s.attrs_json
+	SELECT q.request_index, q.pred.id, q.series_key, q.pred.ts, q.pred.start_ts, q.pred.value, q.pred.count,
+		q.pred.sum, q.pred.min, q.pred.max, q.pred.buckets, s.metric_type, s.temporality, s.is_monotonic, s.attrs_json
 	FROM (
 		SELECT * FROM recent_predecessors
 		UNION ALL
@@ -624,7 +758,7 @@ points AS (
 ),
 ` + metricDerivedFormula
 
-const metricPointsWithPredecessorsQuery = metricPointsWithPredecessorsCTE + `
+var metricPointsWithPredecessorsQuery = metricPointsWithPredecessorsCTE + `
 SELECT
 	request_index, id, series_key, ts, attrs_json, metric_type,
 	CASE
@@ -849,7 +983,7 @@ func (s *Storage) queryMetricPoints(ctx context.Context, query string, args ...a
 // SQL NULL here — the metrics list only needs "is there a meaningful number
 // to show," not the more detailed distinction MetricPoints' separate
 // Value/Count nullability preserves for full history browsing.
-const metricLatestValueQuery = `
+var metricLatestValueQuery = `
 WITH target AS (
 	SELECT series_key FROM metric_series
 	WHERE service_name = ? AND metric_name = ?
@@ -859,9 +993,9 @@ WITH target AS (
 points AS (
 	SELECT
 		0 AS request_index,
-		p.id, p.series_key, p.ts,
+		p.id, p.series_key, p.ts, p.start_ts,
 		coalesce(p.value_double, cast(p.value_int AS DOUBLE)) AS value,
-		cast(p.count AS DOUBLE) AS count, p.sum, p.min, p.max,
+		cast(p.count AS DOUBLE) AS count, p.sum, p.min, p.max, ` + pointBucketsSQL + ` AS buckets,
 		s.metric_type, s.temporality, s.is_monotonic, s.attributes::VARCHAR AS attrs_json
 	FROM metric_points p
 	JOIN metric_series s USING (series_key)
