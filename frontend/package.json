@@ -33,7 +33,7 @@
     "class-variance-authority": "0.7.1",
     "cn": "0.5.2",
     "jotai": "3.1.0",
-    "lucide-react": "1.93.0",
+    "lucide-react": "1.94.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "shadcn": "4.24.1",
@@ -63,5 +63,5 @@
     "vite-plus": "catalog:",
     "vitest-browser-react": "2.3.0"
   },
-  "packageManager": "pnpm@12.29.0"
+  "packageManager": "pnpm@12.30.1"
 }
