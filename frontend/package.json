@@ -14,12 +14,12 @@
     "codegen": "graphql-codegen --config codegen.ts"
   },
   "dependencies": {
-    "@base-ui/react": "1.9.0",
+    "@base-ui/react": "1.10.0",
     "@dagrejs/dagre": "3.1.5",
     "@fontsource-variable/geist": "5.3.1",
     "@fontsource-variable/jetbrains-mono": "5.3.1",
     "@fontsource-variable/outfit": "5.3.1",
-    "@tanstack/react-query": "5.108.7",
+    "@tanstack/react-query": "5.108.9",
     "@tanstack/react-router": "1.171.0",
     "@urql/core": "6.0.4",
     "@visx/axis": "4.0.0",
@@ -55,10 +55,10 @@
     "@vitest/coverage-v8": "5.1.2",
     "babel-plugin-react-compiler": "1.0.0",
     "graphql": "17.1.0",
-    "playwright": "1.66.0",
+    "playwright": "1.66.1",
     "tailwindcss": "4.3.5",
     "tw-animate-css": "1.5.0",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vite": "catalog:",
     "vite-plus": "catalog:",
     "vitest-browser-react": "2.3.0"
