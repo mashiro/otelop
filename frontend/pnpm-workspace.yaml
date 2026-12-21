@@ -4,7 +4,7 @@ minimumReleaseAge: 4320
 minimumReleaseAgeExclude:
   - "@shadcn/lint"
 catalog:
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.4000
-  vite-plus: 1.11.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
+  vite-plus: 1.11.1
 overrides:
   vite@*: "catalog:"
