@@ -1,5 +1,26 @@
 # Changelog
 
+## [3.2.0](https://github.com/mashiro/otelop/compare/v3.1.0...v3.2.0) (2026-12-22)
+
+
+### Features
+
+* **self-telemetry:** configure signals independently and monitor write queue drops ([#567](https://github.com/mashiro/otelop/issues/567)) ([f7b696e](https://github.com/mashiro/otelop/commit/f7b696e9e62d3f56eab5378b863f1dfc33f1f3aa))
+
+
+### Bug Fixes
+
+* **deps:** update all non-major dependencies ([#560](https://github.com/mashiro/otelop/issues/560)) ([5a5e3ba](https://github.com/mashiro/otelop/commit/5a5e3bae0143e3b6973394e1fa7f9a0e604684a2))
+* **deps:** update all non-major dependencies ([#565](https://github.com/mashiro/otelop/issues/565)) ([f8ffc1c](https://github.com/mashiro/otelop/commit/f8ffc1cbfe7b0986d72276c91064925bcba50e34))
+* **deps:** update all non-major dependencies ([#570](https://github.com/mashiro/otelop/issues/570)) ([de32abb](https://github.com/mashiro/otelop/commit/de32abbbd41270be949284c64c3422f98010052a))
+* **deps:** update all non-major dependencies ([#571](https://github.com/mashiro/otelop/issues/571)) ([fd9ca2b](https://github.com/mashiro/otelop/commit/fd9ca2bf1cc00ceb842d493272f042873dbcd3ed))
+* **deps:** update all non-major dependencies ([#577](https://github.com/mashiro/otelop/issues/577)) ([d73ebf7](https://github.com/mashiro/otelop/commit/d73ebf7a7e5f76f094213d3eb344919ad5f1efd0))
+* **deps:** update all non-major dependencies ([#581](https://github.com/mashiro/otelop/issues/581)) ([1c30026](https://github.com/mashiro/otelop/commit/1c30026691b1cce090d9ffc79b07b3a47349e0c2))
+* **deps:** update module go.opentelemetry.io/collector/receiver/otlpreceiver to v1 ([#562](https://github.com/mashiro/otelop/issues/562)) ([2d81163](https://github.com/mashiro/otelop/commit/2d811632e47bce7ca3e43ce96ee8cc4c39875148))
+* **deps:** update module google.golang.org/grpc to v1.86.0 ([#568](https://github.com/mashiro/otelop/issues/568)) ([7b57fda](https://github.com/mashiro/otelop/commit/7b57fda52b932645f835e622ae53f76d7a3555f8))
+* **deps:** update opentelemetry-collector ([#561](https://github.com/mashiro/otelop/issues/561)) ([8507877](https://github.com/mashiro/otelop/commit/850787747b2d4847937406c43200f7f882a8f87f))
+* **store:** detect restarts of cumulative metrics and difference exponential buckets by index ([#578](https://github.com/mashiro/otelop/issues/578)) ([80df395](https://github.com/mashiro/otelop/commit/80df395df19aa34d3d4aa6f6b23187bc4d509459))
+
 ## [3.1.0](https://github.com/mashiro/otelop/compare/v3.0.3...v3.1.0) (2026-12-12)
 
 
