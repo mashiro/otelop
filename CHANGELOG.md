@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.2.1](https://github.com/mashiro/otelop/compare/v3.2.0...v3.2.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **deps:** update all non-major dependencies ([#585](https://github.com/mashiro/otelop/issues/585)) ([356e33c](https://github.com/mashiro/otelop/commit/356e33cc16a522085ee61450d23c702d479bca54))
+* **deps:** update module github.com/urfave/cli/v3 to v3.16.1 ([#583](https://github.com/mashiro/otelop/issues/583)) ([df4cb7c](https://github.com/mashiro/otelop/commit/df4cb7c56c30d83e33e7c444e368bab1b61dd8d3))
+
 ## [3.2.0](https://github.com/mashiro/otelop/compare/v3.1.0...v3.2.0) (2026-12-22)
 
 
