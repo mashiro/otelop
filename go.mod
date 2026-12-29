@@ -8,7 +8,7 @@ require (
 	github.com/coder/websocket v1.8.17
 	github.com/duckdb/duckdb-go/v2 v2.20001.0
 	github.com/google/uuid v1.6.0
-	github.com/graph-gophers/graphql-go v1.11.2
+	github.com/graph-gophers/graphql-go v1.11.3
 	github.com/open-telemetry/opentelemetry-collector-contrib/processor/cumulativetodeltaprocessor v0.167.0
 	github.com/urfave/cli/v3 v3.16.3
 	go.opentelemetry.io/collector/component v1.73.0
