@@ -10,7 +10,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/graph-gophers/graphql-go v1.11.3
 	github.com/open-telemetry/opentelemetry-collector-contrib/processor/cumulativetodeltaprocessor v0.167.0
-	github.com/urfave/cli/v3 v3.16.3
+	github.com/urfave/cli/v3 v3.17.0
 	go.opentelemetry.io/collector/component v1.73.0
 	go.opentelemetry.io/collector/confmap v1.73.0
 	go.opentelemetry.io/collector/confmap/provider/envprovider v1.73.0
