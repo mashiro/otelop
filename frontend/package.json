@@ -16,9 +16,9 @@
   "dependencies": {
     "@base-ui/react": "1.10.0",
     "@dagrejs/dagre": "3.1.5",
-    "@fontsource-variable/geist": "5.3.1",
-    "@fontsource-variable/jetbrains-mono": "5.3.1",
-    "@fontsource-variable/outfit": "5.3.1",
+    "@fontsource-variable/geist": "6.0.1",
+    "@fontsource-variable/jetbrains-mono": "6.0.1",
+    "@fontsource-variable/outfit": "6.0.0",
     "@tanstack/react-query": "5.109.0",
     "@tanstack/react-router": "1.172.1",
     "@urql/core": "6.0.4",
