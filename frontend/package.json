@@ -54,7 +54,7 @@
     "@vitest/browser-playwright": "5.1.2",
     "@vitest/coverage-v8": "5.1.2",
     "babel-plugin-react-compiler": "1.0.0",
-    "graphql": "17.1.0",
+    "graphql": "17.2.0",
     "playwright": "1.66.1",
     "tailwindcss": "4.3.5",
     "tw-animate-css": "1.5.0",
