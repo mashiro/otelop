@@ -33,14 +33,14 @@
     "class-variance-authority": "0.7.1",
     "cn": "0.5.2",
     "jotai": "3.1.1",
-    "lucide-react": "1.96.0",
+    "lucide-react": "1.97.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "shadcn": "4.24.1",
     "temporal-polyfill": "1.0.9"
   },
   "devDependencies": {
-    "@graphql-codegen/cli": "8.0.0",
+    "@graphql-codegen/cli": "8.0.1",
     "@graphql-codegen/client-preset": "7.0.1",
     "@graphql-typed-document-node/core": "3.3.0",
     "@rolldown/plugin-babel": "0.3.2",
