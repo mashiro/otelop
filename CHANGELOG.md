@@ -1,5 +1,19 @@
 # Changelog
 
+## [3.2.1](https://github.com/mashiro/otelop/compare/v3.2.0...v3.2.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **deps:** update all non-major dependencies ([#585](https://github.com/mashiro/otelop/issues/585)) ([356e33c](https://github.com/mashiro/otelop/commit/356e33cc16a522085ee61450d23c702d479bca54))
+* **deps:** update all non-major dependencies ([#588](https://github.com/mashiro/otelop/issues/588)) ([2b038b9](https://github.com/mashiro/otelop/commit/2b038b925d9177c8b5c1cd90f296dc41469d5d82))
+* **deps:** update all non-major dependencies ([#590](https://github.com/mashiro/otelop/issues/590)) ([68adbfa](https://github.com/mashiro/otelop/commit/68adbfaf14a5c0947fffcadb0f01d673f681e204))
+* **deps:** update all non-major dependencies ([#592](https://github.com/mashiro/otelop/issues/592)) ([33fe933](https://github.com/mashiro/otelop/commit/33fe933da49db9148eb8353ebaf6db53011e00d9))
+* **deps:** update all non-major dependencies ([#593](https://github.com/mashiro/otelop/issues/593)) ([39d1122](https://github.com/mashiro/otelop/commit/39d1122986f3f813ff64881986064704aff2aafa))
+* **deps:** update all non-major dependencies ([#595](https://github.com/mashiro/otelop/issues/595)) ([8fea701](https://github.com/mashiro/otelop/commit/8fea70106ad3f41850cbb933917b072ccca7e718))
+* **deps:** update dependency @tanstack/react-router to v1.172.1 ([#586](https://github.com/mashiro/otelop/issues/586)) ([ce4bce1](https://github.com/mashiro/otelop/commit/ce4bce1cb4eb1f76a47a7f966de3092024367290))
+* **deps:** update module github.com/urfave/cli/v3 to v3.16.1 ([#583](https://github.com/mashiro/otelop/issues/583)) ([df4cb7c](https://github.com/mashiro/otelop/commit/df4cb7c56c30d83e33e7c444e368bab1b61dd8d3))
+
 ## [3.2.0](https://github.com/mashiro/otelop/compare/v3.1.0...v3.2.0) (2026-12-22)
 
 
